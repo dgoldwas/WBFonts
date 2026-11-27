@@ -87,12 +87,18 @@ if ($Install) {
 if ($Release) {
   $tag = "v$version"
   # The notes are everything under this version's heading in the changelog, up to the next version.
-  $lines = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'CHANGELOG.md') -Encoding UTF8
-  $start = ($lines | Select-String -Pattern "^## $([regex]::Escape($version))" | Select-Object -First 1).LineNumber
-  if (-not $start) { throw "CHANGELOG.md has no section for $version." }
-  $rest = $lines[$start..($lines.Count - 1)]
-  $next = ($rest | Select-String -Pattern '^## ' | Select-Object -First 1).LineNumber
-  $body = if ($next) { $rest[0..($next - 2)] } else { $rest }
+  $lines = @(Get-Content -LiteralPath (Join-Path $PSScriptRoot 'CHANGELOG.md') -Encoding UTF8)
+  $heading = "## $version"
+  $start = -1
+  for ($i = 0; $i -lt $lines.Count; $i++) {
+    if ($lines[$i] -eq $heading -or $lines[$i].StartsWith("$heading ")) { $start = $i; break }
+  }
+  if ($start -lt 0) { throw "CHANGELOG.md has no section headed '$heading'." }
+  $end = $lines.Count
+  for ($i = $start + 1; $i -lt $lines.Count; $i++) {
+    if ($lines[$i].StartsWith('## ')) { $end = $i; break }
+  }
+  $body = $lines[($start + 1)..($end - 1)]
   $notes = Join-Path ([IO.Path]::GetTempPath()) "wbfonts-release-notes-$version.md"
   Set-Content -LiteralPath $notes -Value (($body -join "`n").Trim()) -Encoding UTF8
   try {
