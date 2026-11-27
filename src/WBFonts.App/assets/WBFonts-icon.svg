@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>WBFonts</title>
+  <rect x="32" y="32" width="960" height="960" rx="224" fill="#0D0F13"/>
+  <rect x="186" y="392" width="452" height="452" rx="56" fill="none" stroke="#596170" stroke-width="48"/>
+  <rect x="258" y="308" width="452" height="452" rx="56" fill="#0D0F13" stroke="#A7AFBD" stroke-width="48"/>
+  <rect x="330" y="196" width="508" height="508" rx="64" fill="#F5C451" stroke="#0D0F13" stroke-width="24"/>
+  <path d="M452 600 584 300 716 600M502 496H666" fill="none" stroke="#0D0F13" stroke-width="64" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

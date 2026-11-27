@@ -1,0 +1,611 @@
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+using Microsoft.Data.Sqlite;
+using WBFonts.Core.Fonts;
+
+namespace WBFonts.Core.Data;
+
+/// <summary>
+/// The WBFonts catalogue: one SQLite file holding libraries, font files, faces, sets, tags and settings.
+/// All access goes through one connection guarded by a lock, so it is safe to call from any thread.
+/// </summary>
+public sealed class Database : IDisposable
+{
+    public const int SchemaVersion = 2;
+    private readonly SqliteConnection _db;
+    private readonly object _gate = new();
+
+    public string Path { get; }
+
+    public Database(string path)
+    {
+        Path = path;
+        Directory.CreateDirectory(System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(path))!);
+        _db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, ForeignKeys = true, Pooling = false }.ToString());
+        _db.Open();
+        Exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;");
+        Migrate();
+    }
+
+    public void Dispose() { lock (_gate) _db.Dispose(); }
+
+    private void Migrate()
+    {
+        long version = Scalar<long>("PRAGMA user_version");
+        if (version > SchemaVersion)
+            throw new InvalidOperationException($"This catalogue was written by a newer WBFonts (schema {version}).");
+        if (version == SchemaVersion) return;
+        Exec("""
+            CREATE TABLE IF NOT EXISTS library(
+                id INTEGER PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL, created TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS font_file(
+                id INTEGER PRIMARY KEY, path TEXT NOT NULL UNIQUE COLLATE NOCASE, companion_path TEXT,
+                size INTEGER NOT NULL DEFAULT 0, modified TEXT NOT NULL DEFAULT '', storage TEXT NOT NULL,
+                activation INTEGER NOT NULL DEFAULT 0, missing INTEGER NOT NULL DEFAULT 0);
+            CREATE TABLE IF NOT EXISTS face(
+                id INTEGER PRIMARY KEY,
+                file_id INTEGER NOT NULL REFERENCES font_file(id) ON DELETE CASCADE,
+                face_index INTEGER NOT NULL DEFAULT 0, face_count INTEGER NOT NULL DEFAULT 1,
+                library_id INTEGER NOT NULL REFERENCES library(id) ON DELETE CASCADE,
+                ps_name TEXT NOT NULL, family TEXT NOT NULL, style TEXT NOT NULL, full_name TEXT NOT NULL,
+                gdi_family TEXT NOT NULL DEFAULT '', version TEXT NOT NULL DEFAULT '', foundry TEXT NOT NULL DEFAULT '',
+                designer TEXT NOT NULL DEFAULT '', copyright TEXT NOT NULL DEFAULT '', format INTEGER NOT NULL DEFAULT 0,
+                is_variable INTEGER NOT NULL DEFAULT 0, is_italic INTEGER NOT NULL DEFAULT 0,
+                is_monospace INTEGER NOT NULL DEFAULT 0, is_symbol INTEGER NOT NULL DEFAULT 0,
+                weight INTEGER NOT NULL DEFAULT 400, width INTEGER NOT NULL DEFAULT 5,
+                glyph_count INTEGER NOT NULL DEFAULT 0, fingerprint TEXT NOT NULL DEFAULT '',
+                classification TEXT NOT NULL DEFAULT '', favorite INTEGER NOT NULL DEFAULT 0,
+                comment TEXT NOT NULL DEFAULT '', date_added TEXT NOT NULL,
+                source_id TEXT NOT NULL DEFAULT '', external_state TEXT NOT NULL DEFAULT '',
+                UNIQUE(file_id, face_index));
+            CREATE INDEX IF NOT EXISTS face_library_idx ON face(library_id);
+            CREATE INDEX IF NOT EXISTS face_ps_idx ON face(ps_name COLLATE NOCASE);
+            CREATE INDEX IF NOT EXISTS face_fingerprint_idx ON face(fingerprint);
+            CREATE TABLE IF NOT EXISTS font_set(
+                id INTEGER PRIMARY KEY, library_id INTEGER NOT NULL REFERENCES library(id) ON DELETE CASCADE,
+                parent_id INTEGER REFERENCES font_set(id) ON DELETE CASCADE, name TEXT NOT NULL,
+                app_path TEXT, created TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS set_face(
+                set_id INTEGER NOT NULL REFERENCES font_set(id) ON DELETE CASCADE,
+                face_id INTEGER NOT NULL REFERENCES face(id) ON DELETE CASCADE,
+                PRIMARY KEY(set_id, face_id)) WITHOUT ROWID;
+            CREATE INDEX IF NOT EXISTS set_face_face_idx ON set_face(face_id);
+            CREATE TABLE IF NOT EXISTS tag(id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE);
+            CREATE TABLE IF NOT EXISTS face_tag(
+                face_id INTEGER NOT NULL REFERENCES face(id) ON DELETE CASCADE,
+                tag_id INTEGER NOT NULL REFERENCES tag(id) ON DELETE CASCADE,
+                PRIMARY KEY(face_id, tag_id)) WITHOUT ROWID;
+            CREATE TABLE IF NOT EXISTS smart_set(
+                id INTEGER PRIMARY KEY, name TEXT NOT NULL, query TEXT NOT NULL, builtin INTEGER NOT NULL DEFAULT 0);
+            CREATE TABLE IF NOT EXISTS setting(key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
+            CREATE TABLE IF NOT EXISTS face_shape(
+                face_id INTEGER PRIMARY KEY REFERENCES face(id) ON DELETE CASCADE, features BLOB NOT NULL) WITHOUT ROWID;
+            CREATE TABLE IF NOT EXISTS google_family(
+                family TEXT PRIMARY KEY COLLATE NOCASE, category TEXT NOT NULL, style_count INTEGER NOT NULL,
+                subsets TEXT NOT NULL, popularity INTEGER NOT NULL, last_modified TEXT NOT NULL,
+                is_variable INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID;
+            """);
+        if (Scalar<long>("SELECT COUNT(*) FROM smart_set") == 0)
+        {
+            AddSmartSet("Active fonts", new FaceQuery { Active = true, ManagedOnly = true }, true);
+            AddSmartSet("Favorites", new FaceQuery { Favorite = true }, true);
+            AddSmartSet("Recently added", new FaceQuery { AddedWithinDays = 30, ManagedOnly = true }, true);
+            AddSmartSet("Duplicates", new FaceQuery { DuplicatesOnly = true, ManagedOnly = true }, true);
+            AddSmartSet("Problem fonts", new FaceQuery { ProblemsOnly = true, ManagedOnly = true }, true);
+        }
+        Exec($"PRAGMA user_version={SchemaVersion}");
+    }
+
+    // ---- plumbing -----------------------------------------------------------
+
+    private SqliteCommand Command(string sql, params object?[] args)
+    {
+        var cmd = _db.CreateCommand();
+        cmd.Transaction = _tx;
+        cmd.CommandText = sql;
+        for (int i = 0; i < args.Length; i++) cmd.Parameters.AddWithValue("@p" + i, args[i] ?? DBNull.Value);
+        return cmd;
+    }
+
+    private int Exec(string sql, params object?[] args)
+    {
+        lock (_gate) { using var cmd = Command(sql, args); return cmd.ExecuteNonQuery(); }
+    }
+
+    private T Scalar<T>(string sql, params object?[] args)
+    {
+        lock (_gate)
+        {
+            using var cmd = Command(sql, args);
+            var value = cmd.ExecuteScalar();
+            if (value is null or DBNull) return default!;
+            return (T)Convert.ChangeType(value, Nullable.GetUnderlyingType(typeof(T)) ?? typeof(T), CultureInfo.InvariantCulture);
+        }
+    }
+
+    private List<T> Query<T>(string sql, Func<SqliteDataReader, T> map, params object?[] args)
+    {
+        lock (_gate)
+        {
+            using var cmd = Command(sql, args);
+            using var reader = cmd.ExecuteReader();
+            var list = new List<T>();
+            while (reader.Read()) list.Add(map(reader));
+            return list;
+        }
+    }
+
+    private SqliteTransaction? _tx;
+
+    /// <summary>Runs several writes as one transaction. Nested calls join the outer transaction.</summary>
+    public void InTransaction(Action action)
+    {
+        lock (_gate)
+        {
+            if (_tx is not null) { action(); return; }
+            _tx = _db.BeginTransaction();
+            try { action(); _tx.Commit(); }
+            catch { _tx.Rollback(); throw; }
+            finally { _tx.Dispose(); _tx = null; }
+        }
+    }
+
+    private static string Now() => DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture);
+    private static string In(IEnumerable<long> ids) => string.Join(",", ids.Select(i => i.ToString(CultureInfo.InvariantCulture)));
+
+    // ---- settings -----------------------------------------------------------
+
+    public string? GetSetting(string key) => Scalar<string?>("SELECT value FROM setting WHERE key=@p0", key);
+
+    public void SetSetting(string key, string value) =>
+        Exec("INSERT INTO setting(key,value) VALUES(@p0,@p1) ON CONFLICT(key) DO UPDATE SET value=excluded.value", key, value);
+
+    // ---- libraries ----------------------------------------------------------
+
+    public IReadOnlyList<Library> GetLibraries() => Query("""
+        SELECT l.id, l.name, l.kind, (SELECT COUNT(*) FROM face f WHERE f.library_id = l.id)
+        FROM library l ORDER BY CASE l.kind WHEN 'Local' THEN 0 WHEN 'Google' THEN 1 WHEN 'Adobe' THEN 2 ELSE 3 END, l.name COLLATE NOCASE
+        """, r => new Library(r.GetInt64(0), r.GetString(1), Enum.Parse<LibraryKind>(r.GetString(2)), r.GetInt32(3)));
+
+    public Library CreateLibrary(string name, LibraryKind kind = LibraryKind.Local)
+    {
+        name = name.Trim();
+        if (name.Length == 0) throw new ArgumentException("A library needs a name.");
+        long id = Scalar<long>("INSERT INTO library(name,kind,created) VALUES(@p0,@p1,@p2) RETURNING id", name, kind.ToString(), Now());
+        return new Library(id, name, kind);
+    }
+
+    /// <summary>Returns the single library of a service kind (System, Adobe, Google), creating it on first use.</summary>
+    public Library GetOrCreateServiceLibrary(LibraryKind kind, string name)
+    {
+        var existing = GetLibraries().FirstOrDefault(l => l.Kind == kind);
+        return existing ?? CreateLibrary(name, kind);
+    }
+
+    public void RenameLibrary(long id, string name) => Exec("UPDATE library SET name=@p1 WHERE id=@p0", id, name.Trim());
+
+    /// <summary>Deletes a library and its catalogue entries. Returns the vault files that are no longer referenced.</summary>
+    public IReadOnlyList<string> DeleteLibrary(long id)
+    {
+        var orphans = new List<string>();
+        InTransaction(() =>
+        {
+            var fileIds = Query("SELECT DISTINCT file_id FROM face WHERE library_id=@p0", r => r.GetInt64(0), id);
+            Exec("DELETE FROM library WHERE id=@p0", id);
+            orphans.AddRange(RemoveOrphanFiles(fileIds));
+        });
+        return orphans;
+    }
+
+    // ---- files and faces ----------------------------------------------------
+
+    public long? FindFileId(string path) => Scalar<long?>("SELECT id FROM font_file WHERE path=@p0", path);
+
+    /// <summary>Adds a font file and its faces, or returns the existing face ids when the path is already catalogued.</summary>
+    public IReadOnlyList<long> AddFile(long libraryId, IReadOnlyList<FontFaceInfo> faces, StorageKind storage,
+        ActivationMode activation = ActivationMode.Inactive, string sourceId = "", string externalState = "")
+    {
+        if (faces.Count == 0) return Array.Empty<long>();
+        string path = faces[0].FilePath;
+        var ids = new List<long>();
+        InTransaction(() =>
+        {
+            long? existing = FindFileId(path);
+            if (existing is long fid)
+            {
+                ids.AddRange(Query("SELECT id FROM face WHERE file_id=@p0 ORDER BY face_index", r => r.GetInt64(0), fid));
+                return;
+            }
+            var info = new FileInfo(path);
+            long fileId = Scalar<long>("""
+                INSERT INTO font_file(path, companion_path, size, modified, storage, activation)
+                VALUES(@p0,@p1,@p2,@p3,@p4,@p5) RETURNING id
+                """, path, faces[0].CompanionPath, info.Exists ? info.Length : 0,
+                info.Exists ? info.LastWriteTimeUtc.ToString("o", CultureInfo.InvariantCulture) : "", storage.ToString(), (int)activation);
+            string now = Now();
+            foreach (var f in faces)
+            {
+                ids.Add(Scalar<long>("""
+                    INSERT INTO face(file_id, face_index, face_count, library_id, ps_name, family, style, full_name, gdi_family,
+                        version, foundry, designer, copyright, format, is_variable, is_italic, is_monospace, is_symbol, weight, width,
+                        glyph_count, fingerprint, classification, date_added, source_id, external_state)
+                    VALUES(@p0,@p1,@p2,@p3,@p4,@p5,@p6,@p7,@p8,@p9,@p10,@p11,@p12,@p13,@p14,@p15,@p16,@p17,@p18,@p19,@p20,@p21,@p22,@p23,@p24,@p25)
+                    RETURNING id
+                    """, fileId, f.FaceIndex, f.FaceCount, libraryId, f.PostScriptName, f.Family, f.Style, f.FullName, f.GdiFamily,
+                    f.Version, f.Foundry, Truncate(f.Designer, 200), Truncate(f.Copyright, 500), (int)f.Format, f.IsVariable, f.IsItalic,
+                    f.IsMonospace, f.IsSymbol, f.Weight, f.Width, f.GlyphCount, f.Fingerprint, Classifier.Classify(f), now, sourceId, externalState));
+            }
+        });
+        return ids;
+    }
+
+    private static string Truncate(string s, int max) => s.Length <= max ? s : s[..max];
+
+    /// <summary>Removes faces from the catalogue. Returns vault files that are no longer referenced by any face.</summary>
+    public IReadOnlyList<string> RemoveFaces(IReadOnlyCollection<long> faceIds)
+    {
+        var orphans = new List<string>();
+        if (faceIds.Count == 0) return orphans;
+        InTransaction(() =>
+        {
+            var fileIds = Query($"SELECT DISTINCT file_id FROM face WHERE id IN ({In(faceIds)})", r => r.GetInt64(0));
+            // A collection file is one unit on disk, so removing any of its faces removes all of them.
+            Exec($"DELETE FROM face WHERE file_id IN ({In(fileIds)})");
+            orphans.AddRange(RemoveOrphanFiles(fileIds));
+        });
+        return orphans;
+    }
+
+    private List<string> RemoveOrphanFiles(IReadOnlyCollection<long> fileIds)
+    {
+        var vaultPaths = new List<string>();
+        if (fileIds.Count == 0) return vaultPaths;
+        var orphans = Query($"""
+            SELECT id, path, companion_path, storage FROM font_file
+            WHERE id IN ({In(fileIds)}) AND NOT EXISTS (SELECT 1 FROM face WHERE face.file_id = font_file.id)
+            """, r => (Id: r.GetInt64(0), Path: r.GetString(1), Companion: r.IsDBNull(2) ? null : r.GetString(2), Storage: r.GetString(3)));
+        foreach (var o in orphans)
+        {
+            if (o.Storage == nameof(StorageKind.Vault))
+            {
+                vaultPaths.Add(o.Path);
+                if (o.Companion is not null) vaultPaths.Add(o.Companion);
+            }
+            Exec("DELETE FROM font_file WHERE id=@p0", o.Id);
+        }
+        return vaultPaths;
+    }
+
+    /// <summary>Drops every file of a storage kind that is not in <paramref name="keepPaths"/>; used when re-scanning system and Adobe fonts.</summary>
+    public int RemoveFilesNotIn(StorageKind storage, IReadOnlyCollection<string> keepPaths)
+    {
+        var keep = new HashSet<string>(keepPaths, StringComparer.OrdinalIgnoreCase);
+        var stale = Query("SELECT id, path FROM font_file WHERE storage=@p0", r => (Id: r.GetInt64(0), Path: r.GetString(1)), storage.ToString())
+            .Where(f => !keep.Contains(f.Path)).ToList();
+        InTransaction(() => { foreach (var f in stale) Exec("DELETE FROM font_file WHERE id=@p0", f.Id); });
+        return stale.Count;
+    }
+
+    /// <summary>Removes one file record and its faces from the catalogue. The file on disk is not touched.</summary>
+    public void RemoveFile(long fileId) => Exec("DELETE FROM font_file WHERE id=@p0", fileId);
+
+    public void SetFileActivation(long fileId, ActivationMode mode) =>
+        Exec("UPDATE font_file SET activation=@p1 WHERE id=@p0", fileId, (int)mode);
+
+    public void SetFileExternalState(long fileId, ActivationMode mode, string externalState) => InTransaction(() =>
+    {
+        Exec("UPDATE font_file SET activation=@p1 WHERE id=@p0", fileId, (int)mode);
+        Exec("UPDATE face SET external_state=@p1 WHERE file_id=@p0", fileId, externalState);
+    });
+
+    public void SetFileMissing(long fileId, bool missing) => Exec("UPDATE font_file SET missing=@p1 WHERE id=@p0", fileId, missing);
+
+    public void SetFavorite(IReadOnlyCollection<long> faceIds, bool favorite)
+    {
+        if (faceIds.Count > 0) Exec($"UPDATE face SET favorite=@p0 WHERE id IN ({In(faceIds)})", favorite);
+    }
+
+    public void SetComment(long faceId, string comment) => Exec("UPDATE face SET comment=@p1 WHERE id=@p0", faceId, comment);
+
+    public void SetClassification(IReadOnlyCollection<long> faceIds, string classification)
+    {
+        if (faceIds.Count > 0) Exec($"UPDATE face SET classification=@p0 WHERE id IN ({In(faceIds)})", classification);
+    }
+
+    public void MoveFacesToLibrary(IReadOnlyCollection<long> faceIds, long libraryId)
+    {
+        if (faceIds.Count == 0) return;
+        // Faces of one file stay together, and set membership does not cross libraries.
+        InTransaction(() =>
+        {
+            string files = $"SELECT file_id FROM face WHERE id IN ({In(faceIds)})";
+            Exec($"DELETE FROM set_face WHERE face_id IN (SELECT id FROM face WHERE file_id IN ({files}) AND library_id<>@p0)", libraryId);
+            Exec($"UPDATE face SET library_id=@p0 WHERE file_id IN ({files})", libraryId);
+        });
+    }
+
+    private const string FaceColumns = """
+        f.id, f.file_id, f.library_id, ff.path, ff.companion_path, f.face_index, ff.storage, ff.activation, ff.missing,
+        f.ps_name, f.family, f.style, f.full_name, f.gdi_family, f.version, f.foundry, f.designer, f.copyright, f.format,
+        f.face_count, f.is_variable, f.is_italic, f.is_monospace, f.is_symbol, f.weight, f.width, f.glyph_count,
+        f.fingerprint, f.classification, f.favorite, f.comment, f.date_added, f.source_id, f.external_state
+        """;
+
+    private static FaceRow MapFace(SqliteDataReader r) => new()
+    {
+        Id = r.GetInt64(0), FileId = r.GetInt64(1), LibraryId = r.GetInt64(2), FilePath = r.GetString(3),
+        CompanionPath = r.IsDBNull(4) ? null : r.GetString(4), FaceIndex = r.GetInt32(5),
+        Storage = Enum.Parse<StorageKind>(r.GetString(6)), Activation = (ActivationMode)r.GetInt32(7), Missing = r.GetBoolean(8),
+        PostScriptName = r.GetString(9), Family = r.GetString(10), Style = r.GetString(11), FullName = r.GetString(12),
+        GdiFamily = r.GetString(13), Version = r.GetString(14), Foundry = r.GetString(15), Designer = r.GetString(16),
+        Copyright = r.GetString(17), Format = (FontFormat)r.GetInt32(18), IsCollection = r.GetInt32(19) > 1,
+        IsVariable = r.GetBoolean(20), IsItalic = r.GetBoolean(21), IsMonospace = r.GetBoolean(22), IsSymbol = r.GetBoolean(23),
+        Weight = r.GetInt32(24), Width = r.GetInt32(25), GlyphCount = r.GetInt32(26), Fingerprint = r.GetString(27),
+        Classification = r.GetString(28), Favorite = r.GetBoolean(29), Comment = r.GetString(30),
+        DateAdded = DateTime.Parse(r.GetString(31), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),
+        SourceId = r.GetString(32), ExternalState = r.GetString(33),
+    };
+
+    public FaceRow? GetFace(long id) =>
+        Query($"SELECT {FaceColumns} FROM face f JOIN font_file ff ON ff.id=f.file_id WHERE f.id=@p0", MapFace, id).FirstOrDefault();
+
+    public IReadOnlyList<FaceRow> GetFacesByIds(IReadOnlyCollection<long> ids) => ids.Count == 0 ? Array.Empty<FaceRow>() :
+        Query($"SELECT {FaceColumns} FROM face f JOIN font_file ff ON ff.id=f.file_id WHERE f.id IN ({In(ids)})", MapFace);
+
+    public IReadOnlyList<FaceRow> GetFacesByFile(long fileId) =>
+        Query($"SELECT {FaceColumns} FROM face f JOIN font_file ff ON ff.id=f.file_id WHERE f.file_id=@p0 ORDER BY f.face_index", MapFace, fileId);
+
+    public IReadOnlyList<FaceRow> FindByPostScriptName(string psName) =>
+        Query($"SELECT {FaceColumns} FROM face f JOIN font_file ff ON ff.id=f.file_id WHERE f.ps_name=@p0 COLLATE NOCASE", MapFace, psName);
+
+    /// <summary>Lists faces matching a query, sorted by family, then weight, width and slope.</summary>
+    public IReadOnlyList<FaceRow> GetFaces(FaceQuery q)
+    {
+        var where = new List<string>();
+        var args = new List<object?>();
+        string P(object? v) { args.Add(v); return "@p" + (args.Count - 1); }
+
+        if (q.LibraryId is long lib) where.Add($"f.library_id={P(lib)}");
+        if (q.LibraryKind is LibraryKind kind) where.Add($"f.library_id IN (SELECT id FROM library WHERE kind={P(kind.ToString())})");
+        if (q.ManagedOnly) where.Add("ff.storage IN ('Vault','InPlace')");
+        if (q.SetId is long set)
+        {
+            where.Add(q.IncludeChildSets
+                ? $"""
+                   f.id IN (WITH RECURSIVE tree(id) AS (SELECT {P(set)} UNION ALL SELECT s.id FROM font_set s JOIN tree t ON s.parent_id=t.id)
+                            SELECT face_id FROM set_face WHERE set_id IN (SELECT id FROM tree))
+                   """
+                : $"f.id IN (SELECT face_id FROM set_face WHERE set_id={P(set)})");
+        }
+        if (q.Active is bool active) where.Add(active ? "ff.activation<>0" : "ff.activation=0");
+        if (q.Favorite is bool fav) where.Add($"f.favorite={(fav ? 1 : 0)}");
+        if (q.Format is FontFormat fmt) where.Add($"f.format={(int)fmt}");
+        if (q.Variable is bool var) where.Add($"f.is_variable={(var ? 1 : 0)}");
+        if (q.Monospace is bool mono) where.Add($"f.is_monospace={(mono ? 1 : 0)}");
+        if (!string.IsNullOrWhiteSpace(q.Classification)) where.Add($"f.classification={P(q.Classification)} COLLATE NOCASE");
+        if (!string.IsNullOrWhiteSpace(q.Foundry)) where.Add($"f.foundry LIKE {P("%" + EscapeLike(q.Foundry!) + "%")} ESCAPE '\\'");
+        if (!string.IsNullOrWhiteSpace(q.Tag))
+            where.Add($"f.id IN (SELECT ft.face_id FROM face_tag ft JOIN tag t ON t.id=ft.tag_id WHERE t.name={P(q.Tag)} COLLATE NOCASE)");
+        if (q.AddedWithinDays is int days)
+            where.Add($"f.date_added>={P(DateTime.UtcNow.AddDays(-days).ToString("o", CultureInfo.InvariantCulture))}");
+        if (q.ProblemsOnly) where.Add("ff.missing=1");
+        if (q.DuplicatesOnly)
+            where.Add("""
+                f.ps_name COLLATE NOCASE IN (
+                    SELECT d.ps_name COLLATE NOCASE FROM face d JOIN font_file df ON df.id=d.file_id
+                    WHERE df.storage IN ('Vault','InPlace') GROUP BY d.ps_name COLLATE NOCASE HAVING COUNT(*)>1)
+                """);
+        if (!string.IsNullOrWhiteSpace(q.Text))
+        {
+            foreach (string term in q.Text!.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                string p = P("%" + EscapeLike(term) + "%");
+                where.Add($"""
+                    (f.family LIKE {p} ESCAPE '\' OR f.style LIKE {p} ESCAPE '\' OR f.ps_name LIKE {p} ESCAPE '\'
+                     OR f.full_name LIKE {p} ESCAPE '\' OR f.foundry LIKE {p} ESCAPE '\' OR f.classification LIKE {p} ESCAPE '\'
+                     OR f.id IN (SELECT ft.face_id FROM face_tag ft JOIN tag t ON t.id=ft.tag_id WHERE t.name LIKE {p} ESCAPE '\'))
+                    """);
+            }
+        }
+        var sql = new StringBuilder($"SELECT {FaceColumns} FROM face f JOIN font_file ff ON ff.id=f.file_id");
+        if (where.Count > 0) sql.Append(" WHERE ").Append(string.Join(" AND ", where));
+        sql.Append(" ORDER BY f.family COLLATE NOCASE, f.width, f.weight, f.is_italic, f.style COLLATE NOCASE, f.id");
+        return Query(sql.ToString(), MapFace, args.ToArray());
+    }
+
+    private static string EscapeLike(string s) => s.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_");
+
+    /// <summary>File records of a storage kind, for re-scanning service libraries.</summary>
+    public IReadOnlyList<(long Id, string Path, long Size, string Modified, ActivationMode Activation)> GetFiles(StorageKind storage) =>
+        Query("SELECT id, path, size, modified, activation FROM font_file WHERE storage=@p0",
+            r => (r.GetInt64(0), r.GetString(1), r.GetInt64(2), r.GetString(3), (ActivationMode)r.GetInt32(4)), storage.ToString());
+
+    /// <summary>Files WBFonts itself has active, for re-applying at sign-in and for clean-up.</summary>
+    public IReadOnlyList<(long Id, string Path, string? Companion, ActivationMode Activation)> GetManagedActiveFiles() =>
+        Query("SELECT id, path, companion_path, activation FROM font_file WHERE activation IN (1,2)",
+            r => (r.GetInt64(0), r.GetString(1), r.IsDBNull(2) ? null : r.GetString(2), (ActivationMode)r.GetInt32(3)));
+
+    public (int Faces, int Families, int Files, int Active) GetCounts() => (
+        Scalar<int>("SELECT COUNT(*) FROM face f JOIN font_file ff ON ff.id=f.file_id WHERE ff.storage IN ('Vault','InPlace')"),
+        Scalar<int>("SELECT COUNT(DISTINCT f.family COLLATE NOCASE) FROM face f JOIN font_file ff ON ff.id=f.file_id WHERE ff.storage IN ('Vault','InPlace')"),
+        Scalar<int>("SELECT COUNT(*) FROM font_file WHERE storage IN ('Vault','InPlace')"),
+        Scalar<int>("SELECT COUNT(*) FROM font_file WHERE activation IN (1,2)"));
+
+    // ---- sets ---------------------------------------------------------------
+
+    public IReadOnlyList<FontSet> GetSets(long? libraryId = null) => Query($"""
+        SELECT s.id, s.library_id, s.parent_id, s.name, s.app_path, (SELECT COUNT(*) FROM set_face sf WHERE sf.set_id=s.id)
+        FROM font_set s {(libraryId is null ? "" : "WHERE s.library_id=@p0")} ORDER BY s.name COLLATE NOCASE
+        """, r => new FontSet(r.GetInt64(0), r.GetInt64(1), r.IsDBNull(2) ? null : r.GetInt64(2), r.GetString(3),
+            r.IsDBNull(4) ? null : r.GetString(4), r.GetInt32(5)), libraryId is null ? Array.Empty<object?>() : new object?[] { libraryId });
+
+    public FontSet CreateSet(long libraryId, string name, long? parentId = null, string? appPath = null)
+    {
+        name = name.Trim();
+        if (name.Length == 0) throw new ArgumentException("A set needs a name.");
+        long id = Scalar<long>("INSERT INTO font_set(library_id,parent_id,name,app_path,created) VALUES(@p0,@p1,@p2,@p3,@p4) RETURNING id",
+            libraryId, parentId, name, appPath, Now());
+        return new FontSet(id, libraryId, parentId, name, appPath);
+    }
+
+    public void RenameSet(long id, string name) => Exec("UPDATE font_set SET name=@p1 WHERE id=@p0", id, name.Trim());
+    public void SetSetApp(long id, string? appPath) => Exec("UPDATE font_set SET app_path=@p1 WHERE id=@p0", id, appPath);
+    public void DeleteSet(long id) => Exec("DELETE FROM font_set WHERE id=@p0", id);
+
+    public void AddFacesToSet(long setId, IReadOnlyCollection<long> faceIds) => InTransaction(() =>
+    {
+        foreach (long f in faceIds) Exec("INSERT OR IGNORE INTO set_face(set_id,face_id) VALUES(@p0,@p1)", setId, f);
+    });
+
+    public void RemoveFacesFromSet(long setId, IReadOnlyCollection<long> faceIds)
+    {
+        if (faceIds.Count > 0) Exec($"DELETE FROM set_face WHERE set_id=@p0 AND face_id IN ({In(faceIds)})", setId);
+    }
+
+    // ---- tags ---------------------------------------------------------------
+
+    public IReadOnlyList<Tag> GetTags() => Query("SELECT id, name FROM tag ORDER BY name COLLATE NOCASE", r => new Tag(r.GetInt64(0), r.GetString(1)));
+
+    public IReadOnlyList<string> GetTagsForFace(long faceId) => Query(
+        "SELECT t.name FROM tag t JOIN face_tag ft ON ft.tag_id=t.id WHERE ft.face_id=@p0 ORDER BY t.name COLLATE NOCASE", r => r.GetString(0), faceId);
+
+    public void AddTag(IReadOnlyCollection<long> faceIds, string name)
+    {
+        name = name.Trim();
+        if (name.Length == 0 || faceIds.Count == 0) return;
+        InTransaction(() =>
+        {
+            Exec("INSERT OR IGNORE INTO tag(name) VALUES(@p0)", name);
+            long tagId = Scalar<long>("SELECT id FROM tag WHERE name=@p0", name);
+            foreach (long f in faceIds) Exec("INSERT OR IGNORE INTO face_tag(face_id,tag_id) VALUES(@p0,@p1)", f, tagId);
+        });
+    }
+
+    public void RemoveTag(IReadOnlyCollection<long> faceIds, string name)
+    {
+        if (faceIds.Count == 0) return;
+        Exec($"DELETE FROM face_tag WHERE tag_id=(SELECT id FROM tag WHERE name=@p0) AND face_id IN ({In(faceIds)})", name.Trim());
+        Exec("DELETE FROM tag WHERE NOT EXISTS (SELECT 1 FROM face_tag ft WHERE ft.tag_id=tag.id)");
+    }
+
+    // ---- smart sets ---------------------------------------------------------
+
+    private static readonly JsonSerializerOptions Json = new() { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault };
+
+    public IReadOnlyList<SmartSet> GetSmartSets() => Query("SELECT id, name, query, builtin FROM smart_set ORDER BY builtin DESC, id",
+        r => new SmartSet(r.GetInt64(0), r.GetString(1), JsonSerializer.Deserialize<FaceQuery>(r.GetString(2), Json) ?? new FaceQuery(), r.GetBoolean(3)));
+
+    public SmartSet AddSmartSet(string name, FaceQuery query, bool builtIn = false)
+    {
+        long id = Scalar<long>("INSERT INTO smart_set(name,query,builtin) VALUES(@p0,@p1,@p2) RETURNING id",
+            name.Trim(), JsonSerializer.Serialize(query, Json), builtIn);
+        return new SmartSet(id, name.Trim(), query, builtIn);
+    }
+
+    public void DeleteSmartSet(long id) => Exec("DELETE FROM smart_set WHERE id=@p0 AND builtin=0", id);
+
+    // ---- Google catalogue ---------------------------------------------------
+
+    public void ReplaceGoogleCatalogue(IReadOnlyCollection<GoogleFamily> families) => InTransaction(() =>
+    {
+        Exec("DELETE FROM google_family");
+        foreach (var f in families)
+            Exec("""
+                INSERT OR REPLACE INTO google_family(family,category,style_count,subsets,popularity,last_modified,is_variable)
+                VALUES(@p0,@p1,@p2,@p3,@p4,@p5,@p6)
+                """, f.Family, f.Category, f.StyleCount, f.Subsets, f.Popularity, f.LastModified, f.IsVariable);
+    });
+
+    public int GoogleCatalogueCount() => Scalar<int>("SELECT COUNT(*) FROM google_family");
+
+    /// <summary>Lists catalogue families. A family counts as installed when the Google library holds faces downloaded for it.</summary>
+    public IReadOnlyList<GoogleFamily> GetGoogleCatalogue(string? text = null, string? category = null, bool installedOnly = false)
+    {
+        const string installed = """
+            EXISTS (SELECT 1 FROM face f JOIN library l ON l.id=f.library_id
+                    WHERE l.kind='Google' AND f.source_id = g.family COLLATE NOCASE)
+            """;
+        var where = new List<string>();
+        var args = new List<object?>();
+        if (!string.IsNullOrWhiteSpace(text)) { args.Add("%" + EscapeLike(text!.Trim()) + "%"); where.Add($"g.family LIKE @p{args.Count - 1} ESCAPE '\\'"); }
+        if (!string.IsNullOrWhiteSpace(category)) { args.Add(category); where.Add($"g.category=@p{args.Count - 1} COLLATE NOCASE"); }
+        if (installedOnly) where.Add(installed);
+        return Query($"""
+            SELECT g.family, g.category, g.style_count, g.subsets, g.popularity, g.last_modified, g.is_variable, {installed}
+            FROM google_family g {(where.Count > 0 ? "WHERE " + string.Join(" AND ", where) : "")}
+            ORDER BY g.popularity, g.family COLLATE NOCASE
+            """, r => new GoogleFamily(r.GetString(0), r.GetString(1), r.GetInt32(2), r.GetString(3), r.GetInt32(4), r.GetString(5),
+                r.GetBoolean(6), r.GetBoolean(7)), args.ToArray());
+    }
+
+    public IReadOnlyList<string> GetGoogleCategories() =>
+        Query("SELECT DISTINCT category FROM google_family ORDER BY category", r => r.GetString(0));
+
+    public IReadOnlyList<string> GetClassifications() =>
+        Query("SELECT DISTINCT classification FROM face WHERE classification<>'' ORDER BY classification COLLATE NOCASE", r => r.GetString(0));
+
+    /// <summary>Face ids in a library that were added for one source item (an Adobe font id or a Google family).</summary>
+    public IReadOnlyList<long> GetFaceIdsBySource(long libraryId, string sourceId) =>
+        Query("SELECT id FROM face WHERE library_id=@p0 AND source_id=@p1 COLLATE NOCASE", r => r.GetInt64(0), libraryId, sourceId);
+
+    public void SetSourceId(IReadOnlyCollection<long> faceIds, string sourceId)
+    {
+        if (faceIds.Count > 0) Exec($"UPDATE face SET source_id=@p0 WHERE id IN ({In(faceIds)})", sourceId);
+    }
+
+    // ---- relinking, shapes, archives ----------------------------------------
+
+    public sealed record FileRecord(long Id, string Path, string? CompanionPath, StorageKind Storage, ActivationMode Activation);
+
+    public FileRecord? GetFile(long id) => Query("SELECT id, path, companion_path, storage, activation FROM font_file WHERE id=@p0",
+        r => new FileRecord(r.GetInt64(0), r.GetString(1), r.IsDBNull(2) ? null : r.GetString(2), Enum.Parse<StorageKind>(r.GetString(3)),
+            (ActivationMode)r.GetInt32(4)), id).FirstOrDefault();
+
+    /// <summary>Points a catalogued file at a new location. Its faces, sets, favourites and tags are untouched.</summary>
+    public void RelinkFile(long fileId, string newPath, string? companionPath, StorageKind storage)
+    {
+        var info = new FileInfo(newPath);
+        Exec("UPDATE font_file SET path=@p1, companion_path=@p2, storage=@p3, size=@p4, modified=@p5, missing=0 WHERE id=@p0",
+            fileId, newPath, companionPath, storage.ToString(), info.Exists ? info.Length : 0,
+            info.Exists ? info.LastWriteTimeUtc.ToString("o", CultureInfo.InvariantCulture) : "");
+    }
+
+    /// <summary>Replaces a leading folder in every stored path; used when a restored vault lands somewhere new.</summary>
+    public int RebasePaths(string oldRoot, string newRoot)
+    {
+        if (string.Equals(oldRoot, newRoot, StringComparison.OrdinalIgnoreCase)) return 0;
+        const string match = "lower(substr({0}, 1, length(@p0))) = lower(@p0)";
+        int n = Exec($"UPDATE font_file SET path = @p1 || substr(path, length(@p0) + 1) WHERE {string.Format(match, "path")}", oldRoot, newRoot);
+        Exec($"UPDATE font_file SET companion_path = @p1 || substr(companion_path, length(@p0) + 1) WHERE companion_path IS NOT NULL AND {string.Format(match, "companion_path")}", oldRoot, newRoot);
+        return n;
+    }
+
+    /// <summary>Marks everything inactive; used on a catalogue that was copied from another session or machine.</summary>
+    public void ClearManagedActivation(bool keepPermanent) =>
+        Exec(keepPermanent ? "UPDATE font_file SET activation=0 WHERE activation=1" : "UPDATE font_file SET activation=0 WHERE activation IN (1,2)");
+
+    /// <summary>Writes a consistent copy of the catalogue to another file while it stays open here.</summary>
+    public void BackupTo(string path)
+    {
+        lock (_gate)
+        {
+            using var target = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString());
+            target.Open();
+            _db.BackupDatabase(target);
+        }
+    }
+
+    /// <summary>Shape features per face. An empty array means the face was examined and has no usable Latin letters.</summary>
+    public Dictionary<long, byte[]> GetShapes() =>
+        Query("SELECT face_id, features FROM face_shape", r => (Id: r.GetInt64(0), Data: (byte[])r[1])).ToDictionary(x => x.Id, x => x.Data);
+
+    public IReadOnlyList<long> GetFaceIdsWithoutShape() =>
+        Query("SELECT f.id FROM face f WHERE NOT EXISTS (SELECT 1 FROM face_shape s WHERE s.face_id = f.id) ORDER BY f.id", r => r.GetInt64(0));
+
+    public void SaveShapes(IReadOnlyCollection<(long FaceId, byte[] Features)> shapes) => InTransaction(() =>
+    {
+        foreach (var (id, features) in shapes)
+            Exec("INSERT OR REPLACE INTO face_shape(face_id, features) SELECT @p0, @p1 WHERE EXISTS (SELECT 1 FROM face WHERE id=@p0)", id, features);
+    });
+}

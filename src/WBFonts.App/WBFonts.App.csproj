@@ -1,0 +1,34 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <AssemblyName>WBFonts</AssemblyName>
+    <RootNamespace>WBFonts.App</RootNamespace>
+    <Product>WBFonts</Product>
+    <Company>Warm Butter Design</Company>
+    <Version>2026.11.27.2</Version>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <ApplicationIcon>assets\WBFonts.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="assets\WBFonts.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Windows Forms is used only for the tray icon; keep its namespaces out of the WPF code. -->
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\WBFonts.Core\WBFonts.Core.csproj" />
+  </ItemGroup>
+
+</Project>

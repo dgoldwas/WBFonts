@@ -1,0 +1,301 @@
+﻿using WBFonts.Core;
+using WBFonts.Core.Activation;
+using WBFonts.Core.Data;
+using WBFonts.Core.Fonts;
+using WBFonts.Core.Import;
+using WBFonts.Core.Library;
+
+// wbfonts-cli — command-line front end to the WBFonts engine.
+Console.OutputEncoding = System.Text.Encoding.UTF8;
+var argList = args.ToList();
+string? Option(string name)
+{
+    int i = argList.IndexOf(name);
+    if (i < 0 || i + 1 >= argList.Count) return null;
+    string value = argList[i + 1];
+    argList.RemoveRange(i, 2);
+    return value;
+}
+bool Flag(string name) => argList.Remove(name);
+
+string? dataFolder = Option("--data");
+if (argList.Count == 0 || argList[0] is "help" or "--help" or "-h") { PrintHelp(); return 0; }
+string command = argList[0];
+argList.RemoveAt(0);
+
+try
+{
+    if (command == "info")
+    {
+        foreach (string path in argList)
+            foreach (var f in FontReader.ReadFile(path))
+                Console.WriteLine($"{f.FullName}\n  PostScript name: {f.PostScriptName}\n  Family / style:  {f.Family} / {f.Style}\n" +
+                                  $"  Version:         {f.Version}\n  Foundry:         {f.Foundry}\n  Format:          {f.FormatLabel}{(f.IsVariable ? " (variable)" : "")}\n" +
+                                  $"  Glyphs:          {f.GlyphCount}\n  Weight / width:  {f.Weight} / {f.Width}\n  Fingerprint:     {f.Fingerprint}");
+        return 0;
+    }
+
+    if (command == "archive" && argList.Count >= 2 && argList[0] == "restore")
+    {
+        var restored = ArchiveService.Restore(argList[1], dataFolder ?? Engine.DefaultDataFolder);
+        Console.WriteLine($"Restored {restored.Faces} fonts. {restored.MissingFiles} font file(s) are missing." +
+                          (restored.BackupFolder is null ? "" : $" The previous catalogue and vault were moved to {restored.BackupFolder}."));
+        return 0;
+    }
+
+    using var engine = new Engine(dataFolder);
+    var db = engine.Database;
+
+    Library FindLibrary(string? name)
+    {
+        if (name is null) return engine.EnsureDefaultLibrary();
+        return db.GetLibraries().FirstOrDefault(l => l.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
+               ?? throw new ArgumentException($"There is no library called \"{name}\".");
+    }
+
+    List<FaceRow> Select()
+    {
+        string? ids = Option("--id");
+        string? libraryName = Option("--library");
+        if (ids is not null)
+            return db.GetFacesByIds(ids.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(long.Parse).ToList()).ToList();
+        string text = string.Join(' ', argList);
+        if (text.Length == 0 && libraryName is null) throw new ArgumentException("Say which fonts: a search text, --library NAME or --id 1,2,3.");
+        return db.GetFaces(new FaceQuery { Text = text, LibraryId = libraryName is null ? null : FindLibrary(libraryName).Id, ManagedOnly = true }).ToList();
+    }
+
+    int Report(ActivationResult result, string verb)
+    {
+        Console.WriteLine($"{verb} {result.FilesChanged} font file(s).");
+        foreach (var issue in result.Issues) Console.WriteLine("  ! " + issue.Describe());
+        return result.Issues.Count == 0 ? 0 : 2;
+    }
+
+    switch (command)
+    {
+        case "status":
+        {
+            var c = db.GetCounts();
+            Console.WriteLine($"Data folder: {engine.DataFolder}");
+            Console.WriteLine($"Managed fonts: {c.Faces} faces in {c.Families} families ({c.Files} files), {c.Active} file(s) active");
+            foreach (var l in db.GetLibraries()) Console.WriteLine($"  {l.Kind,-7} {l.Name}: {l.FaceCount} faces");
+            return 0;
+        }
+        case "libraries":
+            foreach (var l in db.GetLibraries())
+            {
+                Console.WriteLine($"{l.Name} [{l.Kind}] — {l.FaceCount} faces");
+                foreach (var s in db.GetSets(l.Id)) Console.WriteLine($"    set: {s.Name} ({s.FaceCount})");
+            }
+            return 0;
+        case "new-library":
+            Console.WriteLine($"Created library \"{db.CreateLibrary(string.Join(' ', argList)).Name}\".");
+            return 0;
+        case "add":
+        {
+            bool inPlace = Flag("--in-place");
+            var library = FindLibrary(Option("--library"));
+            var result = engine.Library.Import(library.Id, argList, copyToVault: !inPlace);
+            Console.WriteLine($"Added {result.FacesAdded} faces from {result.FilesAdded} files to \"{library.Name}\"; {result.AlreadyPresent} already present; {result.Skipped.Count} skipped.");
+            foreach (var (path, reason) in result.Skipped.Take(20)) Console.WriteLine($"  skipped {path}: {reason}");
+            return 0;
+        }
+        case "list":
+        {
+            bool activeOnly = Flag("--active");
+            int limit = int.Parse(Option("--limit") ?? "50");
+            string? libraryName = Option("--library");
+            var faces = db.GetFaces(new FaceQuery
+            {
+                Text = string.Join(' ', argList), Active = activeOnly ? true : null,
+                LibraryId = libraryName is null ? null : FindLibrary(libraryName).Id,
+            });
+            foreach (var f in faces.Take(limit))
+                Console.WriteLine($"{f.Id,6}  {Mark(f)}  {f.DisplayName,-44} {f.PostScriptName,-36} {f.Storage}{(f.ExternalState.Length > 0 ? " · " + f.ExternalState : "")}");
+            Console.WriteLine($"{faces.Count} face(s){(faces.Count > limit ? $", showing {limit}" : "")}.");
+            return 0;
+        }
+        case "activate":
+        {
+            bool permanent = Flag("--permanent"), replace = Flag("--replace");
+            var faces = Select();
+            return Report(engine.Activation.Activate(faces.Select(f => f.Id).ToList(),
+                permanent ? ActivationMode.Permanent : ActivationMode.Temporary, replace), "Activated");
+        }
+        case "deactivate":
+            return Report(Flag("--all") ? engine.Activation.DeactivateAll() : engine.Activation.Deactivate(Select().Select(f => f.Id).ToList()), "Deactivated");
+        case "remove":
+            Console.WriteLine($"Removed {engine.Library.Remove(Select().Select(f => f.Id).ToList())} font file(s).");
+            return 0;
+        case "restore":
+            return Report(engine.Activation.RestoreSession(), "Restored");
+        case "refresh":
+        {
+            var (system, adobe) = engine.RefreshExternalSources();
+            Console.WriteLine($"Windows fonts: {system.Total} files ({system.Added} new, {system.Removed} gone, {system.Unreadable} unreadable)");
+            Console.WriteLine(engine.AdobeFonts.IsAvailable
+                ? $"Adobe fonts:   {adobe.Total} files ({adobe.Added} new, {adobe.Removed} gone, {adobe.Unreadable} unreadable)"
+                : "Adobe fonts:   Creative Cloud font sync was not found on this computer.");
+            return 0;
+        }
+        case "adobe":
+        {
+            int limit = int.Parse(Option("--limit") ?? "25");
+            engine.AdobeFonts.Refresh();
+            var faces = db.GetFaces(new FaceQuery { LibraryKind = LibraryKind.Adobe, Text = string.Join(' ', argList) });
+            foreach (var g in faces.GroupBy(f => f.ExternalState))
+                Console.WriteLine($"{g.Key}: {g.Count()} faces in {g.Select(f => f.Family).Distinct().Count()} families");
+            foreach (var f in faces.Where(f => f.IsActive).Take(limit))
+                Console.WriteLine($"  {f.DisplayName,-44} {f.PostScriptName}");
+            return 0;
+        }
+        case "google":
+        {
+            string sub = argList.Count > 0 ? argList[0] : "";
+            if (argList.Count > 0) argList.RemoveAt(0);
+            string name = string.Join(' ', argList.Where(a => !a.StartsWith("--")));
+            switch (sub)
+            {
+                case "refresh":
+                    Console.WriteLine($"Google Fonts catalogue: {await engine.GoogleFonts.RefreshCatalogueAsync()} families.");
+                    return 0;
+                case "search":
+                    if (db.GoogleCatalogueCount() == 0) await engine.GoogleFonts.RefreshCatalogueAsync();
+                    foreach (var g in db.GetGoogleCatalogue(name).Take(30))
+                        Console.WriteLine($"{(g.Installed ? "*" : " ")} {g.Family,-36} {g.Category,-12} {g.StyleCount,3} styles{(g.IsVariable ? " (variable)" : "")}");
+                    return 0;
+                case "install":
+                {
+                    bool activate = Flag("--activate"), permanent = Flag("--permanent");
+                    name = string.Join(' ', argList.Where(a => !a.StartsWith("--")));
+                    var result = await engine.GoogleFonts.InstallFamilyAsync(name);
+                    Console.WriteLine($"{name}: added {result.FacesAdded} faces ({result.AlreadyPresent} already present, {result.Skipped.Count} skipped).");
+                    if (!activate) return 0;
+                    var ids = db.GetFaceIdsBySource(db.GetOrCreateServiceLibrary(LibraryKind.Google, "Google Fonts").Id, name);
+                    return Report(engine.Activation.Activate(ids, permanent ? ActivationMode.Permanent : ActivationMode.Temporary), "Activated");
+                }
+                case "remove":
+                    Console.WriteLine($"Removed {engine.GoogleFonts.UninstallFamily(name)} font file(s) of {name}.");
+                    return 0;
+                default:
+                    throw new ArgumentException("Use: google refresh | search TEXT | install FAMILY [--activate] | remove FAMILY");
+            }
+        }
+        case "import-monotype":
+        {
+            bool copy = Flag("--copy");
+            string vault = Option("--vault") ?? MonotypeVaultImporter.FindVault() ?? throw new ArgumentException("No Monotype vault was found; pass --vault PATH.");
+            var progress = new Progress<ImportProgress>(p => { if (p.Done % 1000 == 0 && p.Done > 0) Console.WriteLine($"  {p.Done}/{p.Total}"); });
+            var r = engine.MonotypeImporter.Import(vault, copy, progress);
+            Console.WriteLine($"Imported {r.Faces} faces from {r.Files} files into {r.Libraries} libraries, {r.Sets} sets, {r.Favorites} favourites. " +
+                              $"{r.MissingFiles} files missing, {r.Unreadable} unreadable.");
+            return 0;
+        }
+        case "relink":
+        {
+            bool loose = Flag("--loose"), dryRun = Flag("--dry-run");
+            string? libraryName = Option("--library");
+            if (argList.Count == 0) throw new ArgumentException("Use: relink FOLDER [--library NAME] [--loose] [--dry-run]");
+            var faces = db.GetFaces(new FaceQuery { LibraryId = libraryName is null ? null : FindLibrary(libraryName).Id, ManagedOnly = true });
+            var plan = engine.Relink.Plan(faces, argList[0]);
+            Console.WriteLine($"Scanned {plan.FilesScanned} font files in {plan.Folder}.");
+            Console.WriteLine($"  {plan.Exact.Count} fonts found (identical), {plan.SameNameAndVersion.Count} found with the same name and version but different data,");
+            Console.WriteLine($"  {plan.AlreadyThere} already point there, {plan.NotFound.Count} not found.");
+            if (dryRun) return 0;
+            var result = engine.Relink.Apply(plan, loose);
+            Console.WriteLine($"Relinked {result.Relinked} font file(s); deleted {result.VaultCopiesDeleted} vault copies; skipped {result.Skipped.Count}.");
+            foreach (var (name, reason) in result.Skipped.Take(20)) Console.WriteLine($"  skipped {name}: {reason}");
+            return 0;
+        }
+        case "collect":
+        {
+            bool zip = Flag("--zip");
+            string to = Option("--to") ?? throw new ArgumentException("Use: collect TEXT|--id 1,2|--library NAME --to FOLDER [--name NAME] [--zip]");
+            string name = Option("--name") ?? "Fonts";
+            var r = engine.Library.Collect(Select().Select(f => f.Id).ToList(), to, name, zip);
+            Console.WriteLine($"Collected {r.FontsListed} fonts ({r.FilesCopied} files) into {r.Location}. {r.AdobeLeftOut} Adobe fonts left out, {r.Missing} missing.");
+            return 0;
+        }
+        case "archive":
+        {
+            bool includeInPlace = Flag("--include-in-place");
+            if (argList.Count < 2 || argList[0] != "create") throw new ArgumentException("Use: archive create FILE [--include-in-place] | archive restore FILE");
+            var r = ArchiveService.Create(db, engine.VaultFolder, Path.GetFullPath(argList[1]), includeInPlace);
+            Console.WriteLine($"Archived the catalogue and {r.FontFiles} files to {r.Path} ({r.Bytes / 1048576.0:F1} MB).");
+            return 0;
+        }
+        case "system-fonts":
+        {
+            string sub = argList.Count > 0 ? argList[0] : "list";
+            var files = argList.Skip(1).Select(Path.GetFullPath).ToList();
+            var r = sub switch
+            {
+                "off" => engine.SystemSwitch.TurnOff(files),
+                "on" => engine.SystemSwitch.TurnOn(files),
+                "restore-all" => engine.SystemSwitch.TurnOnAll(),
+                "list" => null,
+                _ => throw new ArgumentException("Use: system-fonts list | off FILE... | on FILE... | restore-all"),
+            };
+            engine.SystemFonts.Refresh();
+            if (r is null)
+            {
+                foreach (var (path, machine) in engine.SystemSwitch.TurnedOff()) Console.WriteLine($"{(machine ? "all users" : "this user"),-10} {path}");
+                Console.WriteLine($"{engine.SystemSwitch.TurnedOff().Count} Windows font(s) turned off.");
+                return 0;
+            }
+            Console.WriteLine($"Changed {r.Changed} font file(s).");
+            foreach (string f in r.Protected) Console.WriteLine($"  ! {Path.GetFileName(f)} is one Windows relies on and stays on.");
+            foreach (string f in r.NeedElevation) Console.WriteLine($"  ! {Path.GetFileName(f)} is installed for all users; run this from an administrator prompt.");
+            foreach (string f in r.NotFound) Console.WriteLine($"  ! {Path.GetFileName(f)} is not in the list to change.");
+            return r.NeedElevation.Count + r.NotFound.Count == 0 ? 0 : 2;
+        }
+        case "verify":
+            Console.WriteLine($"{engine.Library.VerifyFiles()} managed file(s) are missing.");
+            return 0;
+        default:
+            Console.Error.WriteLine($"Unknown command \"{command}\".");
+            PrintHelp();
+            return 1;
+    }
+}
+catch (Exception ex) when (ex is ArgumentException or FontParseException or IOException or InvalidDataException
+                           or System.Net.Http.HttpRequestException or FormatException or TaskCanceledException)
+{
+    Console.Error.WriteLine("wbfonts-cli: " + ex.Message);
+    return 1;
+}
+
+static string Mark(FaceRow f) => f.Activation switch
+{
+    ActivationMode.Permanent => "P",
+    ActivationMode.Temporary => "T",
+    ActivationMode.External => "x",
+    _ => f.Missing ? "?" : ".",
+};
+
+static void PrintHelp() => Console.WriteLine("""
+    wbfonts-cli — WBFonts from the command line
+
+      status                               counts and libraries
+      libraries                            libraries and their sets
+      new-library NAME
+      add PATH... [--library NAME] [--in-place]
+      list [TEXT] [--library NAME] [--active] [--limit N]
+      activate TEXT|--id 1,2|--library NAME [--permanent] [--replace]
+      deactivate TEXT|--id 1,2|--library NAME | --all
+      remove TEXT|--id 1,2                 forget fonts (vault copies are deleted)
+      restore                              re-apply permanent activations after sign-in
+      refresh                              re-read Windows and Adobe fonts
+      adobe [TEXT]                         Adobe Fonts synced by Creative Cloud
+      google refresh | search TEXT | install FAMILY [--activate] [--permanent] | remove FAMILY
+      import-monotype [--vault PATH] [--copy]
+      relink FOLDER [--library NAME] [--loose] [--dry-run]
+                                           point catalogued fonts at copies found under FOLDER
+      collect TEXT|--id 1,2|--library NAME --to FOLDER [--name NAME] [--zip]
+      archive create FILE [--include-in-place] | archive restore FILE
+      system-fonts list | off FILE... | on FILE... | restore-all
+      verify                               flag managed fonts whose files are missing
+      info FILE...                         read a font file without adding it
+
+    --data FOLDER uses a different data folder. In lists: P permanent, T temporary, x active through Windows or Adobe.
+    """);

@@ -1,0 +1,277 @@
+using WBFonts.Core.Activation;
+using WBFonts.Core.Data;
+using WBFonts.Core.Fonts;
+using WBFonts.Core.Library;
+
+namespace WBFonts.Tests;
+
+public class FontReaderTests
+{
+    [Fact]
+    public void Reads_names_and_metrics_from_a_truetype_file()
+    {
+        var face = Assert.Single(FontReader.ReadBytes(TestFont.Build("Example Sans", "Bold Italic", weight: 700, italic: true), "x.ttf"));
+        Assert.Equal("Example Sans", face.Family);
+        Assert.Equal("Bold Italic", face.Style);
+        Assert.Equal("ExampleSans-BoldItalic", face.PostScriptName);
+        Assert.Equal("1.000", face.Version);
+        Assert.Equal("Test Foundry", face.Foundry);
+        Assert.Equal(700, face.Weight);
+        Assert.True(face.IsItalic);
+        Assert.Equal(3, face.GlyphCount);
+        Assert.Equal(FontFormat.TrueType, face.Format);
+        Assert.Equal((0x41, 0x5A), Assert.Single(face.UnicodeRanges));
+    }
+
+    [Fact]
+    public void Fingerprint_follows_content_not_file_name()
+    {
+        byte[] a = TestFont.Build("Example", version: "Version 1.000");
+        byte[] b = TestFont.Build("Example", version: "Version 2.000");
+        string fa = FontReader.ReadBytes(a, "one.ttf")[0].Fingerprint;
+        Assert.Equal(fa, FontReader.ReadBytes(a, "renamed-copy.ttf")[0].Fingerprint);
+        Assert.NotEqual(fa, FontReader.ReadBytes(b, "one.ttf")[0].Fingerprint);
+        Assert.Equal(32, fa.Length);
+    }
+
+    [Fact]
+    public void Rejects_files_that_are_not_fonts()
+    {
+        Assert.Throws<FontParseException>(() => FontReader.ReadBytes(new byte[64], "empty.ttf"));
+        Assert.Throws<FontParseException>(() => FontReader.ReadBytes("this is a text file, not a font"u8.ToArray(), "notes.ttf"));
+        byte[] truncated = TestFont.Build("Example")[..90];
+        Assert.Throws<FontParseException>(() => FontReader.ReadBytes(truncated, "cut.ttf"));
+    }
+
+    [Fact]
+    public void Mac_roman_table_is_complete() => Assert.Equal(128, FontReader.MacRomanHigh.Length);
+
+    [Fact]
+    public void Reads_installed_windows_fonts_including_collections()
+    {
+        string fonts = Environment.GetFolderPath(Environment.SpecialFolder.Fonts);
+        string arial = Path.Combine(fonts, "arial.ttf"), cambria = Path.Combine(fonts, "cambria.ttc");
+        if (File.Exists(arial))
+        {
+            var face = Assert.Single(FontReader.ReadFile(arial));
+            Assert.Equal("ArialMT", face.PostScriptName);
+            Assert.Equal("Arial", face.Family);
+            Assert.True(face.GlyphCount > 1000);
+        }
+        if (File.Exists(cambria))
+        {
+            var faces = FontReader.ReadFile(cambria);
+            Assert.True(faces.Count >= 2);
+            Assert.All(faces, f => Assert.True(f.IsCollection));
+            Assert.Equal(faces.Count, faces.Select(f => f.Fingerprint).Distinct().Count());
+        }
+    }
+
+    [Fact]
+    public void Type1_activation_uses_metrics_and_outline_together() =>
+        Assert.Equal(@"C:\f\a.pfm|C:\f\a.pfb", ActivationService.ActivationString(@"C:\f\a.pfb", @"C:\f\a.pfm"));
+}
+
+public class LibraryTests
+{
+    [Fact]
+    public void Importing_into_the_vault_copies_and_leaves_the_original()
+    {
+        using var t = new TestEngine();
+        string source = TestFont.Write(t.Fonts, "example.ttf", "Example");
+        var lib = t.Engine.EnsureDefaultLibrary();
+        var result = t.Engine.Library.Import(lib.Id, new[] { t.Fonts }, copyToVault: true);
+        Assert.Equal((1, 1, 0), (result.FilesAdded, result.FacesAdded, result.AlreadyPresent));
+        var face = Assert.Single(t.Engine.Database.GetFaces(new FaceQuery { LibraryId = lib.Id }));
+        Assert.Equal(StorageKind.Vault, face.Storage);
+        Assert.StartsWith(t.Engine.VaultFolder, face.FilePath);
+        Assert.True(File.Exists(face.FilePath));
+        Assert.True(File.Exists(source));
+
+        // The same font again, under another file name, is recognised rather than duplicated.
+        File.Copy(source, Path.Combine(t.Fonts, "copy of example.ttf"));
+        var again = t.Engine.Library.Import(lib.Id, new[] { t.Fonts }, copyToVault: true);
+        Assert.Equal((0, 2), (again.FilesAdded, again.AlreadyPresent));
+    }
+
+    [Fact]
+    public void Removing_deletes_vault_copies_but_never_in_place_originals()
+    {
+        using var t = new TestEngine();
+        string inPlace = TestFont.Write(t.Fonts, "kept.ttf", "Kept");
+        string toVault = TestFont.Write(Path.Combine(t.Root, "other"), "copied.ttf", "Copied");
+        var lib = t.Engine.EnsureDefaultLibrary();
+        t.Engine.Library.Import(lib.Id, new[] { inPlace }, copyToVault: false);
+        t.Engine.Library.Import(lib.Id, new[] { toVault }, copyToVault: true);
+        var faces = t.Engine.Database.GetFaces(new FaceQuery { LibraryId = lib.Id });
+        string vaultCopy = faces.Single(f => f.Storage == StorageKind.Vault).FilePath;
+
+        Assert.Equal(2, t.Engine.Library.Remove(faces.Select(f => f.Id).ToList()));
+        Assert.False(File.Exists(vaultCopy));
+        Assert.True(File.Exists(inPlace));
+        Assert.True(File.Exists(toVault));
+        Assert.Empty(t.Engine.Database.GetFaces(new FaceQuery { LibraryId = lib.Id }));
+    }
+
+    [Fact]
+    public void Unreadable_files_are_reported_and_skipped()
+    {
+        using var t = new TestEngine();
+        Directory.CreateDirectory(t.Fonts);
+        File.WriteAllText(Path.Combine(t.Fonts, "broken.ttf"), "not a font");
+        TestFont.Write(t.Fonts, "good.ttf", "Good");
+        var result = t.Engine.Library.Import(t.Engine.EnsureDefaultLibrary().Id, new[] { t.Fonts }, copyToVault: false);
+        Assert.Equal(1, result.FilesAdded);
+        Assert.EndsWith("broken.ttf", Assert.Single(result.Skipped).Path);
+    }
+
+    [Fact]
+    public void Search_sets_favourites_and_duplicates_filter_the_list()
+    {
+        using var t = new TestEngine();
+        var db = t.Engine.Database;
+        var lib = t.Engine.EnsureDefaultLibrary();
+        TestFont.Write(t.Fonts, "a.ttf", "Alpha Sans", "Regular");
+        TestFont.Write(t.Fonts, "b.ttf", "Alpha Sans", "Bold");
+        TestFont.Write(t.Fonts, "c.ttf", "Beta Serif", "Regular");
+        TestFont.Write(t.Fonts, "c2.ttf", "Beta Serif", "Regular", version: "Version 2.000"); // same PostScript name, newer
+        t.Engine.Library.Import(lib.Id, new[] { t.Fonts }, copyToVault: false);
+
+        Assert.Equal(2, db.GetFaces(new FaceQuery { Text = "alpha" }).Count);
+        Assert.Single(db.GetFaces(new FaceQuery { Text = "alpha bold" }));
+        Assert.Equal(2, db.GetFaces(new FaceQuery { DuplicatesOnly = true }).Count);
+        Assert.Empty(db.GetFaces(new FaceQuery { Text = "%" })); // wildcard characters are matched literally
+        Assert.Empty(db.GetFaces(new FaceQuery { Text = "_" }));
+
+        var parent = db.CreateSet(lib.Id, "Client");
+        var child = db.CreateSet(lib.Id, "Campaign", parent.Id);
+        var alpha = db.GetFaces(new FaceQuery { Text = "alpha" });
+        db.AddFacesToSet(child.Id, new[] { alpha[0].Id });
+        Assert.Single(db.GetFaces(new FaceQuery { SetId = parent.Id }));
+        Assert.Empty(db.GetFaces(new FaceQuery { SetId = parent.Id, IncludeChildSets = false }));
+
+        db.SetFavorite(new[] { alpha[1].Id }, true);
+        db.AddTag(new[] { alpha[1].Id }, "headline");
+        Assert.Equal(alpha[1].Id, Assert.Single(db.GetFaces(db.GetSmartSets().Single(s => s.Name == "Favorites").Query)).Id);
+        Assert.Single(db.GetFaces(new FaceQuery { Tag = "Headline" }));
+        Assert.Single(db.GetFaces(new FaceQuery { Text = "headline" }));
+    }
+
+    [Fact]
+    public void Missing_files_are_flagged_by_verification()
+    {
+        using var t = new TestEngine();
+        string path = TestFont.Write(t.Fonts, "gone.ttf", "Gone");
+        t.Engine.Library.Import(t.Engine.EnsureDefaultLibrary().Id, new[] { path }, copyToVault: false);
+        File.Delete(path);
+        Assert.Equal(1, t.Engine.Library.VerifyFiles());
+        Assert.Single(t.Engine.Database.GetFaces(new FaceQuery { ProblemsOnly = true }));
+    }
+}
+
+public class ActivationTests
+{
+    private static (TestEngine T, IReadOnlyList<FaceRow> Faces) Setup(params (string File, string Family, string Version)[] fonts)
+    {
+        var t = new TestEngine();
+        foreach (var f in fonts) TestFont.Write(t.Fonts, f.File, f.Family, version: f.Version);
+        var lib = t.Engine.EnsureDefaultLibrary();
+        t.Engine.Library.Import(lib.Id, new[] { t.Fonts }, copyToVault: false);
+        return (t, t.Engine.Database.GetFaces(new FaceQuery { LibraryId = lib.Id }));
+    }
+
+    [Fact]
+    public void Activating_loads_the_file_records_the_mode_and_announces_the_change()
+    {
+        var (t, faces) = Setup(("a.ttf", "Alpha", "Version 1.000"));
+        using var _ = t;
+        var result = t.Engine.Activation.Activate(new[] { faces[0].Id }, ActivationMode.Temporary);
+        Assert.True(result.Succeeded);
+        Assert.Equal(1, t.Loader.Loaded[faces[0].FilePath]);
+        Assert.Equal(1, t.Loader.Broadcasts);
+        Assert.Equal(ActivationMode.Temporary, t.Engine.Database.GetFace(faces[0].Id)!.Activation);
+
+        // Promoting to permanent must not load the file a second time.
+        t.Engine.Activation.Activate(new[] { faces[0].Id }, ActivationMode.Permanent);
+        Assert.Equal(1, t.Loader.Loaded[faces[0].FilePath]);
+        Assert.Equal(ActivationMode.Permanent, t.Engine.Database.GetFace(faces[0].Id)!.Activation);
+
+        t.Engine.Activation.Deactivate(new[] { faces[0].Id });
+        Assert.Empty(t.Loader.Loaded);
+        Assert.Equal(ActivationMode.Inactive, t.Engine.Database.GetFace(faces[0].Id)!.Activation);
+    }
+
+    [Fact]
+    public void A_second_version_of_an_active_font_is_refused_unless_replacing()
+    {
+        var (t, faces) = Setup(("v1.ttf", "Alpha", "Version 1.000"), ("v2.ttf", "Alpha", "Version 2.000"));
+        using var _ = t;
+        var v1 = faces.Single(f => f.Version == "1.000");
+        var v2 = faces.Single(f => f.Version == "2.000");
+        t.Engine.Activation.Activate(new[] { v1.Id }, ActivationMode.Temporary);
+
+        var refused = t.Engine.Activation.Activate(new[] { v2.Id }, ActivationMode.Temporary);
+        Assert.Equal(ActivationProblem.ConflictsWithActiveFont, Assert.Single(refused.Issues).Problem);
+        Assert.False(t.Loader.Loaded.ContainsKey(v2.FilePath));
+
+        var replaced = t.Engine.Activation.Activate(new[] { v2.Id }, ActivationMode.Temporary, replaceConflicts: true);
+        Assert.True(replaced.Succeeded);
+        Assert.False(t.Loader.Loaded.ContainsKey(v1.FilePath));
+        Assert.True(t.Loader.Loaded.ContainsKey(v2.FilePath));
+        Assert.Equal(ActivationMode.Inactive, t.Engine.Database.GetFace(v1.Id)!.Activation);
+    }
+
+    [Fact]
+    public void A_clash_with_a_windows_or_adobe_font_is_never_overridden()
+    {
+        var (t, faces) = Setup(("mine.ttf", "Alpha", "Version 1.000"));
+        using var _ = t;
+        string installed = TestFont.Write(Path.Combine(t.Root, "win"), "alpha.ttf", "Alpha", version: "Version 9.000");
+        var system = t.Engine.Database.GetOrCreateServiceLibrary(LibraryKind.System, "Windows Fonts");
+        t.Engine.Database.AddFile(system.Id, FontReader.ReadFile(installed), StorageKind.System, ActivationMode.External);
+
+        var result = t.Engine.Activation.Activate(new[] { faces[0].Id }, ActivationMode.Permanent, replaceConflicts: true);
+        Assert.Equal(ActivationProblem.ConflictsWithExternalFont, Assert.Single(result.Issues).Problem);
+        Assert.Empty(t.Loader.Loaded);
+    }
+
+    [Fact]
+    public void Missing_and_refused_files_are_reported_not_marked_active()
+    {
+        var (t, faces) = Setup(("a.ttf", "Alpha", "Version 1.000"), ("b.ttf", "Beta", "Version 1.000"));
+        using var _ = t;
+        var alpha = faces.Single(f => f.Family == "Alpha");
+        var beta = faces.Single(f => f.Family == "Beta");
+        File.Delete(alpha.FilePath);
+        t.Loader.Refuse.Add(beta.FilePath);
+        var result = t.Engine.Activation.Activate(faces.Select(f => f.Id).ToList(), ActivationMode.Temporary);
+        Assert.Equal(new[] { ActivationProblem.FileMissing, ActivationProblem.LoadFailed }, result.Issues.Select(i => i.Problem).OrderBy(p => p));
+        Assert.All(t.Engine.Database.GetFaces(new FaceQuery()), f => Assert.False(f.IsActive));
+        Assert.True(t.Engine.Database.GetFace(alpha.Id)!.Missing);
+        Assert.Equal(0, t.Loader.Broadcasts);
+    }
+
+    [Fact]
+    public void A_new_sign_in_drops_temporary_fonts_and_reloads_permanent_ones()
+    {
+        var (t, faces) = Setup(("a.ttf", "Alpha", "Version 1.000"), ("b.ttf", "Beta", "Version 1.000"));
+        using var _ = t;
+        var alpha = faces.Single(f => f.Family == "Alpha");
+        var beta = faces.Single(f => f.Family == "Beta");
+        t.Engine.Activation.Activate(new[] { alpha.Id }, ActivationMode.Temporary);
+        t.Engine.Activation.Activate(new[] { beta.Id }, ActivationMode.Permanent);
+
+        // Simulate signing out: Windows forgets every session font.
+        t.Loader.Loaded.Clear();
+        t.Session.IsMarked = false;
+        var restored = t.Engine.Activation.RestoreSession();
+        Assert.True(restored.Succeeded);
+        Assert.Equal(new[] { beta.FilePath }, t.Loader.Loaded.Keys);
+        Assert.Equal(ActivationMode.Inactive, t.Engine.Database.GetFace(alpha.Id)!.Activation);
+        Assert.Equal(ActivationMode.Permanent, t.Engine.Database.GetFace(beta.Id)!.Activation);
+
+        // Starting again in the same session must not load anything twice.
+        t.Engine.Activation.RestoreSession();
+        Assert.Equal(1, t.Loader.Loaded[beta.FilePath]);
+    }
+}

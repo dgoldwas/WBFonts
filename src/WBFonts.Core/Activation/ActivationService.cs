@@ -1,0 +1,201 @@
+using WBFonts.Core.Data;
+using WBFonts.Core.Fonts;
+
+namespace WBFonts.Core.Activation;
+
+public enum ActivationProblem
+{
+    /// <summary>The font is owned by Windows or Adobe; WBFonts does not switch it.</summary>
+    ReadOnly,
+    /// <summary>The file is no longer where the catalogue says it is.</summary>
+    FileMissing,
+    /// <summary>A font with the same PostScript name is installed in Windows or active through Adobe.</summary>
+    ConflictsWithExternalFont,
+    /// <summary>Another catalogued font with the same PostScript name is active.</summary>
+    ConflictsWithActiveFont,
+    /// <summary>Windows refused to load the file.</summary>
+    LoadFailed,
+}
+
+public sealed record ActivationIssue(FaceRow Face, ActivationProblem Problem, FaceRow? Other = null)
+{
+    public string Describe() => Problem switch
+    {
+        ActivationProblem.ReadOnly => $"{Face.DisplayName} is managed by {(Face.Storage == StorageKind.Adobe ? "Adobe Creative Cloud" : "Windows")}.",
+        ActivationProblem.FileMissing => $"{Face.DisplayName}: the file is missing ({Face.FilePath}).",
+        ActivationProblem.ConflictsWithExternalFont =>
+            $"{Face.DisplayName} has the same PostScript name as a font already active through {(Other?.Storage == StorageKind.Adobe ? "Adobe" : "Windows")}.",
+        ActivationProblem.ConflictsWithActiveFont => $"{Face.DisplayName} conflicts with the active font {Other?.DisplayName} ({Other?.Version}).",
+        _ => $"{Face.DisplayName}: Windows could not load the font.",
+    };
+}
+
+public sealed record ActivationResult(int FilesChanged, IReadOnlyList<ActivationIssue> Issues)
+{
+    public bool Succeeded => Issues.Count == 0;
+}
+
+/// <summary>
+/// Activates and deactivates catalogued fonts for the current Windows session and keeps the
+/// catalogue's record of what is active in step with what was actually loaded.
+/// </summary>
+public sealed class ActivationService(Database db, IFontLoader loader, ISessionMarker session)
+{
+    private const int MaxRemovePasses = 16;
+    public const string ReapplySetting = "activation.reapply";
+
+    /// <summary>Raised after any change in what WBFonts has active.</summary>
+    public event Action? Changed;
+
+    public static string ActivationString(string path, string? companion) =>
+        companion is not null && Path.GetExtension(path).Equals(".pfb", StringComparison.OrdinalIgnoreCase)
+            ? companion + "|" + path : path;
+
+    /// <summary>
+    /// Activates the files behind the given faces. Fonts that clash with an active font of the same
+    /// PostScript name are skipped unless <paramref name="replaceConflicts"/> is set, in which case the
+    /// clashing catalogued font is deactivated first. Clashes with Windows or Adobe fonts are never overridden.
+    /// </summary>
+    public ActivationResult Activate(IReadOnlyCollection<long> faceIds, ActivationMode mode, bool replaceConflicts = false)
+    {
+        if (mode is not (ActivationMode.Temporary or ActivationMode.Permanent))
+            throw new ArgumentException("Fonts can be activated temporarily or permanently.", nameof(mode));
+        var issues = new List<ActivationIssue>();
+        int changed = 0;
+        foreach (var group in db.GetFacesByIds(faceIds).GroupBy(f => f.FileId))
+        {
+            var first = group.First();
+            if (first.IsReadOnly) { issues.Add(new(first, ActivationProblem.ReadOnly)); continue; }
+            var faces = db.GetFacesByFile(first.FileId); // every face in the file becomes active together
+            if (first.Activation is ActivationMode.Temporary or ActivationMode.Permanent)
+            {
+                if (first.Activation != mode) { db.SetFileActivation(first.FileId, mode); changed++; }
+                continue;
+            }
+            if (!File.Exists(first.FilePath))
+            {
+                db.SetFileMissing(first.FileId, true);
+                issues.Add(new(first, ActivationProblem.FileMissing));
+                continue;
+            }
+            if (first.Missing) db.SetFileMissing(first.FileId, false);
+
+            var conflict = FindConflict(faces);
+            if (conflict is not null)
+            {
+                bool external = conflict.Value.Other.Activation == ActivationMode.External;
+                if (external || !replaceConflicts)
+                {
+                    issues.Add(new(conflict.Value.Face,
+                        external ? ActivationProblem.ConflictsWithExternalFont : ActivationProblem.ConflictsWithActiveFont, conflict.Value.Other));
+                    continue;
+                }
+                // Clear every clashing catalogued font, not just the first one found.
+                var blockers = faces.SelectMany(f => db.FindByPostScriptName(f.PostScriptName))
+                    .Where(o => o.FileId != first.FileId && (o.Activation is ActivationMode.Temporary or ActivationMode.Permanent))
+                    .GroupBy(o => o.FileId).Select(g => g.First()).ToList();
+                foreach (var b in blockers) { Unload(b); changed++; }
+            }
+
+            if (loader.Add(ActivationString(first.FilePath, first.CompanionPath)) > 0)
+            {
+                db.SetFileActivation(first.FileId, mode);
+                changed++;
+            }
+            else issues.Add(new(first, ActivationProblem.LoadFailed));
+        }
+        Finish(changed);
+        return new ActivationResult(changed, issues);
+    }
+
+    private (FaceRow Face, FaceRow Other)? FindConflict(IReadOnlyList<FaceRow> faces)
+    {
+        (FaceRow, FaceRow)? managed = null;
+        foreach (var face in faces)
+        {
+            foreach (var other in db.FindByPostScriptName(face.PostScriptName))
+            {
+                if (other.FileId == face.FileId || !other.IsActive) continue;
+                if (other.Activation == ActivationMode.External) return (face, other); // cannot be overridden: report first
+                managed ??= (face, other);
+            }
+        }
+        return managed;
+    }
+
+    public ActivationResult Deactivate(IReadOnlyCollection<long> faceIds)
+    {
+        var issues = new List<ActivationIssue>();
+        int changed = 0;
+        foreach (var group in db.GetFacesByIds(faceIds).GroupBy(f => f.FileId))
+        {
+            var first = group.First();
+            if (first.IsReadOnly) { issues.Add(new(first, ActivationProblem.ReadOnly)); continue; }
+            if (first.Activation is not (ActivationMode.Temporary or ActivationMode.Permanent)) continue;
+            Unload(first);
+            changed++;
+        }
+        Finish(changed);
+        return new ActivationResult(changed, issues);
+    }
+
+    public ActivationResult DeactivateAll() =>
+        Deactivate(db.GetFaces(new FaceQuery { Active = true, ManagedOnly = true }).Select(f => f.Id).ToList());
+
+    private void Unload(FaceRow face)
+    {
+        string name = ActivationString(face.FilePath, face.CompanionPath);
+        // A file can have been loaded more than once (for example by an earlier run); drop every reference.
+        for (int i = 0; i < MaxRemovePasses && loader.Remove(name); i++) { }
+        db.SetFileActivation(face.FileId, ActivationMode.Inactive);
+    }
+
+    /// <summary>
+    /// Call once when WBFonts starts. In a new sign-in session nothing loaded earlier survives, so
+    /// temporary activations are cleared and permanent ones are loaded again. Later starts in the same
+    /// session change nothing.
+    /// </summary>
+    public ActivationResult RestoreSession()
+    {
+        // A catalogue restored from an archive asks for one reload even though the session is already marked.
+        bool reapply = db.GetSetting(ReapplySetting) == "true";
+        if (reapply) db.SetSetting(ReapplySetting, "false");
+        if (session.IsMarked && !reapply) return new ActivationResult(0, Array.Empty<ActivationIssue>());
+        var issues = new List<ActivationIssue>();
+        int changed = 0;
+        foreach (var file in db.GetManagedActiveFiles())
+        {
+            if (file.Activation == ActivationMode.Temporary)
+            {
+                db.SetFileActivation(file.Id, ActivationMode.Inactive);
+                changed++;
+                continue;
+            }
+            var face = db.GetFacesByFile(file.Id).FirstOrDefault();
+            if (face is null) continue;
+            if (!File.Exists(file.Path))
+            {
+                db.SetFileMissing(file.Id, true);
+                db.SetFileActivation(file.Id, ActivationMode.Inactive);
+                issues.Add(new(face, ActivationProblem.FileMissing));
+                continue;
+            }
+            if (loader.Add(ActivationString(file.Path, file.Companion)) > 0) changed++;
+            else
+            {
+                db.SetFileActivation(file.Id, ActivationMode.Inactive);
+                issues.Add(new(face, ActivationProblem.LoadFailed));
+            }
+        }
+        session.Mark();
+        Finish(changed);
+        return new ActivationResult(changed, issues);
+    }
+
+    private void Finish(int changed)
+    {
+        if (changed == 0) return;
+        loader.BroadcastChange();
+        Changed?.Invoke();
+    }
+}

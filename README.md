@@ -1,0 +1,234 @@
+# WBFonts
+
+A font manager for Windows. It keeps fonts in libraries and sets, turns them on only when you need them, and shows Google Fonts and the fonts Adobe Creative Cloud has synced alongside your own.
+
+![WBFonts showing fonts similar to the selected one](docs/similar.png)
+
+## Contents
+
+- [Install](#install)
+- [What it does](#what-it-does)
+- [Using it](#using-it)
+- [Command line](#command-line)
+- [Where things live](#where-things-live)
+- [Building](#building)
+- [How it works](#how-it-works)
+- [Limits and things not built yet](#limits-and-things-not-built-yet)
+
+## Install
+
+Download `WBFonts-<version>-Setup.exe` from the [latest release](https://github.com/dgoldwas/WBFonts/releases/latest) and run it.
+
+- Installs to `C:\Program Files\WarmButter\WBFonts`, like the other Warm Butter apps.
+- Needs Windows 10 or 11 (64-bit). The .NET runtime is built in; nothing else has to be installed.
+- The `wbfonts-cli` command-line tool is an optional tick-box in Setup.
+- Uninstalling removes the program and its start-at-sign-in entry. Your catalogue and vault in `%LOCALAPPDATA%\WBFonts` are left alone.
+
+Closing the window leaves WBFonts in the notification area. Use **File › Exit WBFonts** or the tray menu to quit.
+
+## What it does
+
+| | |
+|---|---|
+| **Libraries and sets** | Fonts live in libraries; sets group them and can nest. A font can be in any number of sets. |
+| **Activation** | *Activate* lasts until you sign out or restart. *Keep active* comes back each time WBFonts starts. |
+| **Live previews** | Drawn straight from the font file, including PostScript Type 1. Looking at a font never activates it. |
+| **Google Fonts** | The whole catalogue is browsable; download a family and it behaves like any other font. |
+| **Adobe Fonts** | Fonts synced by Creative Cloud appear automatically, read-only. |
+| **Windows fonts** | Listed read-only, used to catch name clashes, and can be turned off and back on. |
+| **Find similar fonts** | Ranks every font by how much its letterforms look like the selected one. |
+| **Glyph browser** | Every character a font has, by Unicode block, with copy buttons. |
+| **Search and smart sets** | Search by name, foundry, classification or tag; save a search as a smart set. |
+| **Favourites, tags, notes, classifications** | Per font. |
+| **Relink** | Point a library at your own copies of its fonts, found by searching a folder. |
+| **Import from Monotype Connect** | Also Extensis Connect Fonts and Suitcase Fusion: libraries, sets, favourites, classifications. |
+| **Collect for output** | Copies fonts into a folder or zip with a report, to hand to a printer or colleague. |
+| **Vault archives** | One file holding the catalogue and the vault's fonts, for backup or moving computers. |
+| **Themes** | The Warm Butter glass look: System, Light or Dark, with seven accents. |
+
+## Using it
+
+### Adding fonts
+
+Drop font files or folders anywhere on the window, or use **Add fonts**. TrueType, OpenType, collections (`.ttc`, `.otc`) and PostScript Type 1 (`.pfb` with its `.pfm`) are read.
+
+By default fonts are copied into the WBFonts vault, so they keep working if the originals move. Turn that off in **Edit › Settings** to have WBFonts point at fonts where they are instead. A font whose exact content is already in the library is recognised and not added twice, even under another file name.
+
+### Activating
+
+| Action | Shortcut | Lasts |
+|---|---|---|
+| Activate | Ctrl+O | Until you sign out or restart |
+| Keep active | Ctrl+Shift+O | Re-applied each time WBFonts starts |
+| Deactivate | Ctrl+K | |
+
+Double-click a font to toggle it. A file's faces always switch together, so activating one face of a collection activates the rest.
+
+Windows forgets activated fonts at sign-out. *Keep active* works by turning them back on when WBFonts starts, so turn on **Start WBFonts when I sign in** in Settings if you use it; WBFonts offers this the first time.
+
+**Conflicts.** A font is refused if one with the same PostScript name is already active. If the active one was activated by WBFonts you can replace it. A font installed in Windows or active through Adobe is never overridden; turn the Windows one off first if you need your version.
+
+### Google Fonts
+
+**Google Fonts › Browse all families** lists the catalogue, most popular first, with a category filter. *Download* puts a family in the Google Fonts library; *Download and activate* does both. Static instances are downloaded when Google offers them, since every application understands those; otherwise the variable font is used. Each family's licence file is saved beside it.
+
+Only the family name is sent to Google.
+
+### Adobe Fonts
+
+Fonts synced by Creative Cloud appear under **Adobe Fonts**, split into:
+
+- **Active on this PC** — available to every Windows application.
+- **Adobe apps only** — available inside Adobe applications.
+
+WBFonts watches the sync folder and updates itself when you activate or deactivate fonts in Creative Cloud. It never copies, exports, collects or activates Adobe's files; their licence keeps them inside Creative Cloud.
+
+### Windows fonts off and on
+
+Right-click fonts under **Windows Fonts** and choose **Turn off in Windows…**.
+
+- The file is not moved or deleted. The font's line in Windows' list of installed fonts is moved to a WBFonts list in the registry, and put back exactly as it was when you turn it on.
+- Fonts Windows relies on (Segoe, Arial, Calibri and so on) are refused.
+- Fonts installed for all users ask for an administrator.
+- **Library › Turn all Windows fonts back on** undoes everything. The list lives in the registry rather than the catalogue, so it survives even if the catalogue is lost.
+
+### Find similar fonts
+
+Select a font and choose **Find similar fonts**. The list becomes the 200 closest matches across every library, most alike first.
+
+The first search studies every font once and stores the result, which takes a few minutes for a large library. After that searches are instant, and only newly added fonts need studying.
+
+### Glyph browser
+
+**Show glyphs…** opens every character the font maps, in Unicode order, with a jump list of the blocks it covers. Click a character for a large view, its code point, and buttons to copy the character or the code point.
+
+![The glyph browser](docs/glyphs.png)
+
+### Relinking a library
+
+**Library › Relink fonts to a folder…**, or right-click a library and choose **Relink to a folder…**. This is for pointing an imported library at your own copies of the fonts, rather than the copies in a Suitcase or Monotype vault.
+
+1. Choose the folder that holds your fonts. WBFonts searches it and every subfolder.
+2. It shows what it found before changing anything:
+   - **Identical** — the same font data, whatever the file is called or wherever it sits.
+   - **Same name, version, format and glyph count** but not byte-for-byte the same. These are offered separately; you choose whether to accept them.
+   - **Already there** and **not found**.
+3. Relinked fonts keep their libraries, sets, favourites, tags and notes. Active fonts are switched to the new file.
+
+Fonts that are not found stay as they are, so you can run it again on another folder. Files that were only referenced, such as those in a Suitcase vault, are never touched. Copies in WBFonts' own vault are deleted once the font points at your folder.
+
+### Importing from Monotype Connect
+
+**File › Import from Monotype Connect…** finds the vault Monotype Connect, Extensis Connect Fonts or Suitcase Fusion uses and brings across its personal libraries, their sets, favourites and classifications. You choose whether to copy the fonts into the WBFonts vault or reference them where they are. The Monotype vault is only read, from a temporary copy of its catalogue.
+
+A font that Monotype listed in several libraries lands in the first one; its set memberships all come across.
+
+### Collect for output
+
+**File › Collect for output…** copies the selected fonts, or the whole list when nothing is selected, into a folder or a zip, grouped by family, with a text report listing every font, its PostScript name and version. Adobe fonts are listed in the report but not copied.
+
+### Vault archives
+
+**File › Create vault archive…** writes one `.wbfonts` file holding the catalogue (libraries, sets, tags, favourites, notes) and the font files in the vault. Fonts left in place can be included so the archive is complete on its own.
+
+**File › Restore from archive…** replaces the catalogue and vault with the archive's. What was there is moved into a `Backup-<date>` folder in the data folder, not deleted. WBFonts deactivates everything and restarts to finish; fonts that were kept active come back on.
+
+### Settings
+
+**Edit › Settings**: theme (System, Light, Dark), accent, start at sign-in, and whether added fonts are copied into the vault.
+
+![Settings](docs/settings.png)
+
+## Command line
+
+`wbfonts-cli` drives the same engine as the app.
+
+```
+wbfonts-cli status                               counts and libraries
+wbfonts-cli libraries                            libraries and their sets
+wbfonts-cli new-library NAME
+wbfonts-cli add PATH... [--library NAME] [--in-place]
+wbfonts-cli list [TEXT] [--library NAME] [--active] [--limit N]
+wbfonts-cli activate TEXT|--id 1,2|--library NAME [--permanent] [--replace]
+wbfonts-cli deactivate TEXT|--id 1,2|--library NAME | --all
+wbfonts-cli remove TEXT|--id 1,2                 forget fonts (vault copies are deleted)
+wbfonts-cli restore                              re-apply kept-active fonts after sign-in
+wbfonts-cli refresh                              re-read Windows and Adobe fonts
+wbfonts-cli adobe [TEXT]                         Adobe Fonts synced by Creative Cloud
+wbfonts-cli google refresh | search TEXT | install FAMILY [--activate] [--permanent] | remove FAMILY
+wbfonts-cli import-monotype [--vault PATH] [--copy]
+wbfonts-cli relink FOLDER [--library NAME] [--loose] [--dry-run]
+wbfonts-cli collect TEXT|--id 1,2|--library NAME --to FOLDER [--name NAME] [--zip]
+wbfonts-cli archive create FILE [--include-in-place] | archive restore FILE
+wbfonts-cli system-fonts list | off FILE... | on FILE... | restore-all
+wbfonts-cli verify                               flag managed fonts whose files are missing
+wbfonts-cli info FILE...                         read a font file without adding it
+```
+
+`--data FOLDER` uses a different data folder. In lists: `P` kept active, `T` active until sign-out, `x` active through Windows or Adobe.
+
+Finding similar fonts and the glyph browser need the app, since they draw the fonts.
+
+## Where things live
+
+| | |
+|---|---|
+| Program | `C:\Program Files\WarmButter\WBFonts` |
+| Catalogue | `%LOCALAPPDATA%\WBFonts\wbfonts.db` (SQLite) |
+| Vault | `%LOCALAPPDATA%\WBFonts\Vault\` |
+| Downloaded Google families | `%LOCALAPPDATA%\WBFonts\Vault\Google Fonts\` |
+| Backups made by a restore | `%LOCALAPPDATA%\WBFonts\Backup-<date>\` |
+| Windows fonts turned off | Registry: `SOFTWARE\WarmButter\WBFonts\Windows fonts turned off` (HKLM for all-users fonts, HKCU for yours) |
+| Start at sign-in | Registry: `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, value `WBFonts` |
+
+Set the `WBFONTS_DATA` environment variable to use a different data folder.
+
+## Building
+
+Needs the .NET 8 SDK and, for the installer, Inno Setup 6.
+
+```
+dotnet test                              run the tests
+dotnet run --project src/WBFonts.App     run the app from source
+
+.\build-installer.ps1                    build artifacts\WBFonts-<version>-Setup.exe
+.\build-installer.ps1 -Verify            install a per-user copy into a temp folder, start it, uninstall it
+.\build-installer.ps1 -Install           build and install (asks for elevation)
+.\build-installer.ps1 -Release           build and publish it as GitHub release v<version>
+```
+
+The version is the `Version` property in `src/WBFonts.App/WBFonts.App.csproj`, in the form `2026.11.27.2`. `-Release` takes its notes from that version's section of `CHANGELOG.md` and refuses to run with uncommitted changes.
+
+| Folder | |
+|---|---|
+| `src/WBFonts.Core` | The engine: font parsing, catalogue, activation, sources, relink, archives. No user interface. |
+| `src/WBFonts.App` | The WPF application. |
+| `src/WBFonts.Cli` | `wbfonts-cli`. |
+| `tests/WBFonts.Tests` | xUnit tests for the engine, using small generated fonts and fakes for Windows. |
+| `installer` | The Inno Setup script. |
+
+The icon is drawn by `src/WBFonts.App/assets/make-icon.ps1`, which mirrors `WBFonts-icon.svg`. The glass theme (`Theme.cs`, `WindowFrame.cs` and the styles in `App.xaml`) is shared with FrameGrabber.
+
+## How it works
+
+**Reading fonts.** `FontReader` parses the tables of TrueType and OpenType files and the header of Type 1 files itself; it never runs font programs. Each face gets a fingerprint: a hash of its table contents, leaving out the checksum adjustment and any digital signature, so a re-signed or renamed copy of the same font still matches. Duplicate detection and relinking rest on it.
+
+**Activation.** Fonts are loaded for the current Windows session with `AddFontResourceEx` and removed with `RemoveFontResourceEx`, followed by a `WM_FONTCHANGE` broadcast so running applications notice. Nothing is written to Windows' list of installed fonts. A volatile registry key marks "fonts were already restored in this session", so restarting WBFonts does not load anything twice.
+
+**Previews.** WPF draws ordinary font files directly from the file. Type 1 fonts and Adobe's extension-less files are drawn through GDI after loading the font privately into the WBFonts process only.
+
+**Similarity.** For each font, eight telling letters are drawn, cropped to their ink, and reduced to a small coverage grid plus their proportions. Two fonts are compared by how much those grids differ. It sees weight, contrast, serifs and letter structure; it does not read font metadata.
+
+**Adobe Fonts.** Read from Creative Cloud's sync folder (`%APPDATA%\Adobe\CoreSync\plugins\livetype`) and its manifest. Read-only by design.
+
+**Google Fonts.** The catalogue and each family's download manifest come from `fonts.google.com`; files are fetched only from `fonts.gstatic.com`, over HTTPS, into a folder named by WBFonts rather than by the manifest.
+
+## Limits and things not built yet
+
+- **Not built:** document auto-activation plug-ins for Adobe apps, and activating a set when a particular application starts.
+- **A font belongs to one library.** Use sets to group fonts across a library.
+- **Fonts Suitcase turned off in Windows** are recorded in Suitcase's own list. WBFonts does not read it, so it will not show or restore them.
+- **The protected Windows fonts** are a built-in list of file-name prefixes: conservative rather than exact.
+- **Classifications are a first guess** from the font's names and flags, not from its shapes; change them per font.
+- **Similar fonts** compares Latin letters, so symbol fonts and fonts without them are left out.
+- **Windows only.**

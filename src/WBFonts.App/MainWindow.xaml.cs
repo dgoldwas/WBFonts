@@ -1,0 +1,1128 @@
+﻿using System.ComponentModel;
+using System.Globalization;
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Threading;
+using Microsoft.Win32;
+using WBFonts.Core;
+using WBFonts.Core.Activation;
+using WBFonts.Core.Data;
+using WBFonts.Core.Fonts;
+using WBFonts.Core.Import;
+using WBFonts.Core.Library;
+
+namespace WBFonts.App;
+
+public partial class MainWindow : Window, INotifyPropertyChanged
+{
+    public static readonly RoutedCommand FocusSearchCommand = new(), ActivateCommand = new(), ActivatePermanentCommand = new(),
+        DeactivateCommand = new(), RefreshCommand = new();
+
+    private const string FaceDragFormat = "WBFonts.FaceIds";
+    private const string DefaultPreviewText = "The quick brown fox jumps over the lazy dog";
+
+    private readonly Engine _engine;
+    private readonly Database _db;
+    private readonly DispatcherTimer _searchTimer = new() { Interval = TimeSpan.FromMilliseconds(220) };
+    private Dictionary<long, string> _libraryNames = new();
+    private NavNode? _node;
+    private readonly SimilarityIndex _similarity;
+    private FaceRow? _similarTo;
+    private int _loadVersion;
+    private bool _exiting, _busy, _loadingDetails;
+    private Point _dragStart;
+    private bool _dragArmed;
+
+    private string _previewText = DefaultPreviewText;
+    private double _previewSize = 26;
+    public string PreviewText { get => _previewText; set { _previewText = value; Notify(nameof(PreviewText)); } }
+    public double PreviewSize { get => _previewSize; set { _previewSize = value; Notify(nameof(PreviewSize)); } }
+    public event PropertyChangedEventHandler? PropertyChanged;
+    private void Notify(string name) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+
+    public MainWindow(Engine engine)
+    {
+        _engine = engine;
+        _db = engine.Database;
+        _similarity = new SimilarityIndex(engine.Database);
+        InitializeComponent();
+        DataContext = this;
+        WindowFrame.Attach(this, Root, MinimizeButton, MaximizeButton, CloseButton, 40);
+        // Rows carry their own status colours, so they are rebuilt when the theme or accent changes.
+        Theme.Changed += () => { if (IsLoaded) ReloadCurrent(); };
+
+        CommandBindings.Add(new CommandBinding(FocusSearchCommand, (_, _) => { SearchBox.Focus(); SearchBox.SelectAll(); }));
+        CommandBindings.Add(new CommandBinding(ActivateCommand, (_, _) => Activate(ActivationMode.Temporary)));
+        CommandBindings.Add(new CommandBinding(ActivatePermanentCommand, (_, _) => Activate(ActivationMode.Permanent)));
+        CommandBindings.Add(new CommandBinding(DeactivateCommand, (_, _) => Deactivate()));
+        CommandBindings.Add(new CommandBinding(RefreshCommand, (_, _) => RefreshSources()));
+
+        _previewText = _db.GetSetting("ui.previewText") is { Length: > 0 } t ? t : DefaultPreviewText;
+        if (double.TryParse(_db.GetSetting("ui.previewSize"), NumberStyles.Float, CultureInfo.InvariantCulture, out double size)) _previewSize = Math.Clamp(size, 12, 72);
+        PreviewTextBox.Text = _previewText;
+        SizeSlider.Value = _previewSize;
+
+        _searchTimer.Tick += (_, _) => { _searchTimer.Stop(); ReloadCurrent(); };
+        _engine.Activation.Changed += () => Dispatcher.BeginInvoke(UpdateCounts);
+        _engine.AdobeFontsChanged += () => Dispatcher.BeginInvoke(() => { BuildNavigation(); ReloadCurrent(); ShowStatus("Adobe Fonts changed; the Adobe library was updated."); });
+
+        BuildNavigation();
+        UpdateCounts();
+    }
+
+    // ---- lifetime -----------------------------------------------------------
+
+    protected override void OnClosing(CancelEventArgs e)
+    {
+        if (!_exiting) { e.Cancel = true; Hide(); } // closing the window keeps WBFonts in the notification area
+        base.OnClosing(e);
+    }
+
+    public void CloseForExit() { _exiting = true; Close(); }
+
+    public void ShowStatus(string text) => StatusText.Text = text;
+
+    /// <summary>Brings the Windows and Adobe libraries up to date after start-up without holding up the window.</summary>
+    public async void BeginBackgroundRefresh()
+    {
+        try
+        {
+            ShowStatus("Reading Windows and Adobe fonts…");
+            var (system, adobe) = await Task.Run(_engine.RefreshExternalSources);
+            _engine.StartWatchingAdobeFonts();
+            BuildNavigation();
+            ReloadCurrent();
+            ShowStatus(_engine.AdobeFonts.IsAvailable
+                ? $"Windows fonts: {system.Total} files. Adobe Fonts: {adobe.Total} synced."
+                : $"Windows fonts: {system.Total} files. Adobe Creative Cloud font sync was not found.");
+            bool stale = !DateTime.TryParse(_db.GetSetting("google.catalogue.refreshed"), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var when)
+                         || DateTime.UtcNow - when > TimeSpan.FromDays(7);
+            if (stale) { await _engine.GoogleFonts.RefreshCatalogueAsync(); BuildNavigation(); }
+        }
+        catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or TaskCanceledException or InvalidDataException or IOException or System.Text.Json.JsonException)
+        {
+            // Being offline is normal; the Google catalogue is fetched again when it is next opened.
+        }
+    }
+
+    // ---- navigation ---------------------------------------------------------
+
+    private void BuildNavigation()
+    {
+        string? selectedKey = _node?.Key;
+        var libraries = _db.GetLibraries();
+        _libraryNames = libraries.ToDictionary(l => l.Id, l => l.Name);
+        var counts = _db.GetCounts();
+        var roots = new List<NavNode>
+        {
+            new() { Key = "all", Title = "All fonts", Glyph = "", Query = new FaceQuery { ManagedOnly = true }, CountText = counts.Faces.ToString("N0") },
+        };
+
+        var smart = new NavNode { Key = "h:smart", Title = "Smart sets", Kind = NavKind.Header };
+        foreach (var s in _db.GetSmartSets())
+            smart.Children.Add(new NavNode
+            {
+                Key = "smart:" + s.Id, Title = s.Name, Query = s.Query, SmartSetId = s.Id, BuiltIn = s.BuiltIn,
+                Glyph = s.Name switch { "Active fonts" => "", "Favorites" => "", "Recently added" => "", "Duplicates" => "", "Problem fonts" => "", _ => "" },
+            });
+        roots.Add(smart);
+
+        var local = new NavNode { Key = "h:libraries", Title = "Libraries", Kind = NavKind.Header };
+        foreach (var lib in libraries.Where(l => l.Kind == LibraryKind.Local))
+        {
+            var node = new NavNode
+            {
+                Key = "lib:" + lib.Id, Title = lib.Name, Glyph = "", LibraryId = lib.Id, LibraryKind = lib.Kind,
+                Query = new FaceQuery { LibraryId = lib.Id }, CountText = lib.FaceCount.ToString("N0"), IsExpanded = false,
+            };
+            AddSets(node, _db.GetSets(lib.Id), null, lib.Id);
+            local.Children.Add(node);
+        }
+        roots.Add(local);
+
+        var services = new NavNode { Key = "h:services", Title = "Font services", Kind = NavKind.Header };
+        var google = libraries.FirstOrDefault(l => l.Kind == LibraryKind.Google);
+        var googleNode = new NavNode
+        {
+            Key = "google", Title = "Google Fonts", Glyph = "", LibraryId = google?.Id, LibraryKind = LibraryKind.Google,
+            Query = new FaceQuery { LibraryKind = LibraryKind.Google }, CountText = (google?.FaceCount ?? 0).ToString("N0"),
+        };
+        googleNode.Children.Add(new NavNode { Key = "google:catalogue", Title = "Browse all families", Glyph = "", Kind = NavKind.GoogleCatalogue,
+            CountText = _db.GoogleCatalogueCount() is > 0 and var n ? n.ToString("N0") : "" });
+        services.Children.Add(googleNode);
+
+        var adobe = libraries.FirstOrDefault(l => l.Kind == LibraryKind.Adobe);
+        var adobeNode = new NavNode
+        {
+            Key = "adobe", Title = "Adobe Fonts", Glyph = "", LibraryKind = LibraryKind.Adobe,
+            Query = new FaceQuery { LibraryKind = LibraryKind.Adobe }, CountText = (adobe?.FaceCount ?? 0).ToString("N0"),
+        };
+        adobeNode.Children.Add(new NavNode { Key = "adobe:active", Title = "Active on this PC", Glyph = "", LibraryKind = LibraryKind.Adobe,
+            Query = new FaceQuery { LibraryKind = LibraryKind.Adobe, Active = true } });
+        adobeNode.Children.Add(new NavNode { Key = "adobe:apps", Title = "Adobe apps only", Glyph = "", LibraryKind = LibraryKind.Adobe,
+            Query = new FaceQuery { LibraryKind = LibraryKind.Adobe, Active = false } });
+        services.Children.Add(adobeNode);
+
+        var system = libraries.FirstOrDefault(l => l.Kind == LibraryKind.System);
+        services.Children.Add(new NavNode
+        {
+            Key = "system", Title = "Windows Fonts", Glyph = "", LibraryKind = LibraryKind.System,
+            Query = new FaceQuery { LibraryKind = LibraryKind.System }, CountText = (system?.FaceCount ?? 0).ToString("N0"),
+        });
+        roots.Add(services);
+
+        Nav.ItemsSource = roots;
+        var target = Find(roots, selectedKey) ?? roots[0];
+        target.IsSelected = true;
+        _node = target;
+    }
+
+    private static void AddSets(NavNode parent, IReadOnlyList<FontSet> sets, long? parentId, long libraryId)
+    {
+        foreach (var set in sets.Where(s => s.ParentId == parentId))
+        {
+            var node = new NavNode
+            {
+                Key = "set:" + set.Id, Title = set.Name, Glyph = "", LibraryId = libraryId, SetId = set.Id, LibraryKind = Core.Data.LibraryKind.Local,
+                Query = new FaceQuery { SetId = set.Id }, CountText = set.FaceCount.ToString("N0"), IsExpanded = false,
+            };
+            AddSets(node, sets, set.Id, libraryId);
+            parent.Children.Add(node);
+        }
+    }
+
+    private static NavNode? Find(IEnumerable<NavNode> nodes, string? key)
+    {
+        if (key is null) return null;
+        foreach (var n in nodes)
+        {
+            if (n.Key == key) return n;
+            if (Find(n.Children, key) is { } child) { n.IsExpanded = true; return child; }
+        }
+        return null;
+    }
+
+    private void OnNavChanged(object sender, RoutedPropertyChangedEventArgs<object> e)
+    {
+        if (e.NewValue is not NavNode node || node.Kind == NavKind.Header || ReferenceEquals(node, _node) && FaceList.ItemsSource is not null) return;
+        _node = node;
+        _similarTo = null;
+        ReloadCurrent();
+    }
+
+    private void OnNavRightClick(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is not TreeViewItem { DataContext: NavNode node } item) return;
+        // The event tunnels through every ancestor item; act only for the item actually clicked.
+        if (e.OriginalSource is DependencyObject source && !ReferenceEquals(ItemsControl.ContainerFromElement(Nav, source) ?? FindAncestorItem(source), item)) return;
+        var menu = new ContextMenu();
+        void Add(string header, Action action) { var mi = new MenuItem { Header = header }; mi.Click += (_, _) => action(); menu.Items.Add(mi); }
+        if (node.SetId is long setId)
+        {
+            Add("New set inside…", () => NewSet(node.LibraryId!.Value, setId));
+            Add("Rename…", () => { if (Dialogs.Ask(this, "Rename set", "Name", node.Title) is { } n) { _db.RenameSet(setId, n); BuildNavigation(); } });
+            Add("Activate set", () => ActivateIds(_db.GetFaces(node.Query).Select(f => f.Id).ToList(), ActivationMode.Temporary));
+            Add("Deactivate set", () => DeactivateIds(_db.GetFaces(node.Query).Select(f => f.Id).ToList()));
+            Add("Delete set…", () =>
+            {
+                if (Msg.Show(this, $"Delete the set \"{node.Title}\"? The fonts stay in the library.", "Delete set", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
+                _db.DeleteSet(setId); _node = null; BuildNavigation(); ReloadCurrent();
+            });
+        }
+        else if (node.LibraryId is long libraryId && node.LibraryKind == LibraryKind.Local)
+        {
+            Add("New set…", () => NewSet(libraryId, null));
+            Add("Add fonts to this library…", () => AddFontsInto(libraryId));
+            Add("Relink to a folder…", () => RelinkFaces(_db.GetFaces(new FaceQuery { LibraryId = libraryId }), node.Title));
+            Add("Rename…", () => { if (Dialogs.Ask(this, "Rename library", "Name", node.Title) is { } n) { _db.RenameLibrary(libraryId, n); BuildNavigation(); } });
+            Add("Delete library…", () => DeleteLibrary(libraryId, node.Title));
+        }
+        else if (node.SmartSetId is long smartId && !node.BuiltIn)
+            Add("Delete smart set", () => { _db.DeleteSmartSet(smartId); _node = null; BuildNavigation(); ReloadCurrent(); });
+        if (menu.Items.Count == 0) return;
+        node.IsSelected = true;
+        item.ContextMenu = menu;
+        menu.IsOpen = true;
+        e.Handled = true;
+    }
+
+    private static TreeViewItem? FindAncestorItem(DependencyObject source)
+    {
+        DependencyObject? current = source;
+        while (current is not null and not TreeViewItem)
+            current = current is System.Windows.Media.Visual or System.Windows.Media.Media3D.Visual3D
+                ? System.Windows.Media.VisualTreeHelper.GetParent(current) : LogicalTreeHelper.GetParent(current);
+        return current as TreeViewItem;
+    }
+
+    // ---- font list ----------------------------------------------------------
+
+    private void ReloadCurrent()
+    {
+        if (_node is null) return;
+        if (_node.Kind == NavKind.GoogleCatalogue) LoadGoogleCatalogue(); else LoadFaces();
+    }
+
+    private async void LoadFaces()
+    {
+        var node = _node;
+        if (node is null) return;
+        GoogleList.Visibility = Visibility.Collapsed;
+        GoogleBar.Visibility = Visibility.Collapsed;
+        FaceList.Visibility = Visibility.Visible;
+        int version = ++_loadVersion;
+        string text = SearchBox.Text.Trim();
+        var selected = FaceList.SelectedItems.Cast<FaceItem>().Select(f => f.Id).ToHashSet();
+        var query = node.Query with { Text = text.Length > 0 ? text : null };
+        var names = _libraryNames;
+        List<FaceItem> items;
+        var similarTo = _similarTo;
+        try
+        {
+            items = await Task.Run(() =>
+            {
+                if (similarTo is null) return _db.GetFaces(query).Select(f => new FaceItem(f, names.GetValueOrDefault(f.LibraryId, ""))).ToList();
+                // Closest first; the font being compared leads the list.
+                var ranked = _similarity.Similar(similarTo.Id, 200) ?? Array.Empty<(long FaceId, double Distance)>();
+                var rows = _db.GetFacesByIds(ranked.Select(r => r.FaceId).Append(similarTo.Id).ToList()).ToDictionary(f => f.Id);
+                return ranked.Select(r => r.FaceId).Prepend(similarTo.Id).Where(rows.ContainsKey)
+                    .Select(id => new FaceItem(rows[id], names.GetValueOrDefault(rows[id].LibraryId, ""))).ToList();
+            });
+        }
+        catch (ObjectDisposedException) { return; }
+        if (version != _loadVersion) return; // a newer search has replaced this one
+
+        FaceList.ItemsSource = items;
+        if (selected.Count > 0)
+            foreach (var item in items.Where(i => selected.Contains(i.Id))) FaceList.SelectedItems.Add(item);
+        ListTitle.Text = similarTo is null ? node.Title : $"Similar to {similarTo.DisplayName}";
+        int families = items.Select(i => i.Family).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+        ListSubtitle.Text = similarTo is not null
+            ? (items.Count > 1 ? $"The {items.Count - 1:N0} closest matches across every library, most alike first" : "This font has no letters to compare")
+            : items.Count == 0 ? "" : $"{items.Count:N0} fonts in {families:N0} families" + (text.Length > 0 ? $" matching \"{text}\"" : "");
+        ShowEmptyState(items.Count == 0, node, text);
+        UpdateDetails();
+        UpdateButtons();
+    }
+
+    private void ShowEmptyState(bool empty, NavNode node, string search)
+    {
+        EmptyState.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
+        if (!empty) return;
+        if (search.Length > 0) { EmptyTitle.Text = "No fonts match your search"; EmptyBody.Text = "Try fewer words, or choose All fonts to search everything."; }
+        else if (node.LibraryKind == LibraryKind.Adobe)
+        {
+            EmptyTitle.Text = _engine.AdobeFonts.IsAvailable ? "No Adobe Fonts here" : "Adobe Fonts were not found";
+            EmptyBody.Text = _engine.AdobeFonts.IsAvailable ? "Fonts you activate in Creative Cloud appear here automatically."
+                : "Fonts synced by Adobe Creative Cloud appear here once Creative Cloud is installed and signed in.";
+        }
+        else if (node.LibraryKind == LibraryKind.Google) { EmptyTitle.Text = "No Google Fonts downloaded yet"; EmptyBody.Text = "Open \"Browse all families\" to download any Google Fonts family."; }
+        else if (node.SetId is not null) { EmptyTitle.Text = "This set is empty"; EmptyBody.Text = "Drag fonts onto the set, or right-click fonts and choose Add to set."; }
+        else if (node.SmartSetId is not null) { EmptyTitle.Text = "Nothing here right now"; EmptyBody.Text = ""; }
+        else { EmptyTitle.Text = "No fonts yet"; EmptyBody.Text = "Drop font files or folders onto this window, or choose Add fonts."; }
+    }
+
+    private List<FaceItem> Selected => FaceList.SelectedItems.Cast<FaceItem>().ToList();
+    private List<long> SelectedIds => Selected.Select(f => f.Id).ToList();
+
+    private void OnSearchChanged(object sender, TextChangedEventArgs e)
+    {
+        SearchHint.Visibility = SearchBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (SearchBox.Text.Length > 0) _similarTo = null; // typing a search leaves the "similar fonts" view
+        _searchTimer.Stop();
+        _searchTimer.Start();
+    }
+
+    private void OnPreviewTextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (!IsInitialized) return;
+        PreviewText = PreviewTextBox.Text.Length > 0 ? PreviewTextBox.Text : DefaultPreviewText;
+        _db.SetSetting("ui.previewText", PreviewTextBox.Text);
+        UpdateDetails();
+    }
+
+    private void OnSizeChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (!IsInitialized) return;
+        PreviewSize = Math.Round(e.NewValue);
+        _db.SetSetting("ui.previewSize", PreviewSize.ToString(CultureInfo.InvariantCulture));
+    }
+
+    private void OnFaceSelectionChanged(object sender, SelectionChangedEventArgs e) { UpdateDetails(); UpdateButtons(); }
+
+    private void UpdateButtons()
+    {
+        var sel = Selected;
+        bool anyManaged = sel.Any(f => !f.Row.IsReadOnly);
+        ActivateButton.IsEnabled = anyManaged && sel.Any(f => !f.Row.IsReadOnly && !f.Row.IsActive);
+        ActivatePermanentButton.IsEnabled = anyManaged && sel.Any(f => !f.Row.IsReadOnly && f.Row.Activation != ActivationMode.Permanent);
+        DeactivateButton.IsEnabled = sel.Any(f => !f.Row.IsReadOnly && f.Row.IsActive);
+    }
+
+    private void OnFaceDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (FaceList.SelectedItem is not FaceItem item || item.Row.IsReadOnly) return;
+        if (item.Row.IsActive) Deactivate(); else Activate(ActivationMode.Temporary);
+    }
+
+    private void OnFaceListKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Delete) { OnRemoveFaces(sender, e); e.Handled = true; }
+        else if (e.Key == Key.A && Keyboard.Modifiers == ModifierKeys.Control) { FaceList.SelectAll(); e.Handled = true; }
+    }
+
+    // ---- details ------------------------------------------------------------
+
+    private void UpdateDetails()
+    {
+        var sel = Selected;
+        _loadingDetails = true;
+        try
+        {
+            if (sel.Count != 1)
+            {
+                DetailTitle.Text = sel.Count == 0 ? "No font selected" : $"{sel.Count:N0} fonts selected";
+                DetailStatus.Text = sel.Count == 0 ? "Select a font to see its details." :
+                    $"{sel.Count(f => f.Row.IsActive):N0} active · {sel.Select(f => f.Family).Distinct().Count():N0} families";
+                DetailBody.Visibility = Visibility.Collapsed;
+                return;
+            }
+            var item = sel[0];
+            var f = item.Row;
+            DetailTitle.Text = item.Name;
+            DetailStatus.Text = item.StatusText;
+            DetailBody.Visibility = Visibility.Visible;
+            DetailPreview.FilePath = f.FilePath;
+            DetailPreview.FaceIndex = f.FaceIndex;
+            DetailPreview.Text = PreviewText;
+            DetailPreview.FallbackText = item.PreviewFallback;
+            DetailPreview.GdiSource = item.GdiSource;
+            DetailPreview.GdiFamily = item.GdiFamily;
+            DetailPreview.GdiWeight = item.GdiWeight;
+            DetailPreview.GdiItalic = item.GdiItalic;
+            Waterfall.ItemsSource = f.Missing ? null : new[] { 12.0, 16, 20, 28 }.Select(s => new
+            {
+                Size = s, f.FilePath, f.FaceIndex, Text = "AaBbCc 0123 &?!", item.GdiSource, item.GdiFamily, item.GdiWeight, item.GdiItalic,
+            }).ToList();
+            var facts = new List<KeyValuePair<string, string>>
+            {
+                new("Family", f.Family), new("Style", f.Style), new("PostScript name", f.PostScriptName), new("Type", item.Format),
+                new("Version", f.Version), new("Foundry", f.Foundry), new("Designer", f.Designer), new("Classification", f.Classification),
+                new("Weight / width", $"{f.Weight} / {f.Width}"), new("Glyphs", f.GlyphCount > 0 ? f.GlyphCount.ToString("N0") : ""),
+                new("Library", item.Library), new("Stored", f.Storage switch
+                {
+                    StorageKind.Vault => "In the WBFonts vault", StorageKind.InPlace => "Left in place",
+                    StorageKind.Adobe => "Managed by Adobe Creative Cloud", _ => "Installed in Windows",
+                }),
+                new("Added", f.DateAdded.ToLocalTime().ToString("d")), new("File", f.FilePath), new("Copyright", f.Copyright),
+            };
+            DetailFacts.ItemsSource = facts.Where(k => !string.IsNullOrWhiteSpace(k.Value)).ToList();
+            DetailTags.ItemsSource = _db.GetTagsForFace(f.Id);
+            CommentBox.Text = f.Comment;
+            CommentBox.Tag = f.Id;
+        }
+        finally { _loadingDetails = false; }
+    }
+
+    private void OnNewTagKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter || NewTagBox.Text.Trim().Length == 0) return;
+        _db.AddTag(SelectedIds, NewTagBox.Text);
+        NewTagBox.Clear();
+        UpdateDetails();
+    }
+
+    private void OnRemoveTag(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: string tag }) { _db.RemoveTag(SelectedIds, tag); UpdateDetails(); }
+    }
+
+    private void OnAddTag(object sender, RoutedEventArgs e)
+    {
+        if (SelectedIds is { Count: > 0 } ids && Dialogs.Ask(this, "Add tag", $"Tag for {ids.Count} font(s)") is { } tag) { _db.AddTag(ids, tag); UpdateDetails(); }
+    }
+
+    private void OnCommentLostFocus(object sender, RoutedEventArgs e)
+    {
+        if (_loadingDetails || CommentBox.Tag is not long id) return;
+        _db.SetComment(id, CommentBox.Text);
+    }
+
+    // ---- activation ---------------------------------------------------------
+
+    private void OnActivateTemporary(object sender, RoutedEventArgs e) => Activate(ActivationMode.Temporary);
+    private void OnActivatePermanent(object sender, RoutedEventArgs e) => Activate(ActivationMode.Permanent);
+    private void OnDeactivate(object sender, RoutedEventArgs e) => Deactivate();
+    private void OnDeactivateAll(object sender, RoutedEventArgs e) => DeactivateAll();
+
+    private void Activate(ActivationMode mode) => ActivateIds(Selected.Where(f => !f.Row.IsReadOnly).Select(f => f.Id).ToList(), mode);
+    private void Deactivate() => DeactivateIds(Selected.Where(f => !f.Row.IsReadOnly).Select(f => f.Id).ToList());
+
+    private async void ActivateIds(List<long> ids, ActivationMode mode)
+    {
+        if (ids.Count == 0 || _busy) return;
+        var result = await Run(() => _engine.Activation.Activate(ids, mode), "Activating…");
+        if (result is null) return;
+        var conflicts = result.Issues.Where(i => i.Problem == ActivationProblem.ConflictsWithActiveFont).ToList();
+        int changed = result.FilesChanged;
+        if (conflicts.Count > 0)
+        {
+            string sample = string.Join("\n", conflicts.Take(6).Select(c => "• " + c.Describe())) + (conflicts.Count > 6 ? $"\n…and {conflicts.Count - 6} more" : "");
+            int choice = Dialogs.Choose(this, "Font conflict",
+                $"{conflicts.Count} font(s) have the same name as a font that is already active:\n\n{sample}\n\nActivate these and deactivate the ones they clash with?",
+                "Replace active fonts", "Keep what is active");
+            if (choice == 0)
+            {
+                var retry = await Run(() => _engine.Activation.Activate(conflicts.Select(c => c.Face.Id).ToList(), mode, replaceConflicts: true), "Activating…");
+                if (retry is not null) { changed += retry.FilesChanged; result = new ActivationResult(changed, result.Issues.Except(conflicts).Concat(retry.Issues).ToList()); }
+            }
+            else result = new ActivationResult(changed, result.Issues.Except(conflicts).ToList());
+        }
+        Report(result, changed, "activated");
+        if (mode == ActivationMode.Permanent && changed > 0) OfferAutoStart();
+        AfterChange();
+    }
+
+    private async void DeactivateIds(List<long> ids)
+    {
+        if (ids.Count == 0 || _busy) return;
+        var result = await Run(() => _engine.Activation.Deactivate(ids), "Deactivating…");
+        if (result is null) return;
+        Report(result, result.FilesChanged, "deactivated");
+        AfterChange();
+    }
+
+    public async void DeactivateAll()
+    {
+        var result = await Run(() => _engine.Activation.DeactivateAll(), "Deactivating…");
+        if (result is null) return;
+        Report(result, result.FilesChanged, "deactivated");
+        AfterChange();
+    }
+
+    private void Report(ActivationResult result, int changed, string verb)
+    {
+        ShowStatus(changed == 0 && result.Issues.Count == 0 ? "Nothing to change." : $"{changed:N0} font file(s) {verb}." + (result.Issues.Count > 0 ? $" {result.Issues.Count:N0} could not be changed." : ""));
+        if (result.Issues.Count == 0) return;
+        string text = string.Join("\n", result.Issues.Take(10).Select(i => "• " + i.Describe())) + (result.Issues.Count > 10 ? $"\n…and {result.Issues.Count - 10} more" : "");
+        Msg.Show(this, text, "Some fonts were not changed", MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
+    /// <summary>Permanent activation depends on WBFonts running at sign-in, so offer that once when it is first needed.</summary>
+    private void OfferAutoStart()
+    {
+        if (Shell.StartsAtSignIn || _db.GetSetting("autostart.asked") == "true") return;
+        _db.SetSetting("autostart.asked", "true");
+        int choice = Dialogs.Choose(this, "Keep fonts active after restart",
+            "Windows forgets activated fonts when you sign out. WBFonts turns the ones you keep active back on when it starts.\n\nStart WBFonts automatically when you sign in?",
+            "Start at sign-in", "Not now");
+        if (choice == 0) Shell.StartsAtSignIn = true;
+    }
+
+    private void AfterChange()
+    {
+        BuildNavigation();
+        LoadFaces();
+        UpdateCounts();
+    }
+
+    private void UpdateCounts()
+    {
+        var c = _db.GetCounts();
+        CountsText.Text = $"{c.Faces:N0} fonts · {c.Families:N0} families · {c.Active:N0} active";
+    }
+
+    /// <summary>Runs engine work off the UI thread with the progress bar showing; returns default on failure after telling the user.</summary>
+    private async Task<T?> Run<T>(Func<T> work, string status, IProgress<ImportProgress>? _ = null)
+    {
+        if (_busy) return default;
+        _busy = true;
+        ShowStatus(status);
+        Progress.IsIndeterminate = true;
+        Progress.Visibility = Visibility.Visible;
+        try { return await Task.Run(work); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException
+                                       or ArgumentException or System.Net.Http.HttpRequestException or TaskCanceledException or Microsoft.Data.Sqlite.SqliteException)
+        {
+            ShowStatus("");
+            Msg.Show(this, ex.Message, "WBFonts", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return default;
+        }
+        finally { _busy = false; Progress.Visibility = Visibility.Collapsed; Progress.IsIndeterminate = false; }
+    }
+
+    private IProgress<ImportProgress> ProgressReporter(string verb) => new Progress<ImportProgress>(p =>
+    {
+        if (p.Total <= 0) return;
+        Progress.IsIndeterminate = false;
+        Progress.Maximum = p.Total;
+        Progress.Value = p.Done;
+        if (p.CurrentFile.Length > 0) ShowStatus($"{verb} {p.Done:N0} of {p.Total:N0} — {Path.GetFileName(p.CurrentFile)}");
+    });
+
+    // ---- adding and removing fonts -----------------------------------------
+
+    private long TargetLibraryId() =>
+        _node is { LibraryId: long id, LibraryKind: LibraryKind.Local } ? id : _engine.EnsureDefaultLibrary().Id;
+
+    private void OnAddFonts(object sender, RoutedEventArgs e) => AddFontsInto(TargetLibraryId());
+
+    private void AddFontsInto(long libraryId)
+    {
+        var dialog = new OpenFileDialog { Title = "Add fonts", Multiselect = true, Filter = "Fonts|*.ttf;*.otf;*.ttc;*.otc;*.pfb|All files|*.*" };
+        if (dialog.ShowDialog(this) == true) ImportPaths(libraryId, dialog.FileNames);
+    }
+
+    private void OnAddFolder(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFolderDialog { Title = "Add a folder of fonts", Multiselect = true };
+        if (dialog.ShowDialog(this) == true) ImportPaths(TargetLibraryId(), dialog.FolderNames);
+    }
+
+    private async void ImportPaths(long libraryId, IEnumerable<string> paths)
+    {
+        var list = paths.ToList();
+        bool copy = SettingsWindow.CopiesToVault(_db);
+        var progress = ProgressReporter("Adding");
+        var result = await Run(() => _engine.Library.Import(libraryId, list, copy, progress), "Adding fonts…");
+        if (result is null) return;
+        ShowStatus($"Added {result.FacesAdded:N0} fonts from {result.FilesAdded:N0} files to {_libraryNames.GetValueOrDefault(libraryId, "the library")}." +
+                   (result.AlreadyPresent > 0 ? $" {result.AlreadyPresent:N0} were already there." : "") +
+                   (result.Skipped.Count > 0 ? $" {result.Skipped.Count:N0} could not be read." : ""));
+        if (result.Skipped.Count > 0)
+            Msg.Show(this, string.Join("\n", result.Skipped.Take(12).Select(s => $"• {Path.GetFileName(s.Path)} — {s.Reason}")) +
+                                  (result.Skipped.Count > 12 ? $"\n…and {result.Skipped.Count - 12} more" : ""),
+                "Some files were not added", MessageBoxButton.OK, MessageBoxImage.Information);
+        AfterChange();
+    }
+
+    private void OnDragOver(object sender, DragEventArgs e)
+    {
+        e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : e.Data.GetDataPresent(FaceDragFormat) ? DragDropEffects.Link : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    private void OnDrop(object sender, DragEventArgs e)
+    {
+        if (e.Data.GetData(DataFormats.FileDrop) is string[] files) { ImportPaths(TargetLibraryId(), files); e.Handled = true; }
+    }
+
+    private void OnNavDrop(object sender, DragEventArgs e)
+    {
+        if (sender is not TreeViewItem { DataContext: NavNode node }) return;
+        if (e.Data.GetData(FaceDragFormat) is long[] ids)
+        {
+            if (node.SetId is long setId) { _db.AddFacesToSet(setId, ids); ShowStatus($"Added {ids.Length:N0} font(s) to {node.Title}."); }
+            else if (node is { LibraryId: long lib, LibraryKind: LibraryKind.Local }) { _db.MoveFacesToLibrary(ids, lib); ShowStatus($"Moved {ids.Length:N0} font(s) to {node.Title}."); }
+            else return;
+            e.Handled = true;
+            AfterChange();
+        }
+        else if (e.Data.GetData(DataFormats.FileDrop) is string[] files && node is { LibraryId: long libraryId, LibraryKind: LibraryKind.Local })
+        {
+            e.Handled = true;
+            ImportPaths(libraryId, files);
+        }
+    }
+
+    private void OnFaceListMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        _dragStart = e.GetPosition(null);
+        // Only a press on a row that is already selected can start a drag, so ordinary selection is unaffected.
+        var row = ItemsControl.ContainerFromElement(FaceList, (DependencyObject)e.OriginalSource) as ListViewItem;
+        _dragArmed = row is { IsSelected: true };
+    }
+
+    private void OnFaceListMouseMove(object sender, MouseEventArgs e)
+    {
+        if (!_dragArmed || e.LeftButton != MouseButtonState.Pressed) return;
+        var delta = e.GetPosition(null) - _dragStart;
+        if (Math.Abs(delta.X) < SystemParameters.MinimumHorizontalDragDistance && Math.Abs(delta.Y) < SystemParameters.MinimumVerticalDragDistance) return;
+        _dragArmed = false;
+        var ids = Selected.Where(f => !f.Row.IsReadOnly).Select(f => f.Id).ToArray();
+        if (ids.Length > 0) DragDrop.DoDragDrop(FaceList, new DataObject(FaceDragFormat, ids), DragDropEffects.Link);
+    }
+
+    private async void OnRemoveFaces(object sender, RoutedEventArgs e)
+    {
+        var sel = Selected.Where(f => !f.Row.IsReadOnly).ToList();
+        if (sel.Count == 0) return;
+        int vault = sel.Count(f => f.Row.Storage == StorageKind.Vault);
+        string detail = vault > 0
+            ? $"{vault:N0} of them are stored in the WBFonts vault and those copies will be deleted. Fonts left in place are only removed from the catalogue."
+            : "The font files stay where they are; they are only removed from the catalogue.";
+        if (Msg.Show(this, $"Remove {sel.Count:N0} font(s) from WBFonts?\n\n{detail}", "Remove fonts", MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK) return;
+        var ids = sel.Select(f => f.Id).ToList();
+        int? removed = await Run<int?>(() => _engine.Library.Remove(ids), "Removing…");
+        if (removed is null) return;
+        ShowStatus($"Removed {removed:N0} font file(s).");
+        AfterChange();
+    }
+
+    private void OnToggleFavorite(object sender, RoutedEventArgs e)
+    {
+        var sel = Selected;
+        if (sel.Count == 0) return;
+        _db.SetFavorite(sel.Select(f => f.Id).ToList(), !sel.All(f => f.Row.Favorite));
+        LoadFaces();
+    }
+
+    private void OnFaceMenuOpened(object sender, RoutedEventArgs e)
+    {
+        var ids = SelectedIds;
+        AddToSetMenu.Items.Clear();
+        foreach (var set in _db.GetSets())
+        {
+            var mi = new MenuItem { Header = $"{_libraryNames.GetValueOrDefault(set.LibraryId, "")} › {set.Name}" };
+            mi.Click += (_, _) => { _db.AddFacesToSet(set.Id, ids); ShowStatus($"Added {ids.Count:N0} font(s) to {set.Name}."); AfterChange(); };
+            AddToSetMenu.Items.Add(mi);
+        }
+        AddToSetMenu.IsEnabled = AddToSetMenu.Items.Count > 0;
+        RemoveFromSetItem.Visibility = _node?.SetId is null ? Visibility.Collapsed : Visibility.Visible;
+        var windowsFonts = Selected.Where(f => f.Row.Storage == StorageKind.System).ToList();
+        WindowsOffItem.Visibility = windowsFonts.Any(f => f.Row.IsActive) ? Visibility.Visible : Visibility.Collapsed;
+        WindowsOnItem.Visibility = windowsFonts.Any(f => !f.Row.IsActive) ? Visibility.Visible : Visibility.Collapsed;
+
+        MoveToLibraryMenu.Items.Clear();
+        foreach (var lib in _db.GetLibraries().Where(l => l.Kind == LibraryKind.Local))
+        {
+            var mi = new MenuItem { Header = lib.Name };
+            mi.Click += (_, _) => { _db.MoveFacesToLibrary(Selected.Where(f => !f.Row.IsReadOnly).Select(f => f.Id).ToList(), lib.Id); AfterChange(); };
+            MoveToLibraryMenu.Items.Add(mi);
+        }
+        ClassifyMenu.Items.Clear();
+        foreach (string c in Classifier.All.Union(_db.GetClassifications()).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            var mi = new MenuItem { Header = c };
+            mi.Click += (_, _) => { _db.SetClassification(ids, c); LoadFaces(); };
+            ClassifyMenu.Items.Add(mi);
+        }
+    }
+
+    private void OnRemoveFromSet(object sender, RoutedEventArgs e)
+    {
+        if (_node?.SetId is not long setId) return;
+        _db.RemoveFacesFromSet(setId, SelectedIds);
+        AfterChange();
+    }
+
+    private void OnReveal(object sender, RoutedEventArgs e)
+    {
+        if (FaceList.SelectedItem is FaceItem item) Shell.RevealInExplorer(item.FilePath);
+    }
+
+    private async void OnExport(object sender, RoutedEventArgs e)
+    {
+        var ids = SelectedIds;
+        if (ids.Count == 0) return;
+        var dialog = new OpenFolderDialog { Title = "Export font files to a folder" };
+        if (dialog.ShowDialog(this) != true) return;
+        string folder = dialog.FolderName;
+        int? copied = await Run<int?>(() => _engine.Library.Export(ids, folder), "Exporting…");
+        if (copied is null) return;
+        int adobe = Selected.Count(f => f.Row.Storage == StorageKind.Adobe);
+        ShowStatus($"Exported {copied:N0} file(s) to {folder}." + (adobe > 0 ? $" {adobe:N0} Adobe font(s) were left out; Adobe's licence keeps them inside Creative Cloud." : ""));
+    }
+
+    // ---- libraries, sets, tools --------------------------------------------
+
+    private void OnSettings(object sender, RoutedEventArgs e) => new SettingsWindow(_db) { Owner = this }.ShowDialog();
+
+    private void OnAbout(object sender, RoutedEventArgs e)
+    {
+        string version = System.Reflection.Assembly.GetExecutingAssembly().GetName().Version?.ToString(4) ?? "";
+        Msg.Show(this, $"WBFonts {version}\nWarm Butter Design\n\nA font manager for Windows: libraries and sets, activation on demand, " +
+                       "Google Fonts and the fonts Adobe Creative Cloud has synced.", "About WBFonts");
+    }
+
+    private void OnNewLibrary(object sender, RoutedEventArgs e)
+    {
+        if (Dialogs.Ask(this, "New library", "Library name") is not { } name) return;
+        var lib = _db.CreateLibrary(name);
+        _node = new NavNode { Key = "lib:" + lib.Id, Title = name };
+        BuildNavigation();
+        ReloadCurrent();
+    }
+
+    private void OnNewSet(object sender, RoutedEventArgs e) => NewSet(TargetLibraryId(), _node?.SetId);
+
+    private void NewSet(long libraryId, long? parentId)
+    {
+        if (Dialogs.Ask(this, "New set", "Set name") is not { } name) return;
+        var set = _db.CreateSet(libraryId, name, parentId);
+        var ids = SelectedIds;
+        if (ids.Count > 0 && Dialogs.Choose(this, "New set", $"Add the {ids.Count:N0} selected font(s) to \"{name}\"?", "Add them", "Leave it empty") == 0)
+            _db.AddFacesToSet(set.Id, ids);
+        _node = new NavNode { Key = "set:" + set.Id, Title = name };
+        BuildNavigation();
+        ReloadCurrent();
+    }
+
+    private void OnSaveSmartSet(object sender, RoutedEventArgs e)
+    {
+        string text = SearchBox.Text.Trim();
+        if (text.Length == 0) { Msg.Show(this, "Type a search first; the smart set will keep showing whatever matches it.", "Smart set", MessageBoxButton.OK, MessageBoxImage.Information); return; }
+        if (Dialogs.Ask(this, "Save search as smart set", "Name", text) is not { } name) return;
+        var smart = _db.AddSmartSet(name, (_node?.Query ?? new FaceQuery()) with { Text = text });
+        SearchBox.Clear();
+        _node = new NavNode { Key = "smart:" + smart.Id, Title = name };
+        BuildNavigation();
+        ReloadCurrent();
+    }
+
+    private async void DeleteLibrary(long libraryId, string name)
+    {
+        int count = _db.GetFaces(new FaceQuery { LibraryId = libraryId }).Count;
+        if (Msg.Show(this, $"Delete the library \"{name}\" and its {count:N0} font(s)?\n\nCopies in the WBFonts vault are deleted. Fonts left in place stay on disk.",
+                "Delete library", MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK) return;
+        await Run<object?>(() => { _engine.Library.DeleteLibrary(libraryId); return null; }, "Deleting library…");
+        _node = null;
+        _engine.EnsureDefaultLibrary();
+        AfterChange();
+    }
+
+    private void OnOpenDataFolder(object sender, RoutedEventArgs e) =>
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(_engine.DataFolder) { UseShellExecute = true });
+
+    private void OnExit(object sender, RoutedEventArgs e) => ((App)Application.Current).ExitApplication();
+
+    private void OnRefreshSources(object sender, RoutedEventArgs e) => RefreshSources();
+
+    private async void RefreshSources()
+    {
+        var result = await Run(() => (object)_engine.RefreshExternalSources(), "Reading Windows and Adobe fonts…");
+        if (result is null) return;
+        var (system, adobe) = ((Core.Sources.SourceRefresh, Core.Sources.SourceRefresh))result;
+        ShowStatus($"Windows fonts: {system.Total:N0} files ({system.Added:N0} new). Adobe Fonts: {adobe.Total:N0} synced ({adobe.Added:N0} new, {adobe.Removed:N0} gone).");
+        AfterChange();
+    }
+
+    private async void OnVerify(object sender, RoutedEventArgs e)
+    {
+        int? missing = await Run<int?>(() => _engine.Library.VerifyFiles(), "Checking font files…");
+        if (missing is null) return;
+        ShowStatus(missing == 0 ? "Every font file is where it should be." : $"{missing:N0} font file(s) are missing — see Problem fonts.");
+        AfterChange();
+    }
+
+    private async void OnImportMonotype(object sender, RoutedEventArgs e)
+    {
+        string? vault = MonotypeVaultImporter.FindVault();
+        if (vault is null)
+        {
+            var dialog = new OpenFolderDialog { Title = "Choose the Monotype Connect / Suitcase Fusion vault folder (*.fontvault)" };
+            if (dialog.ShowDialog(this) != true) return;
+            vault = dialog.FolderName;
+        }
+        int choice = Dialogs.Choose(this, "Import from Monotype Connect",
+            $"Import the libraries, sets and favourites from:\n{vault}\n\n" +
+            "Copy the fonts: WBFonts gets its own copies and no longer depends on the Monotype vault (uses more disk space).\n\n" +
+            "Reference the fonts: nothing is copied, but the fonts stop working here if the Monotype vault is removed.\n\n" +
+            "Either way the Monotype vault itself is not changed.",
+            "Copy the fonts", "Reference the fonts");
+        if (choice < 0) return;
+        var progress = ProgressReporter("Importing");
+        string folder = vault;
+        var r = await Run(() => _engine.MonotypeImporter.Import(folder, choice == 0, progress), "Importing from Monotype Connect…");
+        if (r is null) return;
+        ShowStatus($"Imported {r.Faces:N0} fonts into {r.Libraries:N0} libraries with {r.Sets:N0} sets and {r.Favorites:N0} favourites." +
+                   (r.MissingFiles + r.Unreadable > 0 ? $" {r.MissingFiles + r.Unreadable:N0} files could not be imported." : ""));
+        AfterChange();
+    }
+
+    // ---- Google Fonts catalogue --------------------------------------------
+
+    private async void LoadGoogleCatalogue()
+    {
+        FaceList.Visibility = Visibility.Collapsed;
+        EmptyState.Visibility = Visibility.Collapsed;
+        GoogleList.Visibility = Visibility.Visible;
+        GoogleBar.Visibility = Visibility.Visible;
+        ListTitle.Text = "Google Fonts";
+        if (_db.GoogleCatalogueCount() == 0)
+        {
+            ListSubtitle.Text = "Fetching the list of families from Google…";
+            int? count = await Run<int?>(() => _engine.GoogleFonts.RefreshCatalogueAsync().GetAwaiter().GetResult(), "Fetching the Google Fonts catalogue…");
+            if (count is null) { ListSubtitle.Text = "The catalogue could not be fetched. Check your connection and press the refresh button."; return; }
+            BuildNavigation();
+        }
+        if (GoogleCategory.Items.Count == 0)
+        {
+            GoogleCategory.Items.Add("All categories");
+            foreach (string c in _db.GetGoogleCategories()) GoogleCategory.Items.Add(c);
+            GoogleCategory.SelectedIndex = 0;
+        }
+        string? category = GoogleCategory.SelectedIndex > 0 ? GoogleCategory.SelectedItem as string : null;
+        var families = _db.GetGoogleCatalogue(SearchBox.Text, category, GoogleInstalledOnly.IsChecked == true);
+        GoogleList.ItemsSource = families.Select(f => new GoogleItem(f)).ToList();
+        ListSubtitle.Text = $"{families.Count:N0} families · {families.Count(f => f.Installed):N0} downloaded · most popular first";
+        ActivateButton.IsEnabled = ActivatePermanentButton.IsEnabled = DeactivateButton.IsEnabled = false;
+    }
+
+    private void OnGoogleFilterChanged(object sender, RoutedEventArgs e)
+    {
+        if (IsInitialized && _node?.Kind == NavKind.GoogleCatalogue && GoogleCategory.Items.Count > 0) LoadGoogleCatalogue();
+    }
+
+    private void OnGoogleDownload(object sender, RoutedEventArgs e) => DownloadGoogle(false);
+    private void OnGoogleDownloadActivate(object sender, RoutedEventArgs e) => DownloadGoogle(true);
+
+    private async void DownloadGoogle(bool activate)
+    {
+        var families = GoogleList.SelectedItems.Cast<GoogleItem>().Select(g => g.Name).ToList();
+        if (families.Count == 0 || _busy) return;
+        if (families.Count > 25 && Msg.Show(this, $"Download {families.Count:N0} families from Google Fonts?", "Google Fonts", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
+        var progress = ProgressReporter("Downloading");
+        var failures = new List<string>();
+        var result = await Run(() =>
+        {
+            var ids = new List<long>();
+            int faces = 0;
+            long libraryId = _db.GetOrCreateServiceLibrary(LibraryKind.Google, Core.Sources.GoogleFontsSource.LibraryName).Id;
+            for (int i = 0; i < families.Count; i++)
+            {
+                ((IProgress<ImportProgress>)progress).Report(new ImportProgress(i, families.Count, families[i]));
+                try
+                {
+                    faces += _engine.GoogleFonts.InstallFamilyAsync(families[i]).GetAwaiter().GetResult().FacesAdded;
+                    ids.AddRange(_db.GetFaceIdsBySource(libraryId, families[i]));
+                }
+                catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or TaskCanceledException or InvalidDataException or IOException or System.Text.Json.JsonException)
+                {
+                    failures.Add($"{families[i]} — {ex.Message}");
+                }
+            }
+            return (Faces: faces, Ids: ids);
+        }, "Downloading from Google Fonts…");
+        if (result.Ids is null) return;
+        ShowStatus($"Downloaded {families.Count - failures.Count:N0} families ({result.Faces:N0} new fonts) into Google Fonts.");
+        if (failures.Count > 0) Msg.Show(this, string.Join("\n", failures.Take(10)), "Some families could not be downloaded", MessageBoxButton.OK, MessageBoxImage.Information);
+        BuildNavigation();
+        LoadGoogleCatalogue();
+        UpdateCounts();
+        if (activate && result.Ids.Count > 0) ActivateIds(result.Ids, ActivationMode.Temporary);
+    }
+
+    private async void OnGoogleRemove(object sender, RoutedEventArgs e)
+    {
+        var families = GoogleList.SelectedItems.Cast<GoogleItem>().Where(g => g.Family.Installed).Select(g => g.Name).ToList();
+        if (families.Count == 0) return;
+        if (Msg.Show(this, $"Remove {families.Count:N0} downloaded Google Fonts families? They are deactivated and their files deleted; you can download them again at any time.",
+                "Google Fonts", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
+        await Run<object?>(() => { foreach (string f in families) _engine.GoogleFonts.UninstallFamily(f); return null; }, "Removing…");
+        ShowStatus($"Removed {families.Count:N0} Google Fonts families.");
+        BuildNavigation();
+        LoadGoogleCatalogue();
+        UpdateCounts();
+    }
+
+    private async void OnGoogleRefresh(object sender, RoutedEventArgs e)
+    {
+        int? count = await Run<int?>(() => _engine.GoogleFonts.RefreshCatalogueAsync().GetAwaiter().GetResult(), "Fetching the Google Fonts catalogue…");
+        if (count is null) return;
+        ShowStatus($"Google Fonts catalogue updated: {count:N0} families.");
+        BuildNavigation();
+        LoadGoogleCatalogue();
+    }
+
+    // ---- relink -------------------------------------------------------------
+
+    private void OnRelink(object sender, RoutedEventArgs e)
+    {
+        // Relink what is being looked at: a library or set, or every managed font from anywhere else.
+        bool scoped = _node is { LibraryKind: LibraryKind.Local } or { LibraryKind: LibraryKind.Google };
+        var faces = scoped ? _db.GetFaces(_node!.Query) : _db.GetFaces(new FaceQuery { ManagedOnly = true });
+        RelinkFaces(faces, scoped ? _node!.Title : "all libraries");
+    }
+
+    private async void RelinkFaces(IReadOnlyList<FaceRow> faces, string scope)
+    {
+        faces = faces.Where(f => !f.IsReadOnly).ToList();
+        if (faces.Count == 0) { Msg.Show(this, "There are no fonts here to relink.", "Relink fonts"); return; }
+        var dialog = new OpenFolderDialog { Title = $"Choose the folder that holds your copies of the fonts in {scope}" };
+        if (dialog.ShowDialog(this) != true) return;
+        string folder = dialog.FolderName;
+        var progress = ProgressReporter("Reading");
+        var plan = await Run(() => _engine.Relink.Plan(faces, folder, progress), "Looking for the fonts…");
+        if (plan is null) return;
+        int files = faces.Select(f => f.FileId).Distinct().Count();
+        string summary = $"Looked through {plan.FilesScanned:N0} font files in {folder} and its subfolders, for the {files:N0} font files in {scope}.\n\n" +
+                         $"• {plan.Exact.Count:N0} found — identical fonts\n" +
+                         (plan.SameNameAndVersion.Count > 0 ? $"• {plan.SameNameAndVersion.Count:N0} found with the same name and version, but not byte-for-byte the same file\n" : "") +
+                         (plan.AlreadyThere > 0 ? $"• {plan.AlreadyThere:N0} already point there\n" : "") +
+                         $"• {plan.NotFound.Count:N0} not found; these stay as they are";
+        if (plan.Exact.Count + plan.SameNameAndVersion.Count == 0) { Msg.Show(this, summary, "Relink fonts"); return; }
+        summary += "\n\nRelinked fonts keep their libraries, sets, favourites, tags and notes. Copies in the WBFonts vault are deleted once the font points at your folder; " +
+                   "files that were only referenced, such as those in a Suitcase or Monotype vault, are not touched.";
+        var choices = new List<string>();
+        if (plan.Exact.Count > 0) choices.Add($"Relink {plan.Exact.Count:N0} identical");
+        if (plan.SameNameAndVersion.Count > 0) choices.Add($"Relink all {plan.Exact.Count + plan.SameNameAndVersion.Count:N0}");
+        int choice = Dialogs.Choose(this, "Relink fonts", summary, choices.ToArray());
+        if (choice < 0) return;
+        bool loose = choices[choice].StartsWith("Relink all", StringComparison.Ordinal);
+        var result = await Run(() => _engine.Relink.Apply(plan, loose), "Relinking…");
+        if (result is null) return;
+        ShowStatus($"Relinked {result.Relinked:N0} font files to {folder}." + (result.VaultCopiesDeleted > 0 ? $" {result.VaultCopiesDeleted:N0} vault copies removed." : "") +
+                   (plan.NotFound.Count > 0 ? $" {plan.NotFound.Count:N0} were not found there." : ""));
+        if (result.Skipped.Count > 0)
+            Msg.Show(this, string.Join("\n", result.Skipped.Take(10).Select(k => $"• {k.Name} — {k.Reason}")) +
+                           (result.Skipped.Count > 10 ? $"\n…and {result.Skipped.Count - 10} more" : ""), "Some fonts were not relinked");
+        AfterChange();
+    }
+
+    // ---- similar fonts, glyphs ---------------------------------------------
+
+    private async void OnFindSimilar(object sender, RoutedEventArgs e)
+    {
+        if (FaceList.SelectedItem is not FaceItem item || _busy) { if (!_busy) ShowStatus("Select one font to find others like it."); return; }
+        int pending = _similarity.Pending;
+        if (pending > 0)
+        {
+            // The first search draws a few letters of every font once; later searches reuse that.
+            _busy = true;
+            Progress.Visibility = Visibility.Visible;
+            ShowStatus($"Studying the shapes of {pending:N0} fonts (this happens once)…");
+            try { await _similarity.EnsureAsync(ProgressReporter("Studying")); }
+            catch (Exception ex) when (ex is InvalidOperationException or System.IO.IOException or Microsoft.Data.Sqlite.SqliteException or OperationCanceledException)
+            {
+                Msg.Show(this, "The fonts could not be compared:\n\n" + ex.Message, "Find similar fonts");
+                return;
+            }
+            finally { _busy = false; Progress.Visibility = Visibility.Collapsed; }
+        }
+        _similarTo = item.Row;
+        SearchBox.Clear();
+        _similarTo = item.Row; // clearing the search box resets it
+        FaceList.SelectedItems.Clear();
+        LoadFaces();
+        ShowStatus($"Fonts that look most like {item.Name}. Choose anything in the sidebar to leave this view.");
+    }
+
+    private void OnShowGlyphs(object sender, RoutedEventArgs e)
+    {
+        if (FaceList.SelectedItem is not FaceItem item) { ShowStatus("Select a font to see its glyphs."); return; }
+        if (item.Row.Missing) { Msg.Show(this, "The font file is missing, so its glyphs cannot be shown.", "Glyphs"); return; }
+        new GlyphWindow(item) { Owner = this }.Show();
+    }
+
+    // ---- collect for output, archives --------------------------------------
+
+    private async void OnCollect(object sender, RoutedEventArgs e)
+    {
+        var faces = Selected.Count > 0 ? Selected : FaceList.Items.Cast<FaceItem>().ToList();
+        if (faces.Count == 0) { ShowStatus("There are no fonts to collect."); return; }
+        string what = Selected.Count > 0 ? $"the {faces.Count:N0} selected fonts" : $"all {faces.Count:N0} fonts in this list";
+        if (Dialogs.Ask(this, "Collect for output", $"Name for the collection of {what}", _node?.SetId is not null ? _node.Title : "Fonts") is not { } name) return;
+        var dialog = new OpenFolderDialog { Title = "Choose where to put the collected fonts" };
+        if (dialog.ShowDialog(this) != true) return;
+        int form = Dialogs.Choose(this, "Collect for output", "Collect the font files into a folder, or into a single zip file ready to send?", "Folder", "Zip file");
+        if (form < 0) return;
+        var ids = faces.Select(f => f.Id).ToList();
+        string parent = dialog.FolderName;
+        var result = await Run(() => _engine.Library.Collect(ids, parent, name, form == 1), "Collecting fonts…");
+        if (result is null) return;
+        ShowStatus($"Collected {result.FontsListed:N0} fonts ({result.FilesCopied:N0} files) into {result.Location}." +
+                   (result.AdobeLeftOut > 0 ? $" {result.AdobeLeftOut:N0} Adobe fonts are listed in the report but not copied." : "") +
+                   (result.Missing > 0 ? $" {result.Missing:N0} were missing." : ""));
+        if (form == 1) Shell.RevealInExplorer(result.Location);
+        else System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(result.Location) { UseShellExecute = true });
+    }
+
+    private async void OnArchiveCreate(object sender, RoutedEventArgs e)
+    {
+        var dialog = new SaveFileDialog { Title = "Create vault archive", Filter = "WBFonts archive|*.wbfonts", FileName = $"WBFonts {DateTime.Now:yyyy-MM-dd}.wbfonts", OverwritePrompt = false };
+        if (dialog.ShowDialog(this) != true) return;
+        if (File.Exists(dialog.FileName)) { Msg.Show(this, "A file with that name already exists. Choose another name; archives are never overwritten.", "Create vault archive"); return; }
+        int choice = Dialogs.Choose(this, "Create vault archive",
+            "The archive holds your libraries, sets, tags, favourites and notes, and the font files in the WBFonts vault.\n\n" +
+            "Fonts that were left in place live outside the vault. Include copies of them, so the archive is complete on its own?",
+            "Include them", "Vault fonts only");
+        if (choice < 0) return;
+        string path = dialog.FileName;
+        var progress = ProgressReporter("Archiving");
+        var result = await Run(() => ArchiveService.Create(_db, _engine.VaultFolder, path, choice == 0, progress), "Creating the archive…");
+        if (result is null) return;
+        ShowStatus($"Archived the catalogue and {result.FontFiles:N0} files to {result.Path} ({result.Bytes / 1048576.0:N1} MB).");
+    }
+
+    private void OnArchiveRestore(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog { Title = "Restore from archive", Filter = "WBFonts archive|*.wbfonts|All files|*.*" };
+        if (dialog.ShowDialog(this) != true) return;
+        ArchiveManifest manifest;
+        try { manifest = ArchiveService.ReadManifest(dialog.FileName); }
+        catch (Exception ex) when (ex is InvalidDataException or IOException or System.Text.Json.JsonException)
+        {
+            Msg.Show(this, "That file cannot be restored:\n\n" + ex.Message, "Restore from archive");
+            return;
+        }
+        var counts = _db.GetCounts();
+        int choice = Dialogs.Choose(this, "Restore from archive",
+            $"This archive holds {manifest.Faces:N0} fonts, saved {DateTime.Parse(manifest.Created, null, System.Globalization.DateTimeStyles.RoundtripKind).ToLocalTime():f}.\n\n" +
+            $"Restoring replaces what WBFonts has now ({counts.Faces:N0} fonts). The current catalogue and vault are not deleted; they are moved to a Backup folder inside the WBFonts data folder.\n\n" +
+            "All fonts are deactivated first, and WBFonts restarts to finish.", "Restore and restart");
+        if (choice != 0) return;
+        _engine.Activation.DeactivateAll();
+        ArchiveService.SchedulePendingRestore(_engine.DataFolder, dialog.FileName);
+        ((App)Application.Current).Restart();
+    }
+
+    // ---- turning Windows' own fonts off and on ------------------------------
+
+    private void OnWindowsFontsOff(object sender, RoutedEventArgs e)
+    {
+        var fonts = Selected.Where(f => f.Row.Storage == StorageKind.System && f.Row.IsActive).ToList();
+        if (fonts.Count == 0) { ShowStatus("Select fonts in Windows Fonts to turn off."); return; }
+        int choice = Dialogs.Choose(this, "Turn off Windows fonts",
+            $"Turn off {fonts.Select(f => f.FilePath).Distinct().Count():N0} font file(s) installed in Windows?\n\n" +
+            "They disappear from every application's font menu. The files are not moved or deleted, and you can turn them back on here at any time. " +
+            "Fonts that Windows itself relies on are left on. Fonts installed for all users need an administrator's approval.", "Turn off");
+        if (choice == 0) SwitchWindowsFonts(fonts.Select(f => f.FilePath).Distinct().ToList(), off: true);
+    }
+
+    private void OnWindowsFontsOn(object sender, RoutedEventArgs e)
+    {
+        var fonts = Selected.Where(f => f.Row.Storage == StorageKind.System && !f.Row.IsActive).ToList();
+        if (fonts.Count == 0) { ShowStatus("Select turned-off fonts in Windows Fonts to turn back on."); return; }
+        SwitchWindowsFonts(fonts.Select(f => f.FilePath).Distinct().ToList(), off: false);
+    }
+
+    private void OnWindowsFontsRestore(object sender, RoutedEventArgs e)
+    {
+        var all = _engine.SystemSwitch.TurnedOff().Select(t => t.Path).Distinct().ToList();
+        if (all.Count == 0) { ShowStatus("No Windows fonts are turned off."); return; }
+        SwitchWindowsFonts(all, off: false);
+    }
+
+    private async void SwitchWindowsFonts(List<string> paths, bool off)
+    {
+        var result = await Run(() => off ? _engine.SystemSwitch.TurnOff(paths) : _engine.SystemSwitch.TurnOn(paths), off ? "Turning fonts off…" : "Turning fonts on…");
+        if (result is null) return;
+        int changed = result.Changed;
+        bool cancelled = false;
+        if (result.NeedElevation.Count > 0)
+        {
+            // Fonts installed for all users are listed in a part of the registry only an administrator may change.
+            string list = Path.Combine(Path.GetTempPath(), $"wbfonts-switch-{Guid.NewGuid():N}.txt");
+            File.WriteAllLines(list, result.NeedElevation);
+            try
+            {
+                using var helper = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath!,
+                    $"{App.SystemFontsArgument} {(off ? "off" : "on")} \"{list}\"") { UseShellExecute = true, Verb = "runas" });
+                if (helper is not null) { await helper.WaitForExitAsync(); if (helper.ExitCode == 0) changed += result.NeedElevation.Count; }
+            }
+            catch (System.ComponentModel.Win32Exception) { cancelled = true; } // the administrator prompt was declined
+            finally { try { File.Delete(list); } catch (IOException) { } }
+        }
+        await Run(() => (object)_engine.SystemFonts.Refresh(), "Reading Windows fonts…");
+        ShowStatus($"{changed:N0} Windows font file(s) turned {(off ? "off" : "back on")}." +
+                   (cancelled ? $" {result.NeedElevation.Count:N0} need an administrator's approval, which was not given." : ""));
+        if (result.Protected.Count > 0)
+            Msg.Show(this, "These are fonts Windows relies on, so they were left on:\n\n" +
+                           string.Join("\n", result.Protected.Take(12).Select(p => "• " + Path.GetFileName(p))) +
+                           (result.Protected.Count > 12 ? $"\n…and {result.Protected.Count - 12} more" : ""), "Windows fonts");
+        AfterChange();
+    }
+}

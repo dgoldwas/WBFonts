@@ -1,0 +1,103 @@
+using WBFonts.Core.Fonts;
+
+namespace WBFonts.Core.Data;
+
+public enum LibraryKind { Local, System, Adobe, Google }
+
+/// <summary>Where a font file lives and who owns it.</summary>
+public enum StorageKind
+{
+    Vault,    // copied into the WBFonts vault; WBFonts owns the file
+    InPlace,  // referenced where the user keeps it
+    System,   // installed in Windows; read-only here
+    Adobe,    // synced by Adobe Creative Cloud; read-only here
+}
+
+/// <summary>Activation state of a font file. A file's faces always share one state.</summary>
+public enum ActivationMode
+{
+    Inactive = 0,
+    Temporary = 1, // until sign-out or restart
+    Permanent = 2, // re-applied at every sign-in
+    External = 3,  // made active by Windows or Adobe, not by WBFonts
+}
+
+public sealed record Library(long Id, string Name, LibraryKind Kind, int FaceCount = 0);
+
+public sealed record FontSet(long Id, long LibraryId, long? ParentId, string Name, string? AppPath, int FaceCount = 0);
+
+public sealed record SmartSet(long Id, string Name, FaceQuery Query, bool BuiltIn);
+
+public sealed record Tag(long Id, string Name);
+
+/// <summary>A face joined with its file, as shown in lists.</summary>
+public sealed record FaceRow
+{
+    public long Id { get; init; }
+    public long FileId { get; init; }
+    public long LibraryId { get; init; }
+    public string FilePath { get; init; } = "";
+    public string? CompanionPath { get; init; }
+    public int FaceIndex { get; init; }
+    public StorageKind Storage { get; init; }
+    public ActivationMode Activation { get; init; }
+    public bool Missing { get; init; }
+    public string PostScriptName { get; init; } = "";
+    public string Family { get; init; } = "";
+    public string Style { get; init; } = "";
+    public string FullName { get; init; } = "";
+    public string GdiFamily { get; init; } = "";
+    public string Version { get; init; } = "";
+    public string Foundry { get; init; } = "";
+    public string Designer { get; init; } = "";
+    public string Copyright { get; init; } = "";
+    public FontFormat Format { get; init; }
+    public bool IsCollection { get; init; }
+    public bool IsVariable { get; init; }
+    public bool IsItalic { get; init; }
+    public bool IsMonospace { get; init; }
+    public bool IsSymbol { get; init; }
+    public int Weight { get; init; }
+    public int Width { get; init; }
+    public int GlyphCount { get; init; }
+    public string Fingerprint { get; init; } = "";
+    public string Classification { get; init; } = "";
+    public bool Favorite { get; init; }
+    public string Comment { get; init; } = "";
+    public DateTime DateAdded { get; init; }
+    /// <summary>Adobe font id or Google family name for faces that came from those services.</summary>
+    public string SourceId { get; init; } = "";
+    /// <summary>Extra state reported by the owning service, e.g. "Adobe apps only".</summary>
+    public string ExternalState { get; init; } = "";
+
+    public bool IsActive => Activation != ActivationMode.Inactive;
+    public bool IsReadOnly => Storage is StorageKind.System or StorageKind.Adobe;
+    public string DisplayName => string.IsNullOrEmpty(Style) ? Family : $"{Family} {Style}";
+}
+
+/// <summary>Filter for face lists; also the stored form of a smart search.</summary>
+public sealed record FaceQuery
+{
+    public long? LibraryId { get; init; }
+    public long? SetId { get; init; }
+    public bool IncludeChildSets { get; init; } = true;
+    public string? Text { get; init; }
+    public bool? Active { get; init; }
+    public bool? Favorite { get; init; }
+    public bool DuplicatesOnly { get; init; }
+    public bool ProblemsOnly { get; init; }
+    public int? AddedWithinDays { get; init; }
+    public FontFormat? Format { get; init; }
+    public string? Classification { get; init; }
+    public string? Tag { get; init; }
+    public string? Foundry { get; init; }
+    public bool? Variable { get; init; }
+    public bool? Monospace { get; init; }
+    public LibraryKind? LibraryKind { get; init; }
+    /// <summary>Hides Windows and Adobe fonts when a search spans every library.</summary>
+    public bool ManagedOnly { get; init; }
+}
+
+public sealed record GoogleFamily(
+    string Family, string Category, int StyleCount, string Subsets, int Popularity,
+    string LastModified, bool IsVariable, bool Installed);

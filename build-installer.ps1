@@ -1,0 +1,108 @@
+param(
+  [string]$Compiler = "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe",
+  # Installs the new Setup.exe into Program Files\WarmButter\WBFonts after building it (asks for elevation).
+  [switch]$Install,
+  # Exercises the installer without elevation: installs a per-user variant into a temporary folder,
+  # starts the installed app, then uninstalls it again.
+  [switch]$Verify,
+  # Publishes the Setup.exe as GitHub release v<version>, with that version's section of CHANGELOG.md as its notes.
+  [switch]$Release
+)
+$ErrorActionPreference = 'Stop'
+$repo = 'dgoldwas/WBFonts'
+if (!(Test-Path -LiteralPath $Compiler)) { throw "Inno Setup compiler not found: $Compiler" }
+if ($Release -and $Verify) { throw 'Use -Release and -Verify separately; -Verify builds a test installer.' }
+if ($Release -and (& git -C $PSScriptRoot status --porcelain)) { throw 'Commit your changes before releasing, so the release tag matches the build.' }
+
+Push-Location $PSScriptRoot
+try {
+  $app = 'src\WBFonts.App\WBFonts.App.csproj'
+  $cli = 'src\WBFonts.Cli\WBFonts.Cli.csproj'
+  $version = (dotnet msbuild $app -getProperty:Version).Trim()
+  if ($LASTEXITCODE -ne 0 -or $version -notmatch '^\d{4}\.\d{2}\.\d{2}(\.\d+)?$') { throw "Unexpected version '$version'." }
+  $payload = Join-Path $PSScriptRoot 'obj\installer-payload'
+  if (Test-Path -LiteralPath $payload) { Remove-Item -LiteralPath $payload -Recurse -Force }
+  foreach ($project in $app, $cli) {
+    # Each program is one self-contained exe, so the installed folder needs no .NET runtime.
+    dotnet publish $project -c Release -r win-x64 --self-contained true `
+      -p:PublishSingleFile=true `
+      -p:IncludeNativeLibrariesForSelfExtract=true `
+      -p:EnableCompressionInSingleFile=true `
+      -p:DebugType=none `
+      -p:Version=$version `
+      -v:quiet -nologo `
+      -o $payload
+    if ($LASTEXITCODE -ne 0) { throw "dotnet publish of $project failed with exit code $LASTEXITCODE" }
+  }
+  $defines = @("/DAppVersion=$version", "/DPayloadRoot=$payload")
+  if ($Verify) { $defines += '/DPerUserTest=1' }
+  & $Compiler /Qp @defines (Join-Path $PSScriptRoot 'installer\WBFonts.iss')
+  if ($LASTEXITCODE -ne 0) { throw 'Installer compilation failed' }
+}
+finally {
+  Pop-Location
+}
+$suffix = if ($Verify) { '-test' } else { '' }
+$setup = Join-Path $PSScriptRoot "artifacts\WBFonts-$version-Setup$suffix.exe"
+Write-Output "Built $setup ($([math]::Round((Get-Item -LiteralPath $setup).Length / 1MB, 1)) MB, SHA-256 $((Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash))."
+
+if ($Verify) {
+  $target = Join-Path ([IO.Path]::GetTempPath()) "wbfonts-install-test-$([guid]::NewGuid().ToString('N'))"
+  $data = Join-Path $target 'data'
+  $process = Start-Process -FilePath $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/TASKS=cli', "/DIR=`"$target\app`"" -Wait -PassThru
+  if ($process.ExitCode -ne 0) { throw "Test setup exited with code $($process.ExitCode)." }
+  try {
+    $exe = Join-Path $target 'app\WBFonts.exe'
+    if ((Get-Item -LiteralPath $exe).VersionInfo.ProductVersion -ne $version) { throw "Installed WBFonts.exe does not report version $version." }
+    # The command-line tool opens the catalogue, which proves the bundled SQLite library loads from a single-file exe.
+    $status = & (Join-Path $target 'app\wbfonts-cli.exe') --data $data status
+    if ($LASTEXITCODE -ne 0) { throw "Installed wbfonts-cli.exe failed: $status" }
+    $env:WBFONTS_DATA = $data
+    $running = Start-Process -FilePath $exe -ArgumentList '--background' -PassThru
+    Start-Sleep -Seconds 6
+    if ($running.HasExited) { throw "Installed WBFonts.exe exited with code $($running.ExitCode) instead of staying in the notification area." }
+    Stop-Process -Id $running.Id -Force
+    $running.WaitForExit()
+    Write-Output "Verified: installed $version to $target\app, the command-line tool ran, and the app started and stayed running."
+  }
+  finally {
+    $env:WBFONTS_DATA = $null
+    $uninstaller = Join-Path $target 'app\unins000.exe'
+    if (Test-Path -LiteralPath $uninstaller) { Start-Process -FilePath $uninstaller -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait }
+    Start-Sleep -Seconds 1
+    if (Test-Path -LiteralPath $target) { Remove-Item -LiteralPath $target -Recurse -Force -ErrorAction SilentlyContinue }
+    Remove-Item -LiteralPath $setup -Force -ErrorAction SilentlyContinue
+  }
+}
+
+if ($Install) {
+  # Setup elevates through UAC and closes a running WBFonts itself.
+  $process = Start-Process -FilePath $setup -ArgumentList '/SILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CLOSEAPPLICATIONS' -Verb RunAs -Wait -PassThru
+  if ($process.ExitCode -ne 0) { throw "Setup exited with code $($process.ExitCode)." }
+  $installed = Join-Path $env:ProgramFiles 'WarmButter\WBFonts\WBFonts.exe'
+  if ((Get-Item -LiteralPath $installed).VersionInfo.ProductVersion -ne $version) { throw "Installed WBFonts.exe does not report version $version." }
+  Write-Output "Installed WBFonts $version to $(Split-Path $installed)."
+}
+
+if ($Release) {
+  $tag = "v$version"
+  # The notes are everything under this version's heading in the changelog, up to the next version.
+  $lines = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'CHANGELOG.md') -Encoding UTF8
+  $start = ($lines | Select-String -Pattern "^## $([regex]::Escape($version))" | Select-Object -First 1).LineNumber
+  if (-not $start) { throw "CHANGELOG.md has no section for $version." }
+  $rest = $lines[$start..($lines.Count - 1)]
+  $next = ($rest | Select-String -Pattern '^## ' | Select-Object -First 1).LineNumber
+  $body = if ($next) { $rest[0..($next - 2)] } else { $rest }
+  $notes = Join-Path ([IO.Path]::GetTempPath()) "wbfonts-release-notes-$version.md"
+  Set-Content -LiteralPath $notes -Value (($body -join "`n").Trim()) -Encoding UTF8
+  try {
+    # Tag the commit that was built, and only once GitHub has it.
+    $commit = (& git -C $PSScriptRoot rev-parse HEAD).Trim()
+    & git -C $PSScriptRoot fetch --quiet origin
+    if (-not (& git -C $PSScriptRoot branch -r --contains $commit)) { throw 'Push this commit before releasing.' }
+    & gh release create $tag $setup --repo $repo --target $commit --title "WBFonts $version" --notes-file $notes
+    if ($LASTEXITCODE -ne 0) { throw "Creating GitHub release $tag failed." }
+    Write-Output "Released $tag."
+  }
+  finally { Remove-Item -LiteralPath $notes -Force -ErrorAction SilentlyContinue }
+}
