@@ -96,6 +96,88 @@ public sealed class FaceItem(FaceRow row, string libraryName)
 
     public string StarGlyph => Row.Favorite ? "" : "";
     public Brush StarBrush => Themed(Row.Favorite ? "AccentInkBrush" : "OutlineStrongBrush");
+
+    // ---- the family page -------------------------------------------------------
+
+    public string Style => Row.Style.Length > 0 ? Row.Style : "Regular";
+    /// <summary>"Style // version", shown after the name of each style.</summary>
+    public string StyleLine => Row.Version.Length > 0 ? $"// {Style} // {Row.Version}" : $"// {Style}";
+
+    /// <summary>The words on the activation pill.</summary>
+    public string StateLabel => Row.Missing ? "Missing" : Row.Activation switch
+    {
+        ActivationMode.Permanent => "Kept active",
+        ActivationMode.Temporary => "Active",
+        ActivationMode.External => "Active", // the lock and the note under the preview say who controls it
+        _ => Row.ExternalState.Length > 0 ? Row.ExternalState : "Inactive",
+    };
+
+    /// <summary>A lock for fonts Windows or Adobe control; otherwise the same dot as the status column.</summary>
+    public string StateGlyph => Row.IsReadOnly ? "" : StatusGlyph;
+    public bool CanToggle => !Row.IsReadOnly && !Row.Missing;
+    public string StateTip => Row.Storage switch
+    {
+        StorageKind.Adobe => "Adobe Creative Cloud controls this font; switch it on or off in Creative Cloud",
+        StorageKind.System => "Installed in Windows; use \"Turn off in Windows\" to switch it off",
+        _ => Row.Missing ? "The font file is missing" : Row.IsActive ? "Click to deactivate" : "Click to activate until you sign out or restart",
+    };
+
+    /// <summary>Where the style comes from, shown under its preview.</summary>
+    public string LocationNote => Row.Storage switch
+    {
+        StorageKind.Adobe => "Adobe Fonts contains this font.",
+        StorageKind.System => "Installed in Windows.",
+        StorageKind.Vault => $"In {Library} · stored in the WBFonts vault.",
+        _ => $"In {Library} · {Row.FilePath}",
+    };
+
+    /// <summary>The family this row is shown under when the list is grouped by family; the list groups on this object.</summary>
+    public FamilyGroup? Group { get; set; }
+}
+
+/// <summary>One style on the family page's Styles tab; the one being looked at is marked.</summary>
+public sealed record StyleEntry(FaceItem Face, bool IsCurrent);
+
+/// <summary>One labelled value on the family page's Info tab. Chips are shown as outlined pills (style, foundry, tags).</summary>
+public sealed record InfoFact(string Label, string Value, IReadOnlyList<string>? Chips = null)
+{
+    public bool HasChips => Chips is { Count: > 0 };
+}
+
+/// <summary>A font family as the heading of a group of rows in the font list.</summary>
+public sealed class FamilyGroup(string name, IReadOnlyList<FaceItem> faces) : INotifyPropertyChanged
+{
+    public string Name { get; } = name;
+    public IReadOnlyList<FaceItem> Faces { get; } = faces;
+
+    /// <summary>The style shown in the heading's preview: the upright face closest to Regular.</summary>
+    public FaceItem Representative { get; } = faces
+        .OrderBy(f => f.Row.IsItalic ? 1 : 0).ThenBy(f => Math.Abs(f.Row.Weight - 400)).ThenBy(f => Math.Abs(f.Row.Width - 5)).First();
+
+    public string Summary
+    {
+        get
+        {
+            int active = Faces.Count(f => f.Row.IsActive);
+            string libraries = string.Join(", ", Faces.Select(f => f.Library).Where(l => l.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase));
+            return $"{Faces.Count:N0} {(Faces.Count == 1 ? "style" : "styles")}"
+                   + (active == 0 ? "" : active == Faces.Count ? " · all active" : $" · {active:N0} active")
+                   + (libraries.Length > 0 ? " · " + libraries : "");
+        }
+    }
+
+    // Filled circle when any style is active (muted when only some are), hollow when none is.
+    public string StatusGlyph => Faces.Any(f => f.Row.IsActive) ? "" : "";
+    public Brush StatusBrush => (Brush)System.Windows.Application.Current.Resources[
+        Faces.All(f => f.Row.IsActive) ? "AccentInkBrush" : Faces.Any(f => f.Row.IsActive) ? "MutedBrush" : "OutlineStrongBrush"];
+
+    private bool _expanded, _selected;
+    public bool IsExpanded { get => _expanded; set { if (_expanded == value) return; _expanded = value; Notify(nameof(IsExpanded)); } }
+    /// <summary>True while every style of the family is selected in the list.</summary>
+    public bool IsSelected { get => _selected; set { if (_selected == value) return; _selected = value; Notify(nameof(IsSelected)); } }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+    private void Notify(string n) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(n));
 }
 
 /// <summary>A Google Fonts family as one row of the catalogue.</summary>

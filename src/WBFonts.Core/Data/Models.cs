@@ -94,7 +94,7 @@ public sealed record FaceQuery
     public bool? Variable { get; init; }
     public bool? Monospace { get; init; }
     public LibraryKind? LibraryKind { get; init; }
-    /// <summary>Hides Windows and Adobe fonts when a search spans every library.</summary>
+    /// <summary>Hides Windows and Adobe fonts, keeping only fonts held in WBFonts libraries.</summary>
     public bool ManagedOnly { get; init; }
 }
 

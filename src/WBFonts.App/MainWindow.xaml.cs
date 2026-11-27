@@ -3,6 +3,7 @@ using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Threading;
 using Microsoft.Win32;
@@ -18,7 +19,7 @@ namespace WBFonts.App;
 public partial class MainWindow : Window, INotifyPropertyChanged
 {
     public static readonly RoutedCommand FocusSearchCommand = new(), ActivateCommand = new(), ActivatePermanentCommand = new(),
-        DeactivateCommand = new(), RefreshCommand = new();
+        DeactivateCommand = new(), RefreshCommand = new(), CloseFamilyCommand = new();
 
     private const string FaceDragFormat = "WBFonts.FaceIds";
     private const string DefaultPreviewText = "The quick brown fox jumps over the lazy dog";
@@ -34,11 +35,18 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private bool _exiting, _busy, _loadingDetails;
     private Point _dragStart;
     private bool _dragArmed;
+    // The Families view: one heading per family, its styles beneath. Expanded families stay open across reloads.
+    private bool _groupByFamily;
+    private List<FamilyGroup> _groups = new();
+    private readonly HashSet<string> _expandedFamilies = new(StringComparer.OrdinalIgnoreCase);
+    private bool _bulkSelecting;
 
     private string _previewText = DefaultPreviewText;
     private double _previewSize = 26;
     public string PreviewText { get => _previewText; set { _previewText = value; Notify(nameof(PreviewText)); } }
-    public double PreviewSize { get => _previewSize; set { _previewSize = value; Notify(nameof(PreviewSize)); } }
+    public double PreviewSize { get => _previewSize; set { _previewSize = value; Notify(nameof(PreviewSize)); Notify(nameof(HeroSize)); } }
+    /// <summary>The family page's large preview follows the preview size, bigger.</summary>
+    public double HeroSize => Math.Clamp(Math.Round(_previewSize * 1.75), 36, 110);
     public event PropertyChangedEventHandler? PropertyChanged;
     private void Notify(string name) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
 
@@ -58,11 +66,15 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         CommandBindings.Add(new CommandBinding(ActivatePermanentCommand, (_, _) => Activate(ActivationMode.Permanent)));
         CommandBindings.Add(new CommandBinding(DeactivateCommand, (_, _) => Deactivate()));
         CommandBindings.Add(new CommandBinding(RefreshCommand, (_, _) => RefreshSources()));
+        CommandBindings.Add(new CommandBinding(CloseFamilyCommand, (_, _) => CloseFamily(), (_, e) => e.CanExecute = FamilyPage.IsVisible));
 
         _previewText = _db.GetSetting("ui.previewText") is { Length: > 0 } t ? t : DefaultPreviewText;
         if (double.TryParse(_db.GetSetting("ui.previewSize"), NumberStyles.Float, CultureInfo.InvariantCulture, out double size)) _previewSize = Math.Clamp(size, 12, 72);
         PreviewTextBox.Text = _previewText;
         SizeSlider.Value = _previewSize;
+        _groupByFamily = _db.GetSetting("ui.groupByFamily") == "1";
+        ViewFamilies.IsChecked = _groupByFamily;
+        ViewFonts.IsChecked = !_groupByFamily;
 
         _searchTimer.Tick += (_, _) => { _searchTimer.Stop(); ReloadCurrent(); };
         _engine.Activation.Changed += () => Dispatcher.BeginInvoke(UpdateCounts);
@@ -210,6 +222,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         if (e.NewValue is not NavNode node || node.Kind == NavKind.Header || ReferenceEquals(node, _node) && FaceList.ItemsSource is not null) return;
         _node = node;
         _similarTo = null;
+        HideFamilyPage(); // choosing another library or set leaves the family page
         ReloadCurrent();
     }
 
@@ -277,13 +290,19 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         string text = SearchBox.Text.Trim();
         var selected = FaceList.SelectedItems.Cast<FaceItem>().Select(f => f.Id).ToHashSet();
         var query = node.Query with { Text = text.Length > 0 ? text : null };
+        // "All fonts" lists only the libraries, but a search there spans the font services too.
+        bool searchEverything = node.Key == "all" && text.Length > 0;
+        if (searchEverything) query = query with { ManagedOnly = false };
         var names = _libraryNames;
         List<FaceItem> items;
         var similarTo = _similarTo;
+        int googleToDownload = 0;
         try
         {
             items = await Task.Run(() =>
             {
+                // Google Fonts families that match but are not downloaded yet live only in the catalogue.
+                if (searchEverything && similarTo is null) googleToDownload = _db.GetGoogleCatalogue(text).Count(g => !g.Installed);
                 if (similarTo is null) return _db.GetFaces(query).Select(f => new FaceItem(f, names.GetValueOrDefault(f.LibraryId, ""))).ToList();
                 // Closest first; the font being compared leads the list.
                 var ranked = _similarity.Similar(similarTo.Id, 200) ?? Array.Empty<(long FaceId, double Distance)>();
@@ -295,24 +314,114 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         catch (ObjectDisposedException) { return; }
         if (version != _loadVersion) return; // a newer search has replaced this one
 
-        FaceList.ItemsSource = items;
-        if (selected.Count > 0)
-            foreach (var item in items.Where(i => selected.Contains(i.Id))) FaceList.SelectedItems.Add(item);
+        // A ranked "similar fonts" list keeps its order, so it is never grouped.
+        bool grouped = _groupByFamily && similarTo is null;
+        ViewModeBar.Visibility = Visibility.Visible;
+        ViewModeBar.IsEnabled = similarTo is null;
+        foreach (var g in _groups) if (g.IsExpanded) _expandedFamilies.Add(g.Name); else _expandedFamilies.Remove(g.Name);
+        _groups = grouped ? BuildFamilyGroups(items) : new List<FamilyGroup>();
+
+        _bulkSelecting = true;
+        try
+        {
+            FaceList.ItemsSource = items;
+            FaceList.Items.GroupDescriptions.Clear();
+            if (grouped) FaceList.Items.GroupDescriptions.Add(new PropertyGroupDescription(nameof(FaceItem.Group)));
+            if (selected.Count > 0)
+                foreach (var item in items.Where(i => selected.Contains(i.Id))) FaceList.SelectedItems.Add(item);
+        }
+        finally { _bulkSelecting = false; }
+        UpdateFamilySelection();
         ListTitle.Text = similarTo is null ? node.Title : $"Similar to {similarTo.DisplayName}";
         int families = items.Select(i => i.Family).Distinct(StringComparer.OrdinalIgnoreCase).Count();
         ListSubtitle.Text = similarTo is not null
             ? (items.Count > 1 ? $"The {items.Count - 1:N0} closest matches across every library, most alike first" : "This font has no letters to compare")
-            : items.Count == 0 ? "" : $"{items.Count:N0} fonts in {families:N0} families" + (text.Length > 0 ? $" matching \"{text}\"" : "");
+            : (items.Count == 0 ? "" : (grouped ? $"{families:N0} families, {items.Count:N0} fonts" : $"{items.Count:N0} fonts in {families:N0} families")
+                                         + (text.Length > 0 ? $" matching \"{text}\"" : ""))
+              + (googleToDownload > 0 ? (items.Count > 0 ? " · " : "") + GoogleMoreText(googleToDownload) : "");
         ShowEmptyState(items.Count == 0, node, text);
+        if (items.Count == 0 && googleToDownload > 0) { EmptyTitle.Text = "Not downloaded yet"; EmptyBody.Text = GoogleMoreText(googleToDownload) + "."; }
+        UpdateDetails();
+        UpdateButtons();
+        if (FamilyPage.IsVisible) RefreshFamilyPage(); // shows activation and favourite changes made from the page
+    }
+
+    // ---- families view ------------------------------------------------------
+
+    /// <summary>Gives each row its family heading. Rows arrive sorted by family, so each family's styles are already together.</summary>
+    private List<FamilyGroup> BuildFamilyGroups(List<FaceItem> items)
+    {
+        var groups = new List<FamilyGroup>();
+        foreach (var faces in items.GroupBy(i => i.Family, StringComparer.OrdinalIgnoreCase))
+        {
+            var list = faces.ToList();
+            var group = new FamilyGroup(list[0].Family, list) { IsExpanded = _expandedFamilies.Contains(faces.Key) };
+            foreach (var f in list) f.Group = group;
+            groups.Add(group);
+        }
+        return groups;
+    }
+
+    private void OnViewModeChanged(object sender, RoutedEventArgs e)
+    {
+        if (ViewFamilies is null || !IsLoaded) return; // the buttons are set up while the window is built
+        bool families = ViewFamilies.IsChecked == true;
+        if (families == _groupByFamily) return;
+        _groupByFamily = families;
+        _db.SetSetting("ui.groupByFamily", families ? "1" : "0");
+        LoadFaces();
+    }
+
+    /// <summary>Clicking a family heading selects all of its styles (Ctrl adds them to the selection, or removes them if already selected); double-clicking opens or closes it.</summary>
+    private void OnFamilyHeaderMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: FamilyGroup group }) return;
+        e.Handled = true;
+        if (e.ClickCount == 2) { group.IsExpanded = !group.IsExpanded; return; }
+        bool ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
+        SelectFamily(group, ctrl ? !group.IsSelected : true, keepOthers: ctrl);
+        FaceList.Focus();
+    }
+
+    private void OnFamilyHeaderRightClick(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: FamilyGroup group }) return;
+        // Right-clicking a family outside the selection selects it, so the font menu (which opens as usual) acts on the whole family.
+        if (!group.IsSelected) SelectFamily(group, true, keepOthers: false);
+        e.Handled = true;
+    }
+
+    private void SelectFamily(FamilyGroup group, bool select, bool keepOthers)
+    {
+        _bulkSelecting = true;
+        try
+        {
+            if (!keepOthers) FaceList.SelectedItems.Clear();
+            foreach (var face in group.Faces)
+                if (select) { if (!FaceList.SelectedItems.Contains(face)) FaceList.SelectedItems.Add(face); }
+                else FaceList.SelectedItems.Remove(face);
+        }
+        finally { _bulkSelecting = false; }
+        UpdateFamilySelection();
         UpdateDetails();
         UpdateButtons();
     }
+
+    private void UpdateFamilySelection()
+    {
+        if (_groups.Count == 0) return;
+        var selected = FaceList.SelectedItems.Cast<FaceItem>().ToHashSet();
+        foreach (var g in _groups) g.IsSelected = selected.Count > 0 && g.Faces.All(selected.Contains);
+    }
+
+    private static string GoogleMoreText(int count) =>
+        $"{count:N0} more Google Fonts {(count == 1 ? "family" : "families")} to download in Browse all families";
 
     private void ShowEmptyState(bool empty, NavNode node, string search)
     {
         EmptyState.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
         if (!empty) return;
-        if (search.Length > 0) { EmptyTitle.Text = "No fonts match your search"; EmptyBody.Text = "Try fewer words, or choose All fonts to search everything."; }
+        if (search.Length > 0) { EmptyTitle.Text = "No fonts match your search"; EmptyBody.Text = node.Key == "all" ? "Try fewer words." : "Try fewer words, or choose All fonts to search everything."; }
         else if (node.LibraryKind == LibraryKind.Adobe)
         {
             EmptyTitle.Text = _engine.AdobeFonts.IsAvailable ? "No Adobe Fonts here" : "Adobe Fonts were not found";
@@ -351,7 +460,13 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         _db.SetSetting("ui.previewSize", PreviewSize.ToString(CultureInfo.InvariantCulture));
     }
 
-    private void OnFaceSelectionChanged(object sender, SelectionChangedEventArgs e) { UpdateDetails(); UpdateButtons(); }
+    private void OnFaceSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_bulkSelecting) return; // the code selecting many rows at once updates everything when it is done
+        UpdateFamilySelection();
+        UpdateDetails();
+        UpdateButtons();
+    }
 
     private void UpdateButtons()
     {
@@ -364,6 +479,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
     private void OnFaceDoubleClick(object sender, MouseButtonEventArgs e)
     {
+        // Only a double-click on a font's row; a family heading handles its own.
+        if (e.OriginalSource is not DependencyObject source || ItemsControl.ContainerFromElement(FaceList, source) is not ListViewItem) return;
         if (FaceList.SelectedItem is not FaceItem item || item.Row.IsReadOnly) return;
         if (item.Row.IsActive) Deactivate(); else Activate(ActivationMode.Temporary);
     }
@@ -382,11 +499,15 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         _loadingDetails = true;
         try
         {
+            // In the Fonts view, a link to the family page of the selected font.
+            int familySize = sel.Count == 1 ? FamilyFacesInList(sel[0]).Count : 0;
+            DetailFamilyLink.Visibility = familySize > 0 ? Visibility.Visible : Visibility.Collapsed;
+            if (familySize > 0) DetailFamilyLink.Content = $"View the {sel[0].Family} family · {familySize:N0} {(familySize == 1 ? "style" : "styles")}";
             if (sel.Count != 1)
             {
                 DetailTitle.Text = sel.Count == 0 ? "No font selected" : $"{sel.Count:N0} fonts selected";
                 DetailStatus.Text = sel.Count == 0 ? "Select a font to see its details." :
-                    $"{sel.Count(f => f.Row.IsActive):N0} active · {sel.Select(f => f.Family).Distinct().Count():N0} families";
+                    $"{sel.Count(f => f.Row.IsActive):N0} active · " + (sel.Select(f => f.Family).Distinct(StringComparer.OrdinalIgnoreCase).Count() is var n && n == 1 ? "1 family" : $"{n:N0} families");
                 DetailBody.Visibility = Visibility.Collapsed;
                 return;
             }
@@ -839,6 +960,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     {
         FaceList.Visibility = Visibility.Collapsed;
         EmptyState.Visibility = Visibility.Collapsed;
+        ViewModeBar.Visibility = Visibility.Collapsed;
+        HideFamilyPage();
         GoogleList.Visibility = Visibility.Visible;
         GoogleBar.Visibility = Visibility.Visible;
         ListTitle.Text = "Google Fonts";

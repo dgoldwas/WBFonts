@@ -1,5 +1,21 @@
 # Changelog
 
+## 2026.11.27.4 — 2026-11-27
+
+### Added
+
+- **Families view.** A Fonts | Families switch above the font list. Families shows one heading per family: whether it is active, how many styles it has, which library it is in, and a preview in its Regular style. Expand a family to see its styles. Click a heading to select the whole family, so Activate, Keep active and Deactivate act on all of it; Ctrl+click adds or removes a family. The choice is remembered.
+- **Family page**, laid out like Monotype Connect's. Open it with **View family** on a family heading, the link under a font's name in the details pane, or **View family** in the right-click menu. One style leads with a large preview, its favourite star and an activation pill, and three tabs sit beneath:
+  - **Info**: name, PostScript name, family, style, classification, tags, designer, type, version, weight and width, foundry, library, where the file is kept, notes and copyright.
+  - **Glyphs**: every character the style maps, with a link to the full glyph browser.
+  - **Styles**: every style in the family with its own preview, favourite star and activation pill. Click a style, or its View info link, to make it the lead.
+- Back or Esc returns to the list. While the page is open, the toolbar's Activate, Keep active and Deactivate act on the whole family.
+- Searching in **All fonts** now covers Windows Fonts and Adobe Fonts as well as your libraries, and counts matching Google Fonts families you have not downloaded yet.
+
+### Fixed
+
+- The details pane said "1 families" for a selection within one family.
+
 ## 2026.11.27.3 — 2026-11-27
 
 ### Added

@@ -1,4 +1,4 @@
-﻿<Window x:Class="WBFonts.App.MainWindow"
+<Window x:Class="WBFonts.App.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
@@ -14,7 +14,35 @@
     <KeyBinding Key="O" Modifiers="Control+Shift" Command="{x:Static local:MainWindow.ActivatePermanentCommand}" />
     <KeyBinding Key="K" Modifiers="Control" Command="{x:Static local:MainWindow.DeactivateCommand}" />
     <KeyBinding Key="F5" Command="{x:Static local:MainWindow.RefreshCommand}" />
+    <KeyBinding Key="Escape" Command="{x:Static local:MainWindow.CloseFamilyCommand}" />
   </Window.InputBindings>
+  <Window.Resources>
+    <!-- A labelled value on the family page's Info tab, with a hairline under it. -->
+    <DataTemplate x:Key="InfoFactTemplate">
+      <Border BorderBrush="{DynamicResource HairlineBrush}" BorderThickness="0,0,0,1" Padding="0,9,0,9">
+        <DockPanel>
+          <TextBlock DockPanel.Dock="Left" Text="{Binding Label}" FontWeight="SemiBold" Margin="0,0,10,0" VerticalAlignment="Center" />
+          <ItemsControl x:Name="Chips" ItemsSource="{Binding Chips}" Visibility="Collapsed" VerticalAlignment="Center">
+            <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <Border BorderBrush="{DynamicResource OutlineStrongBrush}" BorderThickness="1" CornerRadius="12" Padding="10,2" Margin="0,0,6,0">
+                  <TextBlock Text="{Binding}" FontSize="12.5" />
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <TextBlock x:Name="Value" Text="{Binding Value}" TextWrapping="Wrap" VerticalAlignment="Center" />
+        </DockPanel>
+      </Border>
+      <DataTemplate.Triggers>
+        <DataTrigger Binding="{Binding HasChips}" Value="True">
+          <Setter TargetName="Chips" Property="Visibility" Value="Visible" />
+          <Setter TargetName="Value" Property="Visibility" Value="Collapsed" />
+        </DataTrigger>
+      </DataTemplate.Triggers>
+    </DataTemplate>
+  </Window.Resources>
   <Grid x:Name="Root" Background="{DynamicResource BaseBrush}">
     <Grid.RowDefinitions>
       <RowDefinition Height="40" />
@@ -193,8 +221,21 @@
         <Grid>
           <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
           <StackPanel Margin="10,14,10,8">
-            <TextBlock x:Name="ListTitle" FontSize="18" FontWeight="SemiBold" Text="All fonts" />
-            <TextBlock x:Name="ListSubtitle" Foreground="{DynamicResource MutedBrush}" Margin="0,2,0,0" />
+            <DockPanel>
+              <!-- Show every style as its own row, or one heading per family with its styles beneath. -->
+              <Border x:Name="ViewModeBar" DockPanel.Dock="Right" Style="{StaticResource SegmentGroup}" VerticalAlignment="Top">
+                <StackPanel Orientation="Horizontal">
+                  <RadioButton x:Name="ViewFonts" Style="{StaticResource SegmentOption}" GroupName="ViewMode" Content="Fonts" IsChecked="True"
+                               Checked="OnViewModeChanged" ToolTip="List every style on its own row" />
+                  <RadioButton x:Name="ViewFamilies" Style="{StaticResource SegmentOption}" GroupName="ViewMode" Content="Families"
+                               Checked="OnViewModeChanged" ToolTip="Group the styles under their font family" />
+                </StackPanel>
+              </Border>
+              <StackPanel>
+                <TextBlock x:Name="ListTitle" FontSize="18" FontWeight="SemiBold" Text="All fonts" />
+                <TextBlock x:Name="ListSubtitle" Foreground="{DynamicResource MutedBrush}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis" />
+              </StackPanel>
+            </DockPanel>
             <StackPanel x:Name="GoogleBar" Orientation="Horizontal" Visibility="Collapsed" Margin="0,12,0,0">
               <Border Style="{StaticResource SegmentGroup}" Margin="0,0,10,0">
                 <ComboBox x:Name="GoogleCategory" Width="150" SelectionChanged="OnGoogleFilterChanged" AutomationProperties.Name="Category" />
@@ -212,7 +253,7 @@
           </StackPanel>
 
           <ListView x:Name="FaceList" Grid.Row="1" SelectionMode="Extended" SelectionChanged="OnFaceSelectionChanged" MouseDoubleClick="OnFaceDoubleClick"
-                    VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                    VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.IsVirtualizingWhenGrouping="True"
                     ScrollViewer.HorizontalScrollBarVisibility="Auto" PreviewMouseMove="OnFaceListMouseMove"
                     PreviewMouseLeftButtonDown="OnFaceListMouseDown" KeyDown="OnFaceListKeyDown" AutomationProperties.Name="Fonts">
             <ListView.ContextMenu>
@@ -228,6 +269,7 @@
                 <MenuItem Header="Add tag…" Click="OnAddTag" />
                 <MenuItem x:Name="ClassifyMenu" Header="Classify as" />
                 <Separator />
+                <MenuItem Header="View family" Click="OnViewFamilyMenu" />
                 <MenuItem Header="Find similar fonts" Click="OnFindSimilar" />
                 <MenuItem Header="Show glyphs…" Click="OnShowGlyphs" />
                 <MenuItem Header="Collect for output…" Click="OnCollect" />
@@ -239,6 +281,70 @@
                 <MenuItem Header="Remove from WBFonts…" Click="OnRemoveFaces" />
               </ContextMenu>
             </ListView.ContextMenu>
+            <!-- Used in the Families view: each group's name is a FamilyGroup. -->
+            <ListView.GroupStyle>
+              <GroupStyle>
+                <GroupStyle.Panel>
+                  <ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate>
+                </GroupStyle.Panel>
+                <GroupStyle.ContainerStyle>
+                  <Style TargetType="GroupItem">
+                    <Setter Property="Template">
+                      <Setter.Value>
+                        <ControlTemplate TargetType="GroupItem">
+                          <StackPanel>
+                            <Border x:Name="Hd" DataContext="{Binding Name}" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" CornerRadius="8"
+                                    Padding="4,5,8,5" Margin="0,1" MouseLeftButtonDown="OnFamilyHeaderMouseDown" MouseRightButtonDown="OnFamilyHeaderRightClick"
+                                    ToolTip="Click to select the family; double-click or use the arrow to show its styles">
+                              <Grid>
+                                <Grid.ColumnDefinitions>
+                                  <ColumnDefinition Width="22" />
+                                  <ColumnDefinition Width="30" />
+                                  <ColumnDefinition Width="230" />
+                                  <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <ToggleButton Style="{StaticResource TreeExpander}" ClickMode="Press" IsChecked="{Binding IsExpanded, Mode=TwoWay}"
+                                              VerticalAlignment="Center" AutomationProperties.Name="Show styles" />
+                                <TextBlock Grid.Column="1" FontFamily="{StaticResource Icons}" FontSize="13" Text="{Binding StatusGlyph}" Foreground="{Binding StatusBrush}"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="0,0,10,0">
+                                  <!-- The name, with a link to the family page beside it (the list scrolls sideways, so nothing can sit at its right edge). -->
+                                  <DockPanel>
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource LinkButton}" Content="View family" FontSize="12" Padding="8,0,0,0" VerticalAlignment="Center"
+                                            Click="OnFamilyHeaderOpen" ToolTip="Open the family page: every style, its details and glyphs" />
+                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                  </DockPanel>
+                                  <TextBlock Text="{Binding Summary}" Foreground="{DynamicResource MutedBrush}" FontSize="12" TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                                <local:FontPreview Grid.Column="3" FilePath="{Binding Representative.FilePath}" FaceIndex="{Binding Representative.FaceIndex}"
+                                                   FallbackText="{Binding Representative.PreviewFallback}" GdiSource="{Binding Representative.GdiSource}"
+                                                   GdiFamily="{Binding Representative.GdiFamily}" GdiWeight="{Binding Representative.GdiWeight}" GdiItalic="{Binding Representative.GdiItalic}"
+                                                   Text="{Binding DataContext.PreviewText, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                   Size="{Binding DataContext.PreviewSize, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                   Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" ClipToBounds="True" />
+                              </Grid>
+                            </Border>
+                            <ItemsPresenter x:Name="Rows" Visibility="Collapsed" />
+                          </StackPanel>
+                          <ControlTemplate.Triggers>
+                            <DataTrigger Binding="{Binding Name.IsExpanded}" Value="True">
+                              <Setter TargetName="Rows" Property="Visibility" Value="Visible" />
+                            </DataTrigger>
+                            <Trigger SourceName="Hd" Property="IsMouseOver" Value="True">
+                              <Setter TargetName="Hd" Property="Background" Value="{DynamicResource ControlHoverBrush}" />
+                            </Trigger>
+                            <DataTrigger Binding="{Binding Name.IsSelected}" Value="True">
+                              <Setter TargetName="Hd" Property="Background" Value="{DynamicResource SelectedBrush}" />
+                              <Setter TargetName="Hd" Property="BorderBrush" Value="{DynamicResource PanelBorderBrush}" />
+                            </DataTrigger>
+                          </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                      </Setter.Value>
+                    </Setter>
+                  </Style>
+                </GroupStyle.ContainerStyle>
+              </GroupStyle>
+            </ListView.GroupStyle>
             <ListView.View>
               <GridView AllowsColumnReorder="False">
                 <GridViewColumn Width="34">
@@ -328,6 +434,8 @@
           <StackPanel x:Name="Details" Margin="16,14">
             <TextBlock x:Name="DetailTitle" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" Text="No font selected" />
             <TextBlock x:Name="DetailStatus" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,3,0,10" />
+            <Button x:Name="DetailFamilyLink" Style="{StaticResource LinkButton}" HorizontalAlignment="Left" Margin="0,-4,0,12" Visibility="Collapsed"
+                    Click="OnDetailFamilyLink" ToolTip="Open the family page: every style, its details and glyphs" />
             <StackPanel x:Name="DetailBody" Visibility="Collapsed">
               <local:FontPreview x:Name="DetailPreview" Size="40" Wrap="True" Margin="0,2,0,12" Foreground="{DynamicResource TextBrush}" />
               <ItemsControl x:Name="Waterfall" Margin="0,0,0,12">
@@ -377,6 +485,180 @@
             </StackPanel>
           </StackPanel>
         </ScrollViewer>
+      </Border>
+
+      <!-- Family page: covers the list and details while one family is open. The selected style leads, with Info, Glyphs and Styles tabs beneath. -->
+      <!-- An opaque backing under the glass, so the list it covers does not show through. -->
+      <Border x:Name="FamilyPage" Grid.Column="2" Grid.ColumnSpan="3" Background="{DynamicResource BaseBrush}" CornerRadius="14" Visibility="Collapsed">
+        <Border Style="{StaticResource GlassPanel}">
+        <Grid>
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+          </Grid.RowDefinitions>
+
+          <!-- Back, family name, counts -->
+          <DockPanel Margin="10,12,18,4">
+            <Button DockPanel.Dock="Left" Style="{StaticResource IconButton}" Width="34" Height="34" Click="OnFamilyBack" ToolTip="Back to the font list (Esc)" AutomationProperties.Name="Back">
+              <TextBlock FontFamily="{StaticResource Icons}" FontSize="16" Text="&#xE72B;" />
+            </Button>
+            <TextBlock x:Name="FamilyCounts" DockPanel.Dock="Right" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
+            <StackPanel Margin="8,0,0,0" VerticalAlignment="Center">
+              <TextBlock Text="FONT FAMILY" Style="{StaticResource SectionLabel}" />
+              <TextBlock x:Name="FamilyTitle" FontSize="18" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+            </StackPanel>
+          </DockPanel>
+
+          <!-- The style being looked at -->
+          <StackPanel Grid.Row="1" Margin="22,10,22,0">
+            <StackPanel Orientation="Horizontal">
+              <Button x:Name="HeroStar" Style="{StaticResource IconButton}" Click="OnFamilyStar" AutomationProperties.Name="Favourite">
+                <TextBlock x:Name="HeroStarGlyph" FontFamily="{StaticResource Icons}" FontSize="15" />
+              </Button>
+              <Button x:Name="HeroState" Style="{StaticResource StatePill}" Margin="6,0,12,0" Click="OnFamilyStatePill" VerticalAlignment="Center">
+                <StackPanel Orientation="Horizontal">
+                  <TextBlock x:Name="HeroStateGlyph" FontFamily="{StaticResource Icons}" FontSize="11" VerticalAlignment="Center" Margin="0,0,6,0" />
+                  <TextBlock x:Name="HeroStateText" VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
+              <TextBlock x:Name="HeroName" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center" />
+              <TextBlock x:Name="HeroStyle" FontSize="17" Foreground="{DynamicResource MutedBrush}" Margin="8,0,0,0" VerticalAlignment="Center" />
+            </StackPanel>
+            <local:FontPreview x:Name="HeroPreview" Margin="4,10,0,4" Foreground="{DynamicResource TextBrush}" ClipToBounds="True"
+                               Text="{Binding PreviewText}" Size="{Binding HeroSize}" />
+          </StackPanel>
+
+          <!-- Tabs -->
+          <Border Grid.Row="2" Margin="22,6,22,0" BorderBrush="{DynamicResource HairlineBrush}" BorderThickness="0,0,0,1">
+            <StackPanel Orientation="Horizontal">
+              <RadioButton x:Name="TabInfo" Style="{StaticResource TabOption}" GroupName="FamilyTab" Content="Info" Checked="OnFamilyTabChanged" />
+              <RadioButton x:Name="TabGlyphs" Style="{StaticResource TabOption}" GroupName="FamilyTab" Content="Glyphs" Checked="OnFamilyTabChanged" />
+              <RadioButton x:Name="TabStyles" Style="{StaticResource TabOption}" GroupName="FamilyTab" Content="Styles" Checked="OnFamilyTabChanged" />
+            </StackPanel>
+          </Border>
+
+          <!-- Info: the selected style's details in two columns -->
+          <ScrollViewer x:Name="InfoPane" Grid.Row="3" VerticalScrollBarVisibility="Auto" Margin="22,4,10,10" Visibility="Collapsed">
+            <StackPanel Margin="0,0,12,0">
+              <Grid>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="36" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                <ItemsControl x:Name="InfoLeft" Grid.Column="0" ItemTemplate="{StaticResource InfoFactTemplate}" />
+                <ItemsControl x:Name="InfoRight" Grid.Column="2" ItemTemplate="{StaticResource InfoFactTemplate}" />
+              </Grid>
+              <TextBlock Text="NOTES" Style="{StaticResource SectionLabel}" Margin="0,18,0,6" />
+              <TextBlock x:Name="InfoNotes" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}" />
+              <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
+                <Button Content="Show file in Explorer" Click="OnFamilyReveal" />
+                <Button Content="Find similar fonts" Click="OnFamilyFindSimilar" Margin="8,0,0,0" />
+              </StackPanel>
+            </StackPanel>
+          </ScrollViewer>
+
+          <!-- Glyphs: every character of the selected style -->
+          <Grid x:Name="GlyphsPane" Grid.Row="3" Margin="22,8,12,10" Visibility="Collapsed">
+            <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+            <DockPanel Margin="0,0,10,8">
+              <Button DockPanel.Dock="Right" Style="{StaticResource LinkButton}" Content="Open in the glyph browser" Click="OnFamilyGlyphBrowser" />
+              <TextBlock x:Name="GlyphsCount" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
+            </DockPanel>
+            <ListBox x:Name="GlyphRows" Grid.Row="1" Background="Transparent" Foreground="{DynamicResource TextBrush}" BorderThickness="0" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled" KeyboardNavigation.TabNavigation="Once" AutomationProperties.Name="Glyphs">
+              <ListBox.ItemContainerStyle>
+                <Style TargetType="ListBoxItem">
+                  <Setter Property="Focusable" Value="False" />
+                  <Setter Property="Template">
+                    <Setter.Value>
+                      <ControlTemplate TargetType="ListBoxItem"><ContentPresenter /></ControlTemplate>
+                    </Setter.Value>
+                  </Setter>
+                </Style>
+              </ListBox.ItemContainerStyle>
+              <ListBox.ItemTemplate>
+                <DataTemplate>
+                  <ItemsControl ItemsSource="{Binding}" Focusable="False">
+                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate>
+                        <Border Width="66" Height="66" Margin="3" CornerRadius="8" BorderThickness="1" BorderBrush="{DynamicResource HairlineBrush}" Background="{DynamicResource WellBrush}"
+                                ToolTip="{Binding Hex}">
+                          <local:FontPreview FilePath="{Binding Font.FilePath}" FaceIndex="{Binding Font.FaceIndex}" Text="{Binding Text}" Size="28"
+                                             GdiSource="{Binding Font.GdiSource}" GdiFamily="{Binding Font.GdiFamily}" GdiWeight="{Binding Font.GdiWeight}" GdiItalic="{Binding Font.GdiItalic}"
+                                             FallbackText=" " Foreground="{DynamicResource TextBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+          </Grid>
+
+          <!-- Styles: every style in the family, the selected one marked -->
+          <ListBox x:Name="StylesPane" Grid.Row="3" Margin="16,6,10,10" Background="Transparent" Foreground="{DynamicResource TextBrush}" BorderThickness="0" Visibility="Collapsed"
+                   VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.ScrollUnit="Pixel" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                   KeyboardNavigation.TabNavigation="Continue" AutomationProperties.Name="Styles">
+            <ListBox.ItemContainerStyle>
+              <Style TargetType="ListBoxItem">
+                <Setter Property="Focusable" Value="False" />
+                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                <Setter Property="Template">
+                  <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem"><ContentPresenter /></ControlTemplate>
+                  </Setter.Value>
+                </Setter>
+              </Style>
+            </ListBox.ItemContainerStyle>
+            <ListBox.ItemTemplate>
+              <DataTemplate>
+                <Border x:Name="Card" BorderBrush="{DynamicResource HairlineBrush}" BorderThickness="0,0,0,1" Padding="0,10,8,10" Background="Transparent"
+                        MouseLeftButtonDown="OnStyleCardClick" Cursor="Hand">
+                  <DockPanel>
+                    <Border x:Name="Marker" DockPanel.Dock="Left" Width="4" CornerRadius="2" Margin="0,0,10,0" Background="Transparent" />
+                    <StackPanel>
+                      <DockPanel>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                          <Button x:Name="ViewInfo" Style="{StaticResource LinkButton}" Content="View info" Padding="6,2" Margin="0,0,10,0" Tag="{Binding Face}" Click="OnStyleViewInfo" />
+                          <Button Style="{StaticResource StatePill}" Tag="{Binding Face}" Click="OnStylePill" IsEnabled="{Binding Face.CanToggle}" ToolTip="{Binding Face.StateTip}"
+                                  ToolTipService.ShowOnDisabled="True">
+                            <StackPanel Orientation="Horizontal">
+                              <TextBlock FontFamily="{StaticResource Icons}" FontSize="11" Text="{Binding Face.StateGlyph}" Foreground="{Binding Face.StatusBrush}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                              <TextBlock Text="{Binding Face.StateLabel}" VerticalAlignment="Center" />
+                            </StackPanel>
+                          </Button>
+                        </StackPanel>
+                        <Button DockPanel.Dock="Left" Style="{StaticResource IconButton}" Width="26" Height="26" Tag="{Binding Face}" Click="OnStyleStar" AutomationProperties.Name="Favourite">
+                          <TextBlock FontFamily="{StaticResource Icons}" FontSize="13" Text="{Binding Face.StarGlyph}" Foreground="{Binding Face.StarBrush}" />
+                        </Button>
+                        <TextBlock VerticalAlignment="Center" Margin="6,0,0,0" TextTrimming="CharacterEllipsis">
+                          <Run Text="{Binding Face.Name, Mode=OneWay}" FontWeight="SemiBold" />
+                          <Run Text="{Binding Face.StyleLine, Mode=OneWay}" Foreground="{DynamicResource MutedBrush}" />
+                        </TextBlock>
+                      </DockPanel>
+                      <local:FontPreview FilePath="{Binding Face.FilePath}" FaceIndex="{Binding Face.FaceIndex}" FallbackText="{Binding Face.PreviewFallback}"
+                                         GdiSource="{Binding Face.GdiSource}" GdiFamily="{Binding Face.GdiFamily}" GdiWeight="{Binding Face.GdiWeight}" GdiItalic="{Binding Face.GdiItalic}"
+                                         Text="{Binding DataContext.PreviewText, RelativeSource={RelativeSource AncestorType=Window}}"
+                                         Size="{Binding DataContext.PreviewSize, RelativeSource={RelativeSource AncestorType=Window}}"
+                                         Foreground="{DynamicResource TextBrush}" Margin="32,6,0,2" ClipToBounds="True" />
+                      <TextBlock Text="{Binding Face.LocationNote}" Foreground="{DynamicResource MutedBrush}" FontSize="12" HorizontalAlignment="Right" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                  </DockPanel>
+                </Border>
+                <DataTemplate.Triggers>
+                  <DataTrigger Binding="{Binding IsCurrent}" Value="True">
+                    <Setter TargetName="Marker" Property="Background" Value="{DynamicResource AccentInkBrush}" />
+                    <Setter TargetName="ViewInfo" Property="Visibility" Value="Collapsed" />
+                  </DataTrigger>
+                  <Trigger SourceName="Card" Property="IsMouseOver" Value="True">
+                    <Setter TargetName="Card" Property="Background" Value="{DynamicResource ControlHoverBrush}" />
+                  </Trigger>
+                </DataTemplate.Triggers>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </Grid>
+        </Border>
       </Border>
     </Grid>
 
