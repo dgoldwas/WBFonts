@@ -100,7 +100,8 @@ if ($Release) {
   }
   $body = $lines[($start + 1)..($end - 1)]
   $notes = Join-Path ([IO.Path]::GetTempPath()) "wbfonts-release-notes-$version.md"
-  Set-Content -LiteralPath $notes -Value (($body -join "`n").Trim()) -Encoding UTF8
+  # Written without a byte-order mark, which would otherwise show up as a stray character at the top of the notes.
+  [IO.File]::WriteAllText($notes, ($body -join "`n").Trim(), (New-Object System.Text.UTF8Encoding $false))
   try {
     # Tag the commit that was built, and only once GitHub has it.
     $commit = (& git -C $PSScriptRoot rev-parse HEAD).Trim()
