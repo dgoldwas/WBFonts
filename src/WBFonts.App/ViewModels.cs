@@ -24,6 +24,9 @@ public sealed class NavNode : INotifyPropertyChanged
     public string CountText { get; init; } = "";
     public ObservableCollection<NavNode> Children { get; } = new();
     public bool IsHeader => Kind == NavKind.Header;
+    /// <summary>Shows a "+" button after the title, such as New library on the Libraries heading.</summary>
+    public string AddTip { get; init; } = "";
+    public bool HasAdd => AddTip.Length > 0;
 
     private bool _expanded = true, _selected;
     public bool IsExpanded { get => _expanded; set { _expanded = value; Notify(nameof(IsExpanded)); } }

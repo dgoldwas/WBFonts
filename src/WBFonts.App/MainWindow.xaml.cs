@@ -19,7 +19,7 @@ namespace WBFonts.App;
 public partial class MainWindow : Window, INotifyPropertyChanged
 {
     public static readonly RoutedCommand FocusSearchCommand = new(), ActivateCommand = new(), ActivatePermanentCommand = new(),
-        DeactivateCommand = new(), RefreshCommand = new(), CloseFamilyCommand = new();
+        DeactivateCommand = new(), RefreshCommand = new(), CloseFamilyCommand = new(), SaveCommand = new();
 
     private const string FaceDragFormat = "WBFonts.FaceIds";
     private const string DefaultPreviewText = "The quick brown fox jumps over the lazy dog";
@@ -59,7 +59,9 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         DataContext = this;
         WindowFrame.Attach(this, Root, MinimizeButton, MaximizeButton, CloseButton, 40);
         // Rows carry their own status colours, so they are rebuilt when the theme or accent changes.
-        Theme.Changed += () => { if (IsLoaded) ReloadCurrent(); };
+        Theme.Changed += OnThemeChanged;
+        ShowCatalogueName();
+        CommandBindings.Add(new CommandBinding(SaveCommand, (_, _) => SaveCatalogue()));
 
         CommandBindings.Add(new CommandBinding(FocusSearchCommand, (_, _) => { SearchBox.Focus(); SearchBox.SelectAll(); }));
         CommandBindings.Add(new CommandBinding(ActivateCommand, (_, _) => Activate(ActivationMode.Temporary)));
@@ -93,7 +95,17 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         base.OnClosing(e);
     }
 
-    public void CloseForExit() { _exiting = true; _updateTimer.Stop(); _lifetime.Cancel(); Close(); }
+    public void CloseForExit()
+    {
+        _exiting = true;
+        Theme.Changed -= OnThemeChanged;
+        _searchTimer.Stop();
+        _updateTimer.Stop();
+        _lifetime.Cancel();
+        Close();
+    }
+
+    private void OnThemeChanged() { if (IsLoaded && !_exiting) ReloadCurrent(); }
 
     public void ShowStatus(string text) => StatusText.Text = text;
 
@@ -118,6 +130,10 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         {
             // Being offline is normal; the Google catalogue is fetched again when it is next opened.
         }
+        catch (Exception ex) when (_exiting && ex is ObjectDisposedException or InvalidOperationException or Microsoft.Data.Sqlite.SqliteException)
+        {
+            // The library database was closed or swapped while this ran; nothing to report.
+        }
     }
 
     // ---- navigation ---------------------------------------------------------
@@ -133,7 +149,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             new() { Key = "all", Title = "All fonts", Glyph = "", Query = new FaceQuery { ManagedOnly = true }, CountText = counts.Faces.ToString("N0") },
         };
 
-        var smart = new NavNode { Key = "h:smart", Title = "Smart sets", Kind = NavKind.Header };
+        var smart = new NavNode { Key = "h:smart", Title = "Smart sets", Kind = NavKind.Header, AddTip = "Save the current search as a smart set" };
         foreach (var s in _db.GetSmartSets())
             smart.Children.Add(new NavNode
             {
@@ -142,7 +158,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             });
         roots.Add(smart);
 
-        var local = new NavNode { Key = "h:libraries", Title = "Libraries", Kind = NavKind.Header };
+        var local = new NavNode { Key = "h:libraries", Title = "Libraries", Kind = NavKind.Header, AddTip = "New library" };
         foreach (var lib in libraries.Where(l => l.Kind == LibraryKind.Local))
         {
             var node = new NavNode
@@ -236,27 +252,36 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         if (node.SetId is long setId)
         {
             Add("New set inside…", () => NewSet(node.LibraryId!.Value, setId));
-            Add("Rename…", () => { if (Dialogs.Ask(this, "Rename set", "Name", node.Title) is { } n) { _db.RenameSet(setId, n); BuildNavigation(); } });
+            Add("Rename…", () => RenameNode(node));
+            menu.Items.Add(MoveSetMenu(node));
+            menu.Items.Add(new Separator());
             Add("Activate set", () => ActivateIds(_db.GetFaces(node.Query).Select(f => f.Id).ToList(), ActivationMode.Temporary));
             Add("Deactivate set", () => DeactivateIds(_db.GetFaces(node.Query).Select(f => f.Id).ToList()));
-            Add("Delete set…", () =>
-            {
-                if (Msg.Show(this, $"Delete the set \"{node.Title}\"? The fonts stay in the library.", "Delete set", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
-                _db.DeleteSet(setId); _node = null; BuildNavigation(); ReloadCurrent();
-            });
+            menu.Items.Add(new Separator());
+            Add("Delete set…", () => DeleteNode(node));
         }
         else if (node.LibraryId is long libraryId && node.LibraryKind == LibraryKind.Local)
         {
             Add("New set…", () => NewSet(libraryId, null));
             Add("Add fonts to this library…", () => AddFontsInto(libraryId));
             Add("Relink to a folder…", () => RelinkFaces(_db.GetFaces(new FaceQuery { LibraryId = libraryId }), node.Title));
-            Add("Rename…", () => { if (Dialogs.Ask(this, "Rename library", "Name", node.Title) is { } n) { _db.RenameLibrary(libraryId, n); BuildNavigation(); } });
-            Add("Delete library…", () => DeleteLibrary(libraryId, node.Title));
+            menu.Items.Add(new Separator());
+            Add("Rename…", () => RenameNode(node));
+            Add("Delete library…", () => DeleteNode(node));
         }
-        else if (node.SmartSetId is long smartId && !node.BuiltIn)
-            Add("Delete smart set", () => { _db.DeleteSmartSet(smartId); _node = null; BuildNavigation(); ReloadCurrent(); });
+        else if (node.SmartSetId is long && !node.BuiltIn)
+        {
+            Add("Rename…", () => RenameNode(node));
+            Add("Delete smart set", () => DeleteNode(node));
+        }
+        else if (node.Key == "h:libraries")
+        {
+            Add("New library…", () => OnNewLibrary(this, new RoutedEventArgs()));
+            Add("New library database…", () => CatalogueCommands.New(this));
+        }
+        else if (node.Key == "h:smart") Add("Save the current search as a smart set…", () => OnSaveSmartSet(this, new RoutedEventArgs()));
         if (menu.Items.Count == 0) return;
-        node.IsSelected = true;
+        if (!node.IsHeader) node.IsSelected = true;
         item.ContextMenu = menu;
         menu.IsOpen = true;
         e.Handled = true;
@@ -734,6 +759,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private void OnNavDrop(object sender, DragEventArgs e)
     {
         if (sender is not TreeViewItem { DataContext: NavNode node }) return;
+        if (DropSet(e, node)) return;
         if (e.Data.GetData(FaceDragFormat) is long[] ids)
         {
             if (node.SetId is long setId) { _db.AddFacesToSet(setId, ids); ShowStatus($"Added {ids.Length:N0} font(s) to {node.Title}."); }

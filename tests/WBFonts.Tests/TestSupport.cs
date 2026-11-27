@@ -168,6 +168,7 @@ internal sealed class FakeRegistry : IFontRegistry
 internal sealed class FakeSession : ISessionMarker
 {
     public bool IsMarked { get; set; }
+    public string? Token { get; set; } = "session-1";
     public void Mark() => IsMarked = true;
 }
 

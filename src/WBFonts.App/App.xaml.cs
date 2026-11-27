@@ -12,7 +12,87 @@ public partial class App : Application
     private TrayIcon? _tray;
     private MainWindow? _window;
 
-    public Engine Engine { get; private set; } = null!;
+    /// <summary>The open library database's engine; null while none is open.</summary>
+    public Engine? Engine { get; private set; }
+    private StartWindow? _start;
+
+    /// <summary>
+    /// Opens a library database (creating it when the file does not exist) in place of the open one, whose
+    /// fonts are taken out of Windows first. <paramref name="seedSettings"/> are copied into a new database
+    /// so it keeps the look and preferences of the one it replaces. Returns false, after saying why, if it
+    /// could not be opened; the open database then stays open.
+    /// </summary>
+    public bool OpenCatalogue(string path, bool show = true, Window? owner = null, IReadOnlyDictionary<string, string>? seedSettings = null)
+    {
+        path = System.IO.Path.GetFullPath(path);
+        if (Engine is not null && Engine.CataloguePath.Equals(path, StringComparison.OrdinalIgnoreCase)) { ShowWindow(); return true; }
+        if (System.IO.File.Exists(path) && new System.IO.FileInfo(path).Length > 0 && !WBFonts.Core.Data.Database.IsCatalogue(path))
+        {
+            Msg.Show(owner ?? (Window?)_window ?? _start, $"{path}\n\nThis file is not a WBFonts library database.", "Open library database", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return false;
+        }
+        Engine next;
+        try { next = new Engine(cataloguePath: path); }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or InvalidOperationException or Microsoft.Data.Sqlite.SqliteException)
+        {
+            Msg.Show(owner ?? (Window?)_window ?? _start, $"WBFonts could not open the library database\n{path}\n\n{ex.Message}", "Open library database", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return false;
+        }
+        if (seedSettings is not null)
+        {
+            var existing = next.Database.GetSettings();
+            foreach (var (key, value) in seedSettings)
+                if (!existing.ContainsKey(key) && !key.StartsWith("activation.", StringComparison.Ordinal) && !key.StartsWith("google.", StringComparison.Ordinal))
+                    next.Database.SetSetting(key, value);
+        }
+
+        CloseCurrent();
+        Engine = next;
+        CatalogueRegistry.SetCurrent(path);
+        Engine.EnsureDefaultLibrary();
+        Theme.Apply(Engine.Database.GetSetting(SettingsWindow.ThemeKey), Engine.Database.GetSetting(SettingsWindow.AccentKey));
+        // Fonts that should be active are loaded again here: once per sign-in, or when this database was closed earlier.
+        var restored = Engine.Activation.RestoreSession();
+
+        _window = new MainWindow(Engine);
+        _start?.CloseQuietly();
+        _start = null;
+        if (restored.Issues.Count > 0)
+            _window.ShowStatus($"{restored.Issues.Count} font(s) could not be re-activated — see Problem fonts.");
+        else if (restored.FilesChanged > 0)
+            _window.ShowStatus($"Opened {Engine.CatalogueName}; {restored.FilesChanged:N0} font file(s) active again.");
+        if (show) ShowWindow();
+        _window.BeginBackgroundRefresh();
+        return true;
+    }
+
+    /// <summary>Closes the open library database: its fonts leave Windows, and WBFonts shows its start window.</summary>
+    public void CloseCatalogue()
+    {
+        CloseCurrent();
+        CatalogueRegistry.SetCurrent(null);
+        ShowStart();
+    }
+
+    private void CloseCurrent()
+    {
+        if (Engine is null) return;
+        try { Engine.Activation.UnloadAll(); }
+        catch (Exception ex) when (ex is System.IO.IOException or Microsoft.Data.Sqlite.SqliteException or ObjectDisposedException) { }
+        _window?.CloseForExit();
+        _window = null;
+        Engine.Dispose();
+        Engine = null;
+    }
+
+    private void ShowStart()
+    {
+        Theme.Apply(null, null);
+        _start ??= new StartWindow();
+        _start.Show();
+        if (_start.WindowState == WindowState.Minimized) _start.WindowState = WindowState.Normal;
+        _start.Activate();
+    }
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -52,36 +132,28 @@ public partial class App : Application
             finally { reporting = false; }
         };
 
-        var pendingRestore = ArchiveService.RunPendingRestore(Engine.DefaultDataFolder);
+        // The library database to open: the one open when WBFonts last ran, or none if it was closed.
+        string? current = CatalogueRegistry.Current;
+        string restoreFolder = System.IO.Path.GetDirectoryName(current ?? CatalogueRegistry.DefaultCatalogue)!;
+        var pendingRestore = ArchiveService.RunPendingRestore(restoreFolder);
+        if (pendingRestore is { Result: not null })
+            current = System.IO.Path.Combine(restoreFolder, CatalogueRegistry.DefaultFileName); // a restore always writes wbfonts.db there
 
-        try { Engine = new Engine(); }
-        catch (Exception ex)
-        {
-            MessageBox.Show("WBFonts could not open its font catalogue:\n\n" + ex.Message, "WBFonts", MessageBoxButton.OK, MessageBoxImage.Error);
-            Shutdown();
-            return;
-        }
-        Engine.EnsureDefaultLibrary();
-        Theme.Apply(Engine.Database.GetSetting(SettingsWindow.ThemeKey), Engine.Database.GetSetting(SettingsWindow.AccentKey));
         // Windows shutting down, or Setup replacing the program, must really close it rather than hide it in the tray.
         SessionEnding += (_, _) => ExitApplication();
-
-        // Fonts that should stay active are loaded again here, once per sign-in.
-        var restored = Engine.Activation.RestoreSession();
-
-        _window = new MainWindow(Engine);
-        _tray = new TrayIcon(ShowWindow, () => _window.DeactivateAll(), ExitApplication);
-        if (restored.Issues.Count > 0)
-            _window.ShowStatus($"{restored.Issues.Count} font(s) could not be re-activated — see Problem fonts.");
-
+        _tray = new TrayIcon(ShowWindow, () => _window?.DeactivateAll(), ExitApplication);
         var waiter = new Thread(() =>
         {
             while (_showSignal.WaitOne()) Dispatcher.BeginInvoke(ShowWindow);
         }) { IsBackground = true, Name = "show-signal" };
         waiter.Start();
 
-        if (!background || pendingRestore is not null) ShowWindow();
-        _window.BeginBackgroundRefresh();
+        if (current is null) { ShowStart(); return; }
+        if (!OpenCatalogue(current, show: !background || pendingRestore is not null))
+        {
+            ShowStart();
+            return;
+        }
         if (pendingRestore is { } restore)
         {
             if (restore.Result is { } r)
@@ -116,7 +188,7 @@ public partial class App : Application
 
     private void ShowWindow()
     {
-        if (_window is null) return;
+        if (_window is null) { ShowStart(); return; }
         _window.Show();
         if (_window.WindowState == WindowState.Minimized) _window.WindowState = WindowState.Normal;
         _window.Activate();
@@ -129,6 +201,7 @@ public partial class App : Application
         _tray?.Dispose();
         _tray = null;
         _window?.CloseForExit();
+        _start?.CloseQuietly();
         Engine?.Dispose();
         Shutdown();
     }

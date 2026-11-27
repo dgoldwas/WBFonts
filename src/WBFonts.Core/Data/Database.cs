@@ -30,6 +30,23 @@ public sealed class Database : IDisposable
 
     public void Dispose() { lock (_gate) _db.Dispose(); }
 
+    /// <summary>
+    /// True when the file is a WBFonts catalogue. Checked without writing to it, so opening some other
+    /// SQLite file by mistake never adds WBFonts tables to it.
+    /// </summary>
+    public static bool IsCatalogue(string path)
+    {
+        try
+        {
+            using var c = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString());
+            c.Open();
+            using var cmd = c.CreateCommand();
+            cmd.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('library','font_file','face','font_set')";
+            return Convert.ToInt32(cmd.ExecuteScalar(), CultureInfo.InvariantCulture) == 4;
+        }
+        catch (SqliteException) { return false; }
+    }
+
     private void Migrate()
     {
         long version = Scalar<long>("PRAGMA user_version");
@@ -161,6 +178,17 @@ public sealed class Database : IDisposable
     public void SetSetting(string key, string value) =>
         Exec("INSERT INTO setting(key,value) VALUES(@p0,@p1) ON CONFLICT(key) DO UPDATE SET value=excluded.value", key, value);
 
+    public void RemoveSetting(string key) => Exec("DELETE FROM setting WHERE key=@p0", key);
+
+    public IReadOnlyDictionary<string, string> GetSettings() =>
+        Query("SELECT key, value FROM setting", r => (r.GetString(0), r.GetString(1))).ToDictionary(x => x.Item1, x => x.Item2);
+
+    /// <summary>
+    /// Writes everything waiting in the write-ahead log into the database file itself. Every change is
+    /// already saved as it is made; this only leaves the file complete on its own, ready to copy.
+    /// </summary>
+    public void Checkpoint() => Exec("PRAGMA wal_checkpoint(TRUNCATE)");
+
     // ---- libraries ----------------------------------------------------------
 
     public IReadOnlyList<Library> GetLibraries() => Query("""
@@ -183,7 +211,12 @@ public sealed class Database : IDisposable
         return existing ?? CreateLibrary(name, kind);
     }
 
-    public void RenameLibrary(long id, string name) => Exec("UPDATE library SET name=@p1 WHERE id=@p0", id, name.Trim());
+    public void RenameLibrary(long id, string name)
+    {
+        name = name.Trim();
+        if (name.Length == 0) throw new ArgumentException("A library needs a name.");
+        Exec("UPDATE library SET name=@p1 WHERE id=@p0", id, name);
+    }
 
     /// <summary>Deletes a library and its catalogue entries. Returns the vault files that are no longer referenced.</summary>
     public IReadOnlyList<string> DeleteLibrary(long id)
@@ -449,7 +482,38 @@ public sealed class Database : IDisposable
         return new FontSet(id, libraryId, parentId, name, appPath);
     }
 
-    public void RenameSet(long id, string name) => Exec("UPDATE font_set SET name=@p1 WHERE id=@p0", id, name.Trim());
+    public void RenameSet(long id, string name)
+    {
+        name = name.Trim();
+        if (name.Length == 0) throw new ArgumentException("A set needs a name.");
+        Exec("UPDATE font_set SET name=@p1 WHERE id=@p0", id, name);
+    }
+
+    /// <summary>The ids of a set's sets, their sets, and so on (not the set itself).</summary>
+    public IReadOnlyList<long> GetSetDescendants(long setId) => Query("""
+        WITH RECURSIVE d(id) AS (SELECT id FROM font_set WHERE parent_id=@p0 UNION ALL SELECT s.id FROM font_set s JOIN d ON s.parent_id=d.id)
+        SELECT id FROM d
+        """, r => r.GetInt64(0), setId);
+
+    /// <summary>
+    /// Moves a set, with everything inside it, under another set of the same library, or to the top of
+    /// its library when <paramref name="newParentId"/> is null. A set cannot move into itself or its own sets.
+    /// </summary>
+    public void MoveSet(long setId, long? newParentId)
+    {
+        InTransaction(() =>
+        {
+            long library = Scalar<long?>("SELECT library_id FROM font_set WHERE id=@p0", setId) ?? throw new ArgumentException("That set no longer exists.");
+            if (newParentId is long parent)
+            {
+                if (parent == setId || GetSetDescendants(setId).Contains(parent)) throw new ArgumentException("A set cannot go inside itself or one of its own sets.");
+                long? parentLibrary = Scalar<long?>("SELECT library_id FROM font_set WHERE id=@p0", parent);
+                if (parentLibrary is null) throw new ArgumentException("The set to move into no longer exists.");
+                if (parentLibrary != library) throw new ArgumentException("Sets can only move within their own library.");
+            }
+            Exec("UPDATE font_set SET parent_id=@p1 WHERE id=@p0", setId, newParentId);
+        });
+    }
     public void SetSetApp(long id, string? appPath) => Exec("UPDATE font_set SET app_path=@p1 WHERE id=@p0", id, appPath);
     public void DeleteSet(long id) => Exec("DELETE FROM font_set WHERE id=@p0", id);
 
@@ -504,6 +568,13 @@ public sealed class Database : IDisposable
     }
 
     public void DeleteSmartSet(long id) => Exec("DELETE FROM smart_set WHERE id=@p0 AND builtin=0", id);
+
+    public void RenameSmartSet(long id, string name)
+    {
+        name = name.Trim();
+        if (name.Length == 0) throw new ArgumentException("A smart set needs a name.");
+        Exec("UPDATE smart_set SET name=@p1 WHERE id=@p0 AND builtin=0", id, name);
+    }
 
     // ---- Google catalogue ---------------------------------------------------
 

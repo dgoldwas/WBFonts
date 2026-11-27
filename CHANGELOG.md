@@ -1,5 +1,22 @@
 # Changelog
 
+## 2026.11.27.5 — 2026-11-27
+
+### Added
+
+- **Libraries and sets.** A **+** on the Libraries heading makes a library. Right-click a library or set to add a set inside it, rename it, delete it, or move a set with **Move to**. Sets nest to any depth. Drag a set onto another set of its library to put it inside, or onto the library to move it to the top. In the sidebar, **F2** renames and **Delete** deletes; the **Library** menu has Rename and Delete too. Deleting a set says how many sets inside it go with it, and never removes fonts. Your own smart sets can be renamed.
+- **Library databases.** **File** has **New**, **Open**, **Open recent**, **Save**, **Save as** and **Close** for the database that holds your libraries, sets, tags and activations. The title bar shows which one is open.
+  - New, Open and Close take the open database's fonts out of Windows first. Open it again in the same sign-in and they all come back; after a restart, the fonts kept active come back.
+  - Save (Ctrl+S) leaves the file complete on its own; changes are still saved as you make them.
+  - Save as copies the database and its vault, so the two never share font files, and switches to the copy.
+  - With no database open, a start window offers New, Open and recent databases.
+  - New databases are `.wbfonts` files with a "<name> Vault" folder beside them. The original `wbfonts.db` is unchanged.
+- `wbfonts-cli` uses the database the app has open, or one named with `--catalogue FILE`.
+
+### Fixed
+
+- A file that is not a WBFonts database is refused when opened, and is not changed.
+
 ## 2026.11.27.4 — 2026-11-27
 
 ### Added

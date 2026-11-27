@@ -33,16 +33,29 @@ public sealed class Engine : IDisposable
     /// <summary>%LOCALAPPDATA%\WBFonts unless the WBFONTS_DATA environment variable points elsewhere.</summary>
     public static string DefaultDataFolder =>
         Environment.GetEnvironmentVariable("WBFONTS_DATA") is { Length: > 0 } custom
-            ? custom
+            ? Path.GetFullPath(custom) // one spelling, so paths built from it compare equal
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WBFonts");
 
+    /// <summary>The library database (catalogue) file this engine has open.</summary>
+    public string CataloguePath { get; }
+
+    /// <summary>The catalogue's name as people see it: its file name without the extension.</summary>
+    public string CatalogueName => CatalogueRegistry.DisplayName(CataloguePath);
+
+    /// <summary>
+    /// Opens a catalogue, creating it when the file does not exist yet. With no <paramref name="cataloguePath"/>,
+    /// the catalogue is <c>wbfonts.db</c> in <paramref name="dataFolder"/> (or the default data folder).
+    /// </summary>
     public Engine(string? dataFolder = null, IFontLoader? loader = null, ISessionMarker? session = null, string? adobeSyncRoot = null,
-        IFontRegistry? fontRegistry = null)
+        IFontRegistry? fontRegistry = null, string? cataloguePath = null)
     {
-        DataFolder = Path.GetFullPath(dataFolder ?? DefaultDataFolder);
-        VaultFolder = Path.Combine(DataFolder, "Vault");
+        CataloguePath = cataloguePath is not null
+            ? Path.GetFullPath(cataloguePath)
+            : Path.Combine(Path.GetFullPath(dataFolder ?? DefaultDataFolder), CatalogueRegistry.DefaultFileName);
+        DataFolder = Path.GetDirectoryName(CataloguePath)!;
+        VaultFolder = VaultFolderFor(CataloguePath);
         Directory.CreateDirectory(VaultFolder);
-        Database = new Database(Path.Combine(DataFolder, "wbfonts.db"));
+        Database = new Database(CataloguePath);
         loader ??= new GdiFontLoader();
         fontRegistry ??= new WindowsFontRegistry();
         Activation = new ActivationService(Database, loader, session ?? new RegistrySessionMarker());
@@ -53,6 +66,63 @@ public sealed class Engine : IDisposable
         AdobeFonts = new AdobeFontsSource(Database, adobeSyncRoot);
         GoogleFonts = new GoogleFontsSource(Database, Library);
         MonotypeImporter = new MonotypeVaultImporter(Database, Library);
+    }
+
+    /// <summary>
+    /// Where a catalogue keeps the fonts copied into it: "Vault" beside the original <c>wbfonts.db</c>,
+    /// and "&lt;name&gt; Vault" beside any other catalogue, so catalogues in one folder never share font files.
+    /// </summary>
+    public static string VaultFolderFor(string cataloguePath)
+    {
+        string full = Path.GetFullPath(cataloguePath);
+        string folder = Path.GetDirectoryName(full)!;
+        return Path.GetFileName(full).Equals(CatalogueRegistry.DefaultFileName, StringComparison.OrdinalIgnoreCase)
+            ? Path.Combine(folder, "Vault")
+            : Path.Combine(folder, Path.GetFileNameWithoutExtension(full) + " Vault");
+    }
+
+    /// <summary>
+    /// Writes a complete copy of this catalogue to <paramref name="newPath"/>, with a copy of its vault beside
+    /// it, so the two can be used and changed independently. Fonts active here are recorded as active in the
+    /// copy and come back when it is opened. Returns how many vault files were copied.
+    /// </summary>
+    public int SaveCopyAs(string newPath, IProgress<ImportProgress>? progress = null)
+    {
+        newPath = Path.GetFullPath(newPath);
+        if (newPath.Equals(CataloguePath, StringComparison.OrdinalIgnoreCase)) throw new ArgumentException("Choose a different file to save the copy to.");
+        string newVault = VaultFolderFor(newPath);
+        if (Directory.Exists(newVault) && Directory.EnumerateFileSystemEntries(newVault).Any())
+            throw new IOException($"There is already a vault folder at {newVault}. Choose another name, or move that folder first.");
+        DeleteCatalogueFiles(newPath);
+        Directory.CreateDirectory(Path.GetDirectoryName(newPath)!);
+        Database.Checkpoint();
+        Database.BackupTo(newPath);
+
+        var files = Directory.Exists(VaultFolder) ? Directory.GetFiles(VaultFolder, "*", SearchOption.AllDirectories) : Array.Empty<string>();
+        for (int i = 0; i < files.Length; i++)
+        {
+            progress?.Report(new ImportProgress(i, files.Length, files[i]));
+            string target = Path.Combine(newVault, Path.GetRelativePath(VaultFolder, files[i]));
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Copy(files[i], target, overwrite: false);
+        }
+        Directory.CreateDirectory(newVault);
+        using (var copy = new Database(newPath))
+        {
+            // The copy points at its own vault; the trailing separator keeps "Vault" from matching "Vault2".
+            copy.RebasePaths(VaultFolder.TrimEnd('\\') + "\\", newVault.TrimEnd('\\') + "\\");
+            copy.SetSetting(ActivationService.UnloadedSetting, Activation.SessionToken);
+        }
+        progress?.Report(new ImportProgress(files.Length, files.Length, ""));
+        return files.Length;
+    }
+
+    /// <summary>Deletes a catalogue file and its write-ahead log files (not its vault).</summary>
+    public static void DeleteCatalogueFiles(string cataloguePath)
+    {
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        foreach (string suffix in new[] { "", "-wal", "-shm" })
+            if (File.Exists(cataloguePath + suffix)) File.Delete(cataloguePath + suffix);
     }
 
     /// <summary>Creates the first personal library so there is somewhere to add fonts.</summary>

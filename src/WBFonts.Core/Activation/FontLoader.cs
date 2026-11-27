@@ -19,6 +19,8 @@ public interface ISessionMarker
 {
     bool IsMarked { get; }
     void Mark();
+    /// <summary>Identifies this sign-in session once it is marked, so a catalogue can tell whether it was closed in the same session.</summary>
+    string? Token => null;
 }
 
 public sealed class GdiFontLoader : IFontLoader
@@ -62,6 +64,12 @@ public sealed class RegistrySessionMarker : ISessionMarker
     public void Mark()
     {
         using var key = Registry.CurrentUser.CreateSubKey(KeyPath, true, RegistryOptions.Volatile);
-        key?.SetValue("Started", DateTime.UtcNow.ToString("o"));
+        // Keep the first value: it is the session's token, and catalogues closed earlier in the session compare against it.
+        if (key?.GetValue("Started") is null) key?.SetValue("Started", DateTime.UtcNow.ToString("o"));
+    }
+
+    public string? Token
+    {
+        get { using var key = Registry.CurrentUser.OpenSubKey(KeyPath); return key?.GetValue("Started") as string; }
     }
 }

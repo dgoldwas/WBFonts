@@ -59,7 +59,11 @@ try
         return 0;
     }
 
-    using var engine = new Engine(dataFolder);
+    // Without --data or --catalogue, use the library database the desktop app has open.
+    string? cataloguePath = Option("--catalogue");
+    if (cataloguePath is null && dataFolder is null)
+        cataloguePath = CatalogueRegistry.Current ?? throw new ArgumentException("No library database is open. Open one in WBFonts, or name one with --catalogue FILE.");
+    using var engine = new Engine(dataFolder, cataloguePath: cataloguePath);
     var db = engine.Database;
 
     Library FindLibrary(string? name)
@@ -92,7 +96,8 @@ try
         case "status":
         {
             var c = db.GetCounts();
-            Console.WriteLine($"Data folder: {engine.DataFolder}");
+            Console.WriteLine($"Library database: {engine.CataloguePath}");
+            Console.WriteLine($"Vault: {engine.VaultFolder}");
             Console.WriteLine($"Managed fonts: {c.Faces} faces in {c.Families} families ({c.Files} files), {c.Active} file(s) active");
             foreach (var l in db.GetLibraries()) Console.WriteLine($"  {l.Kind,-7} {l.Name}: {l.FaceCount} faces");
             return 0;
@@ -314,5 +319,5 @@ static void PrintHelp() => Console.WriteLine("""
       check-update [--download]            ask GitHub for the latest release
       info FILE...                         read a font file without adding it
 
-    --data FOLDER uses a different data folder. In lists: P permanent, T temporary, x active through Windows or Adobe.
+    Commands use the library database WBFonts has open. --catalogue FILE uses another one; --data FOLDER uses wbfonts.db in that folder. In lists: P permanent, T temporary, x active through Windows or Adobe.
     """);

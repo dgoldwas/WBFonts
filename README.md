@@ -55,6 +55,19 @@ Drop font files or folders anywhere on the window, or use **Add fonts**. TrueTyp
 
 By default fonts are copied into the WBFonts vault, so they keep working if the originals move. Turn that off in **Edit › Settings** to have WBFonts point at fonts where they are instead. A font whose exact content is already in the library is recognised and not added twice, even under another file name.
 
+### Libraries and sets
+
+Libraries hold fonts; sets group fonts within a library, and sets nest inside sets to any depth. The **+** on the Libraries heading makes a library. Right-click a library or set to add a set inside it, rename it, delete it, or (for a set) move it with **Move to**. Dragging a set onto another set of the same library puts it inside; dragging it onto the library moves it to the top. In the sidebar, **F2** renames and **Delete** deletes. The **Library** menu does the same for whatever is selected. Deleting a set or smart set never removes fonts; deleting a library removes its fonts from WBFonts and deletes their copies in the vault.
+
+### Library databases
+
+Everything WBFonts knows (libraries, sets, tags, favourites and which fonts are active) is kept in one library database. **File** has **New**, **Open**, **Open recent**, **Save**, **Save as** and **Close**:
+
+- Changes are saved as you make them. **Save** (Ctrl+S) also leaves the file complete on its own, ready to copy.
+- **New**, **Open** and **Close** take the fonts of the open database out of Windows first. What was active is remembered: open that database again in the same sign-in and they all come back; after a restart, the fonts kept active come back.
+- **Save as** copies the database and its vault to a new place, so the two never share font files, and switches to the copy.
+- With no database open, WBFonts shows a start window with recent databases. The original one is `wbfonts.db` in the data folder; others are `.wbfonts` files with a "<name> Vault" folder beside them.
+
 ### Activating
 
 | Action | Shortcut | Lasts |
@@ -175,7 +188,7 @@ wbfonts-cli check-update [--download]            ask GitHub for the latest relea
 wbfonts-cli info FILE...                         read a font file without adding it
 ```
 
-`--data FOLDER` uses a different data folder. In lists: `P` kept active, `T` active until sign-out, `x` active through Windows or Adobe.
+Commands use the library database the app has open; `--catalogue FILE` uses another one, and `--data FOLDER` uses `wbfonts.db` in that folder. In lists: `P` kept active, `T` active until sign-out, `x` active through Windows or Adobe.
 
 Finding similar fonts and the glyph browser need the app, since they draw the fonts.
 
@@ -184,8 +197,9 @@ Finding similar fonts and the glyph browser need the app, since they draw the fo
 | | |
 |---|---|
 | Program | `C:\Program Files\WarmButter\WBFonts` |
-| Catalogue | `%LOCALAPPDATA%\WBFonts\wbfonts.db` (SQLite) |
-| Vault | `%LOCALAPPDATA%\WBFonts\Vault\` |
+| Library database | `%LOCALAPPDATA%\WBFonts\wbfonts.db` (SQLite), or any `.wbfonts` file you create |
+| Vault | `%LOCALAPPDATA%\WBFonts\Vault\`; for a `.wbfonts` file, "<name> Vault" beside it |
+| Which database is open, and recent ones | `%LOCALAPPDATA%\WBFonts\catalogues.json` |
 | Downloaded Google families | `%LOCALAPPDATA%\WBFonts\Vault\Google Fonts\` |
 | Backups made by a restore | `%LOCALAPPDATA%\WBFonts\Backup-<date>\` |
 | Windows fonts turned off | Registry: `SOFTWARE\WarmButter\WBFonts\Windows fonts turned off` (HKLM for all-users fonts, HKCU for yours) |

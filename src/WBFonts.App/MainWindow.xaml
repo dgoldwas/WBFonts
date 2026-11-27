@@ -15,6 +15,7 @@
     <KeyBinding Key="K" Modifiers="Control" Command="{x:Static local:MainWindow.DeactivateCommand}" />
     <KeyBinding Key="F5" Command="{x:Static local:MainWindow.RefreshCommand}" />
     <KeyBinding Key="Escape" Command="{x:Static local:MainWindow.CloseFamilyCommand}" />
+    <KeyBinding Key="S" Modifiers="Control" Command="{x:Static local:MainWindow.SaveCommand}" />
   </Window.InputBindings>
   <Window.Resources>
     <!-- A labelled value on the family page's Info tab, with a hairline under it. -->
@@ -65,7 +66,14 @@
       <Path Margin="14,0,8,0" Width="17" Height="17" Stretch="Uniform" Stroke="{DynamicResource AccentInkBrush}" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
             StrokeLineJoin="Round" VerticalAlignment="Center" Data="M4,20 L12,3 L20,20 M7.2,13.5 H16.8" />
       <Menu x:Name="MenuBar" Grid.Column="1" shell:WindowChrome.IsHitTestVisibleInChrome="True">
-        <MenuItem Header="_File">
+        <MenuItem Header="_File" SubmenuOpened="OnFileMenuOpened">
+          <MenuItem Header="_New library database…" Click="OnNewCatalogue" />
+          <MenuItem Header="_Open library database…" Click="OnOpenCatalogue" />
+          <MenuItem x:Name="RecentMenu" Header="Open _recent" />
+          <MenuItem Header="_Save" Click="OnSaveCatalogue" InputGestureText="Ctrl+S" />
+          <MenuItem Header="Save library database _as…" Click="OnSaveCatalogueAs" />
+          <MenuItem Header="_Close library database" Click="OnCloseCatalogue" />
+          <Separator />
           <MenuItem Header="_Add fonts…" Click="OnAddFonts" />
           <MenuItem Header="Add a f_older of fonts…" Click="OnAddFolder" />
           <MenuItem Header="_Import from Monotype Connect…" Click="OnImportMonotype" />
@@ -95,6 +103,8 @@
         <MenuItem Header="_Library">
           <MenuItem Header="New _library…" Click="OnNewLibrary" />
           <MenuItem Header="New _set…" Click="OnNewSet" />
+          <MenuItem Header="Re_name…" Click="OnRenameNode" InputGestureText="F2" />
+          <MenuItem Header="De_lete…" Click="OnDeleteNode" InputGestureText="Del" />
           <MenuItem Header="Save search as s_mart set…" Click="OnSaveSmartSet" />
           <Separator />
           <MenuItem Header="_Re-read Windows and Adobe fonts" Click="OnRefreshSources" InputGestureText="F5" />
@@ -114,6 +124,7 @@
       </Menu>
       <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="12,0">
         <TextBlock Text="WBFonts" FontWeight="SemiBold" />
+        <TextBlock x:Name="CatalogueText" Foreground="{DynamicResource MutedBrush}" Margin="8,0,0,0" TextTrimming="CharacterEllipsis" MaxWidth="260" />
         <TextBlock x:Name="CountsText" Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="10,0,0,0" TextTrimming="CharacterEllipsis" VerticalAlignment="Bottom" />
       </StackPanel>
       <StackPanel Grid.Column="3" Orientation="Horizontal" shell:WindowChrome.IsHitTestVisibleInChrome="True">
@@ -185,13 +196,15 @@
 
       <!-- Sidebar -->
       <Border Grid.Column="0" Style="{StaticResource GlassPanel}" Padding="6,8">
-        <TreeView x:Name="Nav" SelectedItemChanged="OnNavChanged" AutomationProperties.Name="Libraries">
+        <TreeView x:Name="Nav" SelectedItemChanged="OnNavChanged" AutomationProperties.Name="Libraries" KeyDown="OnNavKeyDown"
+                  PreviewMouseLeftButtonDown="OnNavMouseDown" PreviewMouseMove="OnNavMouseMove">
           <TreeView.ItemContainerStyle>
             <Style TargetType="TreeViewItem" BasedOn="{StaticResource {x:Type TreeViewItem}}">
               <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
               <Setter Property="IsSelected" Value="{Binding IsSelected, Mode=TwoWay}" />
               <Setter Property="AllowDrop" Value="True" />
               <EventSetter Event="Drop" Handler="OnNavDrop" />
+              <EventSetter Event="DragOver" Handler="OnNavDragOver" />
               <EventSetter Event="PreviewMouseRightButtonDown" Handler="OnNavRightClick" />
             </Style>
           </TreeView.ItemContainerStyle>
@@ -201,6 +214,10 @@
                 <TextBlock x:Name="glyph" Style="{StaticResource Glyph}" Text="{Binding Glyph}" Foreground="{DynamicResource MutedBrush}" />
                 <TextBlock x:Name="title" Text="{Binding Title}" ToolTip="{Binding Title}" MaxWidth="150" TextTrimming="CharacterEllipsis" />
                 <TextBlock Text="{Binding CountText}" Foreground="{DynamicResource FaintBrush}" FontSize="11" Margin="8,0,0,0" VerticalAlignment="Center" />
+                <Button x:Name="add" Style="{StaticResource IconButton}" Width="22" Height="22" Margin="8,0,0,0" Visibility="Collapsed" Click="OnNavAdd"
+                        ToolTip="{Binding AddTip}" AutomationProperties.Name="{Binding AddTip}">
+                  <TextBlock FontFamily="{StaticResource Icons}" FontSize="11" Text="&#xE710;" />
+                </Button>
               </StackPanel>
               <HierarchicalDataTemplate.Triggers>
                 <DataTrigger Binding="{Binding IsHeader}" Value="True">
@@ -208,6 +225,9 @@
                   <Setter TargetName="title" Property="FontWeight" Value="Bold" />
                   <Setter TargetName="title" Property="Foreground" Value="{DynamicResource MutedBrush}" />
                   <Setter TargetName="glyph" Property="Visibility" Value="Collapsed" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding HasAdd}" Value="True">
+                  <Setter TargetName="add" Property="Visibility" Value="Visible" />
                 </DataTrigger>
               </HierarchicalDataTemplate.Triggers>
             </HierarchicalDataTemplate>

@@ -150,22 +150,59 @@ public sealed class ActivationService(Database db, IFontLoader loader, ISessionM
         db.SetFileActivation(face.FileId, ActivationMode.Inactive);
     }
 
+    /// <summary>Set in a catalogue when it is closed or swapped out: the session its fonts were unloaded in.</summary>
+    public const string UnloadedSetting = "activation.unloadedIn";
+
+    /// <summary>The current sign-in session's token, or "" when it is not known.</summary>
+    public string SessionToken => session.Token ?? "";
+
     /// <summary>
-    /// Call once when WBFonts starts. In a new sign-in session nothing loaded earlier survives, so
+    /// Takes every font this catalogue has active out of Windows, for closing the catalogue or switching
+    /// to another. What was active stays recorded, so <see cref="RestoreSession"/> puts it back when the
+    /// catalogue is opened again: everything, if that is in the same sign-in session; otherwise the fonts
+    /// kept active after restart.
+    /// </summary>
+    public int UnloadAll()
+    {
+        int unloaded = 0;
+        foreach (var file in db.GetManagedActiveFiles())
+        {
+            string name = ActivationString(file.Path, file.Companion);
+            bool any = false;
+            for (int i = 0; i < MaxRemovePasses && loader.Remove(name); i++) any = true;
+            if (any) unloaded++;
+        }
+        db.SetSetting(UnloadedSetting, SessionToken);
+        if (unloaded > 0) loader.BroadcastChange();
+        Changed?.Invoke();
+        return unloaded;
+    }
+
+    /// <summary>
+    /// Call once when a catalogue is opened. In a new sign-in session nothing loaded earlier survives, so
     /// temporary activations are cleared and permanent ones are loaded again. Later starts in the same
-    /// session change nothing.
+    /// session change nothing, except for a catalogue that was closed earlier in this session, whose fonts
+    /// are all loaded again.
     /// </summary>
     public ActivationResult RestoreSession()
     {
         // A catalogue restored from an archive asks for one reload even though the session is already marked.
         bool reapply = db.GetSetting(ReapplySetting) == "true";
         if (reapply) db.SetSetting(ReapplySetting, "false");
+        bool keepTemporary = false;
+        if (db.GetSetting(UnloadedSetting) is { } unloadedIn)
+        {
+            db.RemoveSetting(UnloadedSetting);
+            // Closed earlier in this same session: everything it had active comes back. From an earlier session: as after a restart.
+            keepTemporary = session.IsMarked && unloadedIn.Length > 0 && unloadedIn == SessionToken;
+            reapply = true;
+        }
         if (session.IsMarked && !reapply) return new ActivationResult(0, Array.Empty<ActivationIssue>());
         var issues = new List<ActivationIssue>();
         int changed = 0;
         foreach (var file in db.GetManagedActiveFiles())
         {
-            if (file.Activation == ActivationMode.Temporary)
+            if (file.Activation == ActivationMode.Temporary && !keepTemporary)
             {
                 db.SetFileActivation(file.Id, ActivationMode.Inactive);
                 changed++;

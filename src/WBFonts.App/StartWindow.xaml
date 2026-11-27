@@ -1,0 +1,68 @@
+<Window x:Class="WBFonts.App.StartWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+        Title="WBFonts"
+        Icon="/WBFonts;component/assets/WBFonts.ico"
+        Style="{StaticResource ThemedWindow}"
+        Width="640" Height="520" MinWidth="520" MinHeight="420"
+        WindowStartupLocation="CenterScreen">
+  <!-- Shown while no library database is open: create one, open one, or pick a recent one. -->
+  <Grid x:Name="Root" Background="{DynamicResource BaseBrush}">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="44" />
+      <RowDefinition Height="*" />
+    </Grid.RowDefinitions>
+    <Rectangle Grid.RowSpan="2" Fill="{DynamicResource BackdropBrush}" Opacity="{DynamicResource BackdropOpacity}" IsHitTestVisible="False" />
+
+    <DockPanel>
+      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top" shell:WindowChrome.IsHitTestVisibleInChrome="True">
+        <Button x:Name="MinimizeButton" Style="{StaticResource CaptionButton}" AutomationProperties.Name="Minimize" ToolTip="Minimize">
+          <Path Data="M0,5 H10" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1" />
+        </Button>
+        <Button x:Name="CloseButton" Style="{StaticResource CloseCaptionButton}" AutomationProperties.Name="Close" ToolTip="Exit WBFonts">
+          <Path Data="M0,0 L10,10 M10,0 L0,10" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1" />
+        </Button>
+      </StackPanel>
+      <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
+        <Path Width="17" Height="17" Stretch="Uniform" Stroke="{DynamicResource AccentInkBrush}" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+              StrokeLineJoin="Round" Data="M4,20 L12,3 L20,20 M7.2,13.5 H16.8" />
+        <TextBlock Text="WBFonts" FontWeight="SemiBold" Margin="10,0,0,0" VerticalAlignment="Center" />
+      </StackPanel>
+    </DockPanel>
+
+    <Border Grid.Row="1" Style="{StaticResource GlassPanel}" Margin="16,4,16,16" Padding="28,24">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Top">
+          <TextBlock Text="No library database is open" FontSize="20" FontWeight="SemiBold" />
+          <TextBlock Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,6,0,18"
+                     Text="A library database holds your libraries, sets, tags and which fonts are active. While none is open, none of its fonts are active." />
+          <StackPanel Orientation="Horizontal">
+            <Button Style="{StaticResource PrimaryButton}" Click="OnNew" AutomationProperties.Name="New library database">
+              <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE710;" /><TextBlock Text="New library database…" /></StackPanel>
+            </Button>
+            <Button Click="OnOpen" Margin="8,0,0,0" AutomationProperties.Name="Open library database">
+              <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE8E5;" /><TextBlock Text="Open…" /></StackPanel>
+            </Button>
+          </StackPanel>
+          <TextBlock x:Name="RecentLabel" Text="RECENT" Style="{StaticResource SectionLabel}" Margin="0,26,0,6" />
+        </StackPanel>
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <ItemsControl x:Name="RecentList">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <Button Style="{StaticResource QuietButton}" HorizontalContentAlignment="Stretch" HorizontalAlignment="Stretch" Height="Auto" Padding="10,7"
+                        Tag="{Binding Path}" Click="OnRecent" ToolTip="{Binding Path}" AutomationProperties.Name="{Binding Name, StringFormat=Open {0}}">
+                  <StackPanel>
+                    <TextBlock Text="{Binding Name}" Foreground="{DynamicResource TextBrush}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{Binding Path}" Foreground="{DynamicResource MutedBrush}" FontSize="12" TextTrimming="CharacterEllipsis" />
+                  </StackPanel>
+                </Button>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+      </DockPanel>
+    </Border>
+  </Grid>
+</Window>
