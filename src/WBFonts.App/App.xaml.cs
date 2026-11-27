@@ -122,6 +122,8 @@ public partial class App : Application
         _window.Activate();
     }
 
+    public void SetTrayStatus(string text) => _tray?.SetStatus(text);
+
     public void ExitApplication()
     {
         _tray?.Dispose();

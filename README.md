@@ -45,6 +45,7 @@ Closing the window leaves WBFonts in the notification area. Use **File › Exit 
 | **Collect for output** | Copies fonts into a folder or zip with a report, to hand to a printer or colleague. |
 | **Vault archives** | One file holding the catalogue and the vault's fonts, for backup or moving computers. |
 | **Themes** | The Warm Butter glass look: System, Light or Dark, with seven accents. |
+| **Updates** | Notices new releases and installs them on request. |
 
 ## Using it
 
@@ -133,6 +134,14 @@ A font that Monotype listed in several libraries lands in the first one; its set
 
 **File › Restore from archive…** replaces the catalogue and vault with the archive's. What was there is moved into a `Backup-<date>` folder in the data folder, not deleted. WBFonts deactivates everything and restarts to finish; fonts that were kept active come back on.
 
+### Updates
+
+WBFonts checks GitHub for a newer release shortly after it starts and every six hours while it runs. When there is one, an **Update available** button appears in the title bar. **Help › Check for Updates…** asks straight away and links to the release notes.
+
+Choosing to update downloads the installer while you keep working and checks it against the SHA-256 GitHub publishes. WBFonts then asks before closing; Windows asks for permission to install, and WBFonts opens again. Fonts you have activated stay active. If the install does not finish, WBFonts says so the next time it starts and offers the update again.
+
+The releases are private, so the computer needs a GitHub sign-in that can see them. WBFonts uses, in this order: the `WBFONTS_GITHUB_TOKEN`, `GH_TOKEN` or `GITHUB_TOKEN` environment variable, then the GitHub CLI's sign-in (`gh auth login`). Without one, the automatic check stays quiet and Check for Updates explains what is missing. This is the same mechanism WBTunes and WBDAW use.
+
 ### Settings
 
 **Edit › Settings**: theme (System, Light, Dark), accent, start at sign-in, and whether added fonts are copied into the vault.
@@ -162,6 +171,7 @@ wbfonts-cli collect TEXT|--id 1,2|--library NAME --to FOLDER [--name NAME] [--zi
 wbfonts-cli archive create FILE [--include-in-place] | archive restore FILE
 wbfonts-cli system-fonts list | off FILE... | on FILE... | restore-all
 wbfonts-cli verify                               flag managed fonts whose files are missing
+wbfonts-cli check-update [--download]            ask GitHub for the latest release
 wbfonts-cli info FILE...                         read a font file without adding it
 ```
 

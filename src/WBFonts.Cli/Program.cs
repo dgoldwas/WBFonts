@@ -25,6 +25,22 @@ argList.RemoveAt(0);
 
 try
 {
+    if (command == "check-update")
+    {
+        bool download = Flag("--download");
+        var latest = await WBFonts.Core.Updates.UpdateService.CheckLatestAsync(CancellationToken.None);
+        if (latest is null) { Console.WriteLine("No published release with an installer was found."); return 2; }
+        Console.WriteLine($"Latest release: {latest.Title} ({latest.AssetName}, {latest.Size / 1048576.0:F1} MB)");
+        Console.WriteLine($"This copy is {WBFonts.Core.Updates.UpdateService.CurrentVersion}: " +
+                          (WBFonts.Core.Updates.UpdateService.IsNewer(latest.Version, WBFonts.Core.Updates.UpdateService.CurrentVersion) ? "an update is available." : "up to date."));
+        if (download)
+        {
+            string path = await WBFonts.Core.Updates.UpdateService.DownloadAsync(latest, null, CancellationToken.None);
+            Console.WriteLine($"Downloaded and verified {path} (SHA-256 {(latest.Sha256 is null ? "not published by GitHub" : "matches")}).");
+        }
+        return 0;
+    }
+
     if (command == "info")
     {
         foreach (string path in argList)
@@ -295,6 +311,7 @@ static void PrintHelp() => Console.WriteLine("""
       archive create FILE [--include-in-place] | archive restore FILE
       system-fonts list | off FILE... | on FILE... | restore-all
       verify                               flag managed fonts whose files are missing
+      check-update [--download]            ask GitHub for the latest release
       info FILE...                         read a font file without adding it
 
     --data FOLDER uses a different data folder. In lists: P permanent, T temporary, x active through Windows or Adobe.

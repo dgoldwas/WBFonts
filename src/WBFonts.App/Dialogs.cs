@@ -57,6 +57,46 @@ public static class Dialogs
         return block;
     }
 
+    /// <summary>
+    /// Tells the user what a check for updates found. With <paramref name="newer"/> it offers the download and
+    /// returns true when they accept; otherwise it reports that WBFonts is up to date.
+    /// </summary>
+    public static bool Update(Window owner, WBFonts.Core.Updates.AvailableUpdate? release, bool newer)
+    {
+        string current = WBFonts.Core.Updates.UpdateService.CurrentVersion;
+        string size = release is { Size: > 0 } ? $" ({release.Size / 1048576.0:N0} MB)" : "";
+        string text = newer
+            ? $"WBFonts {release!.Version} is available. You have {current}." + Environment.NewLine + Environment.NewLine +
+              $"Download the installer{size} while you keep working. WBFonts will ask before closing to install it and reopen."
+            : $"You have WBFonts {current}, the latest release.";
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 20, 0, 0) };
+        var dialog = Shell(owner, newer ? "A new version is available" : "WBFonts is up to date", new StackPanel { Margin = new Thickness(22, 2, 22, 20), Children = { Message(text), buttons } });
+        // Only ever open the release page on github.com, whatever the reply said.
+        if (release is not null && Uri.TryCreate(release.ReleaseUrl, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps
+            && uri.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase))
+        {
+            var notes = MakeButton("Release notes", false);
+            notes.ToolTip = "Open the release notes in your browser";
+            notes.Click += (_, _) =>
+            {
+                try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true }); }
+                catch (System.ComponentModel.Win32Exception) { }
+            };
+            buttons.Children.Add(notes);
+        }
+        var later = MakeButton(newer ? "Later" : "Close", false);
+        later.IsCancel = true;
+        buttons.Children.Add(later);
+        if (newer)
+        {
+            var download = MakeButton("Download and install", true);
+            download.IsDefault = true;
+            download.Click += (_, _) => dialog.DialogResult = true;
+            buttons.Children.Add(download);
+        }
+        return dialog.ShowDialog() == true;
+    }
+
     /// <summary>Asks for one line of text. Returns null when cancelled or left empty.</summary>
     public static string? Ask(Window owner, string title, string prompt, string initial = "")
     {

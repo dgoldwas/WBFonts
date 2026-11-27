@@ -307,3 +307,41 @@ public class CollectAndArchiveTests
         Assert.Equal(1, t.Loader.Loaded[font]);
     }
 }
+
+public class UpdateTests
+{
+    private static string Release(string tag, bool draft = false, bool prerelease = false, string asset = "WBFonts-2026.12.01.1-Setup.exe", string? digest = "sha256:ABCDEF") =>
+        "{\"tag_name\":\"" + tag + "\",\"name\":\"WBFonts " + tag.TrimStart('v') + "\",\"draft\":" + (draft ? "true" : "false") + ",\"prerelease\":" + (prerelease ? "true" : "false") +
+        ",\"html_url\":\"https://github.com/dgoldwas/WBFonts/releases/tag/" + tag + "\",\"assets\":[{\"name\":\"notes.txt\",\"url\":\"https://api.github.com/a/1\",\"size\":10}," +
+        "{\"name\":\"" + asset + "\",\"url\":\"https://api.github.com/a/2\",\"size\":97000000" + (digest is null ? "" : ",\"digest\":\"" + digest + "\"") + "}]}";
+
+    [Fact]
+    public void A_newer_release_with_an_installer_is_offered()
+    {
+        var update = WBFonts.Core.Updates.UpdateService.ParseLatestRelease(Release("v2026.12.01.1"), "2026.11.27.2");
+        Assert.NotNull(update);
+        Assert.Equal(("2026.12.01.1", "WBFonts-2026.12.01.1-Setup.exe", "https://api.github.com/a/2", 97000000L, "abcdef"),
+            (update!.Version, update.AssetName, update.AssetApiUrl, update.Size, update.Sha256));
+        Assert.Null(WBFonts.Core.Updates.UpdateService.ParseLatestRelease(Release("v2026.12.01.1", digest: null), "2026.11.27.2")!.Sha256);
+    }
+
+    [Fact]
+    public void Same_older_draft_prerelease_and_installerless_releases_are_not()
+    {
+        var parse = WBFonts.Core.Updates.UpdateService.ParseLatestRelease;
+        Assert.Null(parse(Release("v2026.11.27.2"), "2026.11.27.2"));
+        Assert.Null(parse(Release("v2026.11.01.9"), "2026.11.27.2"));
+        Assert.Null(parse(Release("v2026.12.01.1", draft: true), "2026.11.27.2"));
+        Assert.Null(parse(Release("v2026.12.01.1", prerelease: true), "2026.11.27.2"));
+        Assert.Null(parse(Release("v2026.12.01.1", asset: "WBFonts-portable.zip"), "2026.11.27.2"));
+    }
+
+    [Fact]
+    public void Versions_compare_by_number_not_as_text()
+    {
+        Assert.True(WBFonts.Core.Updates.UpdateService.IsNewer("2026.11.27.10", "2026.11.27.9"));
+        Assert.False(WBFonts.Core.Updates.UpdateService.IsNewer("2026.11.27.2", "2026.11.27.2"));
+        Assert.False(WBFonts.Core.Updates.UpdateService.IsNewer("not-a-version", "2026.11.27.2"));
+        Assert.True(WBFonts.Core.Updates.UpdateService.IsNewer("2026.11.27.2", "unknown"));
+    }
+}

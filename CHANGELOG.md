@@ -1,5 +1,20 @@
 # Changelog
 
+## 2026.11.27.3 — 2026-11-27
+
+### Added
+
+- WBFonts checks GitHub for a newer release shortly after it starts and every six hours while it runs. When there is one, an **Update available** button appears in the title bar.
+- **Help › Check for Updates…** asks now and says what it found, with a link to the release notes.
+- Updating downloads the installer while you keep working, checks it against the SHA-256 GitHub publishes, then asks before closing. WBFonts closes, Windows asks for permission to install, and WBFonts opens again. Fonts you have activated stay active.
+- If an update does not install, WBFonts says so the next time it starts and offers it again.
+- `wbfonts-cli check-update [--download]` does the same check from the command line.
+
+### Notes
+
+- The releases are private, so the computer needs a GitHub sign-in that can see them: the GitHub CLI's (`gh auth login`), or an access token in the `WBFONTS_GITHUB_TOKEN`, `GH_TOKEN` or `GITHUB_TOKEN` environment variable. Without one, the automatic check stays quiet and Check for Updates explains what is missing.
+- This is the same update mechanism as WBTunes and WBDAW.
+
 ## 2026.11.27.2 — 2026-11-27
 
 The first release.

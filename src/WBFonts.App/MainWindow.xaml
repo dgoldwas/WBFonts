@@ -78,6 +78,8 @@
           <MenuItem Header="Turn _all Windows fonts back on" Click="OnWindowsFontsRestore" />
         </MenuItem>
         <MenuItem Header="_Help">
+          <MenuItem x:Name="CheckForUpdatesMenu" Header="Check for _Updates…" Click="OnCheckForUpdates" />
+          <Separator />
           <MenuItem Header="Open _data folder" Click="OnOpenDataFolder" />
           <MenuItem Header="_About WBFonts" Click="OnAbout" />
         </MenuItem>
@@ -87,6 +89,14 @@
         <TextBlock x:Name="CountsText" Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="10,0,0,0" TextTrimming="CharacterEllipsis" VerticalAlignment="Bottom" />
       </StackPanel>
       <StackPanel Grid.Column="3" Orientation="Horizontal" shell:WindowChrome.IsHitTestVisibleInChrome="True">
+        <!-- Appears when GitHub has a newer release than the one running. -->
+        <Button x:Name="UpdateButton" Style="{StaticResource PrimaryButton}" Height="26" Padding="11,0" Margin="0,0,8,0" VerticalAlignment="Center"
+                Visibility="Collapsed" Click="OnUpdate">
+          <StackPanel Orientation="Horizontal">
+            <TextBlock FontFamily="{StaticResource Icons}" FontSize="12" Text="&#xE896;" VerticalAlignment="Center" Margin="0,0,6,0" />
+            <TextBlock x:Name="UpdateButtonText" Text="Update available" FontSize="12" />
+          </StackPanel>
+        </Button>
         <Button x:Name="MinimizeButton" Style="{StaticResource CaptionButton}" AutomationProperties.Name="Minimize" ToolTip="Minimize">
           <Path Data="M0,5 H10" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1" />
         </Button>

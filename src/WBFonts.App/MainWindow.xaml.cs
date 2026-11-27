@@ -70,6 +70,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
         BuildNavigation();
         UpdateCounts();
+        StartUpdateChecks();
     }
 
     // ---- lifetime -----------------------------------------------------------
@@ -80,7 +81,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         base.OnClosing(e);
     }
 
-    public void CloseForExit() { _exiting = true; Close(); }
+    public void CloseForExit() { _exiting = true; _updateTimer.Stop(); _lifetime.Cancel(); Close(); }
 
     public void ShowStatus(string text) => StatusText.Text = text;
 
@@ -732,7 +733,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
     private void OnAbout(object sender, RoutedEventArgs e)
     {
-        string version = System.Reflection.Assembly.GetExecutingAssembly().GetName().Version?.ToString(4) ?? "";
+        string version = WBFonts.Core.Updates.UpdateService.CurrentVersion;
         Msg.Show(this, $"WBFonts {version}\nWarm Butter Design\n\nA font manager for Windows: libraries and sets, activation on demand, " +
                        "Google Fonts and the fonts Adobe Creative Cloud has synced.", "About WBFonts");
     }
