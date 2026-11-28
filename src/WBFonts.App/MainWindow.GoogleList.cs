@@ -67,7 +67,21 @@ public partial class MainWindow
         }
     }
 
-    private void OnGoogleSelectionChanged(object sender, SelectionChangedEventArgs e) => ShowGoogleDetails();
+    private void OnGoogleSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        ShowGoogleDetails();
+        UpdateGoogleButtons();
+    }
+
+    /// <summary>The action bar's count and buttons for the selected Google families.</summary>
+    private void UpdateGoogleButtons()
+    {
+        var selected = GoogleList.SelectedItems.Cast<GoogleItem>().ToList();
+        SelectionText.Text = selected.Count == 0 ? "Nothing selected" : $"{selected.Count:N0} selected";
+        GoogleDownloadButton.IsEnabled = selected.Any(g => !g.Family.Installed);
+        GoogleActivateButton.IsEnabled = selected.Count > 0;
+        GoogleRemoveButton.IsEnabled = selected.Any(g => g.Family.Installed);
+    }
 
     /// <summary>The details pane for the selected Google family or style: a sample, what the catalogue says, and download buttons.</summary>
     private async void ShowGoogleDetails()

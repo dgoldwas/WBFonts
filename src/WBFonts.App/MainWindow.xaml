@@ -252,8 +252,11 @@
           <MenuItem Header="_Check for missing font files" Click="OnVerify" />
           <MenuItem Header="Clean up _PostScript fonts…" Click="OnCleanUpPostScript"
                     ToolTip="Retire PostScript Type 1 fonts that have an OpenType or TrueType copy, and convert the rest to OpenType" />
-          <MenuItem Header="Open retired PostScript _fonts" Click="OnOpenRetiredPostScript" />
           <MenuItem Header="Relin_k fonts to a folder…" Click="OnRelink" />
+          <Separator />
+          <MenuItem Header="Open _font folder" Click="OnOpenFontFolder" ToolTip="Where fonts copied into WBFonts are kept; choose it in Settings" />
+          <MenuItem Header="Open _Deleted folder" Click="OnOpenDeletedFolder"
+                    ToolTip="Fonts you deleted, retired PostScript fonts and the originals of corrected fonts" />
           <Separator />
           <MenuItem Header="Turn selected _Windows fonts off…" Click="OnWindowsFontsOff" />
           <MenuItem Header="Turn selected Windows fonts back _on" Click="OnWindowsFontsOn" />
@@ -455,13 +458,8 @@
               <Border Style="{StaticResource SegmentGroup}" Margin="0,0,10,0">
                 <ComboBox x:Name="GoogleCategory" Width="150" SelectionChanged="OnGoogleFilterChanged" AutomationProperties.Name="Category" />
               </Border>
-              <CheckBox x:Name="GoogleInstalledOnly" Content="Downloaded only" VerticalAlignment="Center" Margin="0,0,14,0" Click="OnGoogleFilterChanged" />
-              <Button Style="{StaticResource PrimaryButton}" Click="OnGoogleDownload" ToolTip="Download the selected families into the Google Fonts library">
-                <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE896;" /><TextBlock Text="Download" /></StackPanel>
-              </Button>
-              <Button Click="OnGoogleDownloadActivate" Content="Download and activate" Margin="8,0,0,0" />
-              <Button Click="OnGoogleRemove" Content="Remove" Margin="8,0,0,0" />
-              <Button Style="{StaticResource IconButton}" Click="OnGoogleRefresh" Margin="6,0,0,0" ToolTip="Fetch the current list of families from Google" AutomationProperties.Name="Refresh catalogue">
+              <CheckBox x:Name="GoogleInstalledOnly" Content="Downloaded only" VerticalAlignment="Center" Margin="0,0,8,0" Click="OnGoogleFilterChanged" />
+              <Button Style="{StaticResource IconButton}" Click="OnGoogleRefresh" Margin="0" ToolTip="Fetch the current list of families from Google" AutomationProperties.Name="Refresh catalogue">
                 <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE72C;" />
               </Button>
             </StackPanel>
@@ -481,6 +479,22 @@
                 <Border x:Name="SelectionPill" Height="30" CornerRadius="15" Background="{DynamicResource ControlBrush}" Padding="12,0" Margin="0,0,10,0">
                   <TextBlock x:Name="SelectionText" Text="Nothing selected" FontWeight="SemiBold" VerticalAlignment="Center" />
                 </Border>
+                <!-- Browse all families: the same bar, with downloading in place of activation. -->
+                <StackPanel x:Name="GoogleActions" Orientation="Horizontal" Visibility="Collapsed">
+                  <Button x:Name="GoogleDownloadButton" Style="{StaticResource PrimaryButton}" Height="30" Padding="12,0" Click="OnGoogleDownload"
+                          ToolTip="Download the selected families into the Google Fonts library">
+                    <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" FontSize="12" Text="&#xE896;" /><TextBlock Text="Download" /></StackPanel>
+                  </Button>
+                  <Button x:Name="GoogleActivateButton" Height="30" Padding="12,0" Margin="8,0,0,0" Click="OnGoogleDownloadActivate"
+                          ToolTip="Download the selected families and activate them until you sign out or restart">
+                    <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" FontSize="12" Text="&#xE768;" /><TextBlock Text="Download and activate" /></StackPanel>
+                  </Button>
+                  <Button x:Name="GoogleRemoveButton" Height="30" Padding="12,0" Margin="8,0,0,0" Click="OnGoogleRemove"
+                          ToolTip="Delete the downloaded files of the selected families">
+                    <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" FontSize="12" Text="&#xE74D;" /><TextBlock Text="Remove" /></StackPanel>
+                  </Button>
+                </StackPanel>
+                <StackPanel x:Name="FontActions" Orientation="Horizontal">
                 <Button x:Name="ActivateButton" Height="30" Padding="12,0" Click="OnActivateTemporary" ToolTip="Temporary: active until you sign out or restart (Ctrl+O)">
                   <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" FontSize="12" Text="&#xE768;" /><TextBlock Text="Temporary" /></StackPanel>
                 </Button>
@@ -493,6 +507,7 @@
                 <Button x:Name="MoreButton" Width="30" Height="30" Padding="0" Margin="8,0,0,0" Click="OnMoreActions" ToolTip="More actions" AutomationProperties.Name="More actions">
                   <TextBlock FontFamily="{StaticResource Icons}" FontSize="14" Text="&#xE712;" />
                 </Button>
+                </StackPanel>
               </StackPanel>
               <!-- Moves to its own line when the list is too narrow for both. -->
               <DockPanel x:Name="PreviewControls" Grid.Column="1" Margin="16,0,0,0">
@@ -601,7 +616,10 @@
                 <Separator />
                 <MenuItem Header="Show file in Explorer" Click="OnReveal" />
                 <MenuItem Header="Export font files…" Click="OnExport" />
-                <MenuItem Header="Remove from WBFonts…" Click="OnRemoveFaces" />
+                <MenuItem Header="Remove from WBFonts…" Click="OnRemoveFaces"
+                          ToolTip="Take the fonts out of WBFonts; fonts added without copying stay where they are" />
+                <MenuItem x:Name="DeleteFilesItem" Header="Delete font files…" Click="OnDeleteFontFiles" InputGestureText="Shift+Del"
+                          ToolTip="Take the fonts out of WBFonts and move their files to the Deleted folder in the font folder" />
               </ContextMenu>
             </ListView.ContextMenu>
             <ListView.ItemContainerStyle>

@@ -239,7 +239,7 @@ public static class Program
         glyphs.Close();
 
         // 8. Settings.
-        var settings = new SettingsWindow(db) { Owner = w };
+        var settings = new SettingsWindow(db, app.Engine!.VaultFolder) { Owner = w };
         settings.Show();
         await Save(settings, output, "settings.png");
         settings.Close();
@@ -334,7 +334,7 @@ public static class Program
         await Wait(3000);
         await Save(w, output, "google-family-details.png", 500);
 
-        var settings = new SettingsWindow(app.Engine.Database, app.Engine.GooglePreviews, () => Call(w, "OnClearGooglePreviews")) { Owner = w };
+        var settings = new SettingsWindow(app.Engine.Database, app.Engine.VaultFolder, null, app.Engine.GooglePreviews, () => Call(w, "OnClearGooglePreviews")) { Owner = w };
         settings.Show();
         await Save(settings, output, "settings-previews.png");
         settings.Close();

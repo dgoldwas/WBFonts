@@ -20,12 +20,38 @@ public sealed record PlaceResult(int Moved, int Linked, int AddedToSet)
     public bool Changed => Moved + Linked + AddedToSet > 0;
 }
 
+/// <summary>What <see cref="LibraryService.DeleteFiles"/> did: the font files moved to the Deleted folder, the fonts they held, and where they went.</summary>
+public sealed record DeleteResult(int Files, int Fonts, string? Folder, IReadOnlyList<(string Font, string Reason)> Failed);
+
 public sealed class LibraryService(Database db, string vaultRoot, ActivationService activation)
 {
-    public string VaultRoot { get; } = vaultRoot;
+    /// <summary>
+    /// The font folder: fonts copied into WBFonts are kept here, in folders by family, and its Deleted folder holds
+    /// what WBFonts set aside instead of deleting. Changed with <see cref="Engine.MoveFontFolder"/>.
+    /// </summary>
+    public string VaultRoot { get; internal set; } = vaultRoot;
 
-    /// <summary>Expands files and folders into the font files they contain.</summary>
-    public static List<string> CollectFontFiles(IEnumerable<string> paths)
+    /// <summary>Everything WBFonts sets aside instead of deleting outright. Never read as part of the library.</summary>
+    public string DeletedRoot => Path.Combine(VaultRoot, DeletedFolderName);
+    /// <summary>Font files deleted with <see cref="DeleteFiles"/>, in a dated folder for each time.</summary>
+    public string DeletedFontsRoot => Path.Combine(DeletedRoot, "Deleted fonts");
+    /// <summary>PostScript Type 1 files replaced by an OpenType or TrueType font.</summary>
+    public string RetiredPostScriptRoot => Path.Combine(DeletedRoot, "Retired PostScript fonts");
+    /// <summary>The original of each font file corrected in WBFonts, kept so it can be put back.</summary>
+    public string OriginalsRoot => Path.Combine(DeletedRoot, "Originals of corrected fonts");
+    public const string DeletedFolderName = "Deleted";
+
+    /// <summary>Whether a path is inside the font folder (or is it).</summary>
+    public bool IsInFontFolder(string path) => IsInside(path, VaultRoot);
+
+    internal static bool IsInside(string path, string folder)
+    {
+        string root = Path.GetFullPath(folder).TrimEnd('\\') + "\\";
+        return (Path.GetFullPath(path).TrimEnd('\\') + "\\").StartsWith(root, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Expands files and folders into the font files they contain, leaving out anything under <paramref name="skip"/>.</summary>
+    public static List<string> CollectFontFiles(IEnumerable<string> paths, string? skip = null)
     {
         var result = new List<string>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -35,7 +61,7 @@ public sealed class LibraryService(Database db, string vaultRoot, ActivationServ
             if (Directory.Exists(p))
             {
                 foreach (string f in Directory.EnumerateFiles(p, "*", options))
-                    if (FontReader.HasFontExtension(f) && seen.Add(f)) result.Add(f);
+                    if (FontReader.HasFontExtension(f) && (skip is null || !IsInside(f, skip)) && seen.Add(f)) result.Add(f);
             }
             else if (File.Exists(p) && seen.Add(p)) result.Add(p);
         }
@@ -83,7 +109,7 @@ public sealed class LibraryService(Database db, string vaultRoot, ActivationServ
         IProgress<ImportProgress>? progress = null, CancellationToken cancel = default,
         StorageKind? storageOverride = null, string sourceId = "")
     {
-        var files = CollectFontFiles(paths);
+        var files = CollectFontFiles(paths, DeletedRoot);
         var skipped = new List<(string, string)>();
         var faceIds = new List<long>();
         var existing = new List<long>();
@@ -137,14 +163,16 @@ public sealed class LibraryService(Database db, string vaultRoot, ActivationServ
     public (IReadOnlyList<FontFaceInfo> Faces, IReadOnlyList<long> Ids, bool IsNew) AddParsedFile(long libraryId, string source,
         IReadOnlyList<FontFaceInfo> parsed, bool copyToVault, StorageKind? storageOverride = null, string sourceId = "")
     {
-        string target = copyToVault ? CopyIntoVault(source, parsed[0]) : source;
+        // A font already somewhere in the font folder is in the right place: it's added where it is, not copied beside itself.
+        bool copy = copyToVault && !IsInFontFolder(source);
+        string target = copy ? CopyIntoVault(source, parsed[0]) : source;
         if (!string.Equals(target, source, StringComparison.OrdinalIgnoreCase))
         {
             string? companion = parsed[0].CompanionPath is null ? null : Path.ChangeExtension(target, ".pfm");
             parsed = parsed.Select(f => f with { FilePath = target, CompanionPath = companion }).ToList();
         }
         bool isNew = db.FindFileId(target) is null;
-        var ids = db.AddFile(libraryId, parsed, storageOverride ?? (copyToVault ? StorageKind.Vault : StorageKind.InPlace), sourceId: sourceId);
+        var ids = db.AddFile(libraryId, parsed, storageOverride ?? (copy ? StorageKind.Vault : StorageKind.InPlace), sourceId: sourceId);
         return (parsed, ids, isNew);
     }
 
@@ -190,6 +218,120 @@ public sealed class LibraryService(Database db, string vaultRoot, ActivationServ
         activation.Deactivate(ids);
         DeleteVaultFiles(db.RemoveFaces(ids));
         return rows.Select(r => r.FileId).Distinct().Count();
+    }
+
+    /// <summary>
+    /// Deletes the font files behind the given fonts: each file (with a PostScript font's .pfm, .afm and .inf) moves to a
+    /// dated folder under <see cref="DeletedFontsRoot"/>, mirroring where it was, and leaves the catalogue with its sets,
+    /// tags and favourites. A collection file goes as a whole. Windows, Adobe and Google fonts are never deleted here.
+    /// </summary>
+    public DeleteResult DeleteFiles(IReadOnlyCollection<long> faceIds, IProgress<ImportProgress>? progress = null)
+    {
+        var google = db.GetLibraries().Where(l => l.Kind == LibraryKind.Google).Select(l => l.Id).ToHashSet();
+        var files = db.GetFacesByIds(faceIds).Where(f => CanDelete(f, google)).GroupBy(f => f.FileId).Select(g => g.First()).ToList();
+        string stamp = DateTime.Now.ToString("yyyy-MM-dd HHmmss", System.Globalization.CultureInfo.InvariantCulture);
+        string folder = Path.Combine(DeletedFontsRoot, stamp);
+        var manifest = new List<DeletedEntry>();
+        var failed = new List<(string, string)>();
+        int fonts = 0, step = 0;
+        foreach (var face in files)
+        {
+            progress?.Report(new ImportProgress(step++, files.Count, face.FilePath));
+            var all = db.GetFacesByFile(face.FileId);
+            var ids = all.Select(f => f.Id).ToList();
+            var mode = face.Activation;
+            bool wasActive = mode is ActivationMode.Temporary or ActivationMode.Permanent;
+            try
+            {
+                if (wasActive) activation.Deactivate(ids); // Windows holds a loaded font's file open
+                var moved = File.Exists(face.FilePath) ? MoveAside(face, folder) : new List<MovedFile>();
+                db.RemoveFile(face.FileId);
+                manifest.Add(new DeletedEntry(face.Family, all.Select(f => f.Style).ToList(), all.Select(f => f.PostScriptName).ToList(), moved));
+                fonts += all.Count;
+                wasActive = false;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                failed.Add((face.DisplayName, "the file is in use or can't be moved. Close the apps using it and try again (" + ex.Message + ")"));
+            }
+            finally
+            {
+                if (wasActive) activation.Activate(ids, mode);
+            }
+        }
+        if (manifest.Count > 0)
+        {
+            Directory.CreateDirectory(folder);
+            File.WriteAllText(Path.Combine(folder, "manifest.json"),
+                System.Text.Json.JsonSerializer.Serialize(manifest, new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
+            File.WriteAllText(Path.Combine(folder, "READ ME.txt"),
+                "WBFonts moved these font files here when you deleted them, instead of deleting them for good.\r\n" +
+                "manifest.json lists each font and where its files were.\r\n" +
+                "To bring one back, move its files back to where they were (or anywhere) and add them to WBFonts again.\r\n" +
+                "To free the space, delete this folder.\r\n");
+        }
+        progress?.Report(new ImportProgress(files.Count, files.Count, ""));
+        return new DeleteResult(manifest.Count, fonts, manifest.Count > 0 ? folder : null, failed);
+    }
+
+    /// <summary>Whether <see cref="DeleteFiles"/> deletes this font's file: the user's own fonts, not Windows, Adobe or Google ones.</summary>
+    public static bool CanDelete(FaceRow face, IReadOnlySet<long> googleLibraries) =>
+        !face.IsReadOnly && !googleLibraries.Contains(face.LibraryId) && face.Storage is StorageKind.Vault or StorageKind.InPlace;
+
+    private sealed record DeletedEntry(string Family, IReadOnlyList<string> Styles, IReadOnlyList<string> PostScriptNames, IReadOnlyList<MovedFile> Files);
+    private sealed record MovedFile(string Original, string Deleted);
+
+    /// <summary>
+    /// Moves a font's files into <paramref name="folder"/>: a file from the font folder keeps its place below it
+    /// (A\Family\file.otf), any other mirrors its full path (D\Fonts\file.otf), so nothing collides.
+    /// </summary>
+    private List<MovedFile> MoveAside(FaceRow face, string folder)
+    {
+        var files = new List<string> { face.FilePath };
+        if (face.CompanionPath is { } companion && File.Exists(companion)) files.Add(companion);
+        if (face.Format == FontFormat.PostScriptType1)
+            foreach (string ext in new[] { ".pfm", ".afm", ".inf" })
+                if (Type1Converter.Companion(face.FilePath, ext) is { } f && !files.Contains(f, StringComparer.OrdinalIgnoreCase)) files.Add(f);
+        var moved = new List<MovedFile>();
+        try
+        {
+            foreach (string file in files)
+            {
+                string full = Path.GetFullPath(file);
+                string relative = IsInFontFolder(full) ? Path.GetRelativePath(VaultRoot, full) : full.Replace(":", "").TrimStart('\\', '/');
+                string target = FreePath(Path.Combine(folder, relative));
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                File.Move(full, target);
+                moved.Add(new MovedFile(full, target));
+            }
+        }
+        catch
+        {
+            // All of a font's files go, or none: put back the ones already moved.
+            foreach (var m in moved) try { File.Move(m.Deleted, m.Original); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            throw;
+        }
+        if (face.Storage == StorageKind.Vault) RemoveEmptyFolder(Path.GetDirectoryName(face.FilePath));
+        return moved;
+    }
+
+    /// <summary>Deletes a family folder WBFonts just emptied inside the font folder; a folder with anything left in it stays.</summary>
+    private void RemoveEmptyFolder(string? dir)
+    {
+        try
+        {
+            if (dir is not null && IsInFontFolder(dir) && !IsInside(VaultRoot, dir) && Directory.Exists(dir) && !Directory.EnumerateFileSystemEntries(dir).Any())
+                Directory.Delete(dir);
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+    }
+
+    internal static string FreePath(string path)
+    {
+        if (!File.Exists(path)) return path;
+        string dir = Path.GetDirectoryName(path)!, stem = Path.GetFileNameWithoutExtension(path), ext = Path.GetExtension(path);
+        for (int i = 2; ; i++) { string p = Path.Combine(dir, $"{stem} ({i}){ext}"); if (!File.Exists(p)) return p; }
     }
 
     public void DeleteLibrary(long libraryId)

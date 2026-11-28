@@ -56,11 +56,24 @@
       <TextBlock Text="The accent colors the main buttons, the backdrop glow, temporary-activation marks and the highlighted menu item. Changes apply right away." Foreground="{DynamicResource MutedBrush}" FontSize="12" TextWrapping="Wrap" />
 
       <Border Height="1" Background="{DynamicResource HairlineBrush}" Margin="0,18" />
+      <TextBlock Text="FONT FOLDER" Style="{StaticResource SectionLabel}" />
+      <Border Background="{DynamicResource WellBrush}" BorderBrush="{DynamicResource WellBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="12,8" Margin="0,12,0,0">
+        <DockPanel>
+          <Button x:Name="ChangeFontFolderButton" DockPanel.Dock="Right" Content="Change…" Click="ChangeFontFolder_Click" Margin="8,0,0,0" VerticalAlignment="Center"
+                  ToolTip="Choose another folder; the fonts in this one move there" />
+          <Button DockPanel.Dock="Right" Content="Open" Click="OpenFontFolder_Click" Margin="8,0,0,0" VerticalAlignment="Center" ToolTip="Open the font folder in Explorer" />
+          <TextBlock x:Name="FontFolderText" VerticalAlignment="Center" TextWrapping="Wrap" FontSize="12.5" />
+        </DockPanel>
+      </Border>
+      <TextBlock Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="0,8,0,0" TextWrapping="Wrap"
+                 Text="Fonts copied into WBFonts and Google Fonts downloads are kept here, in folders by family. Its Deleted folder holds fonts you delete, retired PostScript fonts and the originals of corrected fonts. Search folder for fonts starts here. Changing it moves everything in it to the new folder." />
+
+      <Border Height="1" Background="{DynamicResource HairlineBrush}" Margin="0,18" />
       <TextBlock Text="FONTS" Style="{StaticResource SectionLabel}" />
       <CheckBox x:Name="AutoStartBox" Content="Start WBFonts when I sign in" Margin="0,14,0,0" Click="AutoStart_Click" />
       <TextBlock Text="Needed for Permanent activation: Windows forgets activated fonts at sign-out, and WBFonts turns them back on when it starts." Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="27,4,0,0" TextWrapping="Wrap" />
-      <CheckBox x:Name="CopyBox" Content="Copy added fonts into the WBFonts vault" Margin="0,14,0,0" Click="Copy_Click" />
-      <TextBlock Text="When off, WBFonts points at fonts where they are and they stop working here if you move or delete them." Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="27,4,0,0" TextWrapping="Wrap" />
+      <CheckBox x:Name="CopyBox" Content="Copy added fonts into the font folder" Margin="0,14,0,0" Click="Copy_Click" />
+      <TextBlock Text="When off, WBFonts points at fonts where they are and they stop working here if you move or delete them. Fonts already in the font folder are never copied." Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="27,4,0,0" TextWrapping="Wrap" />
 
       <StackPanel x:Name="PreviewsPanel">
         <Border Height="1" Background="{DynamicResource HairlineBrush}" Margin="0,18" />

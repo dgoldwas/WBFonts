@@ -122,7 +122,19 @@ Closing the window leaves WBFonts in the notification area. Use **File › Exit 
 
 Drop font files or folders anywhere on the window, or use **Add fonts**. TrueType, OpenType, collections (`.ttc`, `.otc`) and PostScript Type 1 (`.pfb` with its `.pfm`) are read.
 
-By default fonts are copied into the WBFonts vault, so they keep working if the originals move. Turn that off in **Edit › Settings** to have WBFonts point at fonts where they are instead. A font whose exact content is already in the library is recognised and not added twice, even under another file name.
+By default fonts are copied into the font folder, so they keep working if the originals move. Turn that off in **Edit › Settings** to have WBFonts point at fonts where they are instead. A font that's already somewhere in the font folder is added where it is, never copied beside itself. A font whose exact content is already in the library is recognised and not added twice, even under another file name.
+
+### The font folder
+
+The font folder is where WBFonts keeps its fonts: the ones copied into it, in folders by family (`A\Alegreya\…`), and Google Fonts downloads. It starts as `Vault` beside the library database; choose your own in **Edit › Settings › Font folder › Change…** and everything in it moves there. Active fonts are switched off while their files move, then back on. Fonts you added without copying stay where they are. **Tools › Search folder for fonts…** starts in the font folder, and **Library › Open font folder** opens it in Explorer.
+
+Its **Deleted** folder holds what WBFonts sets aside instead of deleting for good. Nothing in it is part of the library, and folder searches skip it:
+
+- **Deleted fonts**: fonts you deleted, in a dated folder for each time, with a list of where every file was.
+- **Retired PostScript fonts**: Type 1 files replaced by OpenType or TrueType fonts in **Clean up PostScript fonts…**.
+- **Originals of corrected fonts**: each file as it was before **Correct details…**. **Put back the original font…** needs these.
+
+**Delete font files…** (right-click, or **Shift+Delete**) takes the selected fonts out of WBFonts and moves their files to `Deleted\Deleted fonts`, after a warning that says what happens. A font from inside the font folder keeps its place below it there; one from elsewhere keeps its full path, so nothing collides. A collection file goes as a whole, and a PostScript font's `.pfm`, `.afm` and `.inf` go with it. Windows, Adobe and Google fonts are never deleted. To get a font back, move its files out and add them again. **Remove from WBFonts…** (**Delete**) only forgets fonts that weren't copied, and deletes the copies WBFonts made.
 
 ### Libraries and sets
 
@@ -212,7 +224,7 @@ The change is permanent: it is **written into the font file**, so every app and 
 - **The PostScript name stays the same** unless you tick **Also change the PostScript name**. Documents refer to fonts by it, so changing it makes apps ask to replace the font. WBFonts remembers every font's old names, so Activate fonts for document and the Adobe plug-ins still find it. The PostScript name of an OpenType PS (CFF) font is never changed, because its outlines carry the name too.
 - **Files move to match.** A font in the vault moves to its new family's folder. A font kept in place moves to a folder named after the new family when its folder was named after the old one, and is renamed when its file was named after the font. Untick **Move and rename the files to match** to leave them where they are.
 - **Active fonts** are turned off, changed and turned back on. Close documents that use them first. Adobe apps may need restarting to show the new names.
-- **Nothing is lost.** The first time a file is corrected, WBFonts keeps the original in the vault's `.originals` folder. **Put back the original font…** restores it, byte for byte, under its original name and folder. The **Corrected fonts** smart set lists every corrected font, and a pencil after the name marks it.
+- **Nothing is lost.** The first time a file is corrected, WBFonts keeps the original in the font folder's `Deleted\Originals of corrected fonts` folder. **Put back the original font…** restores it, byte for byte, under its original name and folder. The **Corrected fonts** smart set lists every corrected font, and a pencil after the name marks it.
 
 **Move to family** (right-click) is the quick way to regroup fonts. Choose a family to merge the selection into it, **New family…** to split fonts out, or **Rename the … family…** to rename every style of a family in your libraries. When fonts move into a family their name starts with, the rest of the old name becomes their style ("Badhouse Light" into "Badhouse" makes it "Light").
 
@@ -252,7 +264,7 @@ The releases are private, so the computer needs a GitHub sign-in that can see th
 
 ### Settings
 
-**Edit › Settings**: theme (System, Light, Dark), accent, start at sign-in, and whether added fonts are copied into the vault.
+**Edit › Settings**: theme (System, Light, Dark), accent, the font folder, start at sign-in, and whether added fonts are copied into the font folder. Each library database has its own font folder.
 
 ## Command line
 
@@ -298,11 +310,11 @@ Finding similar fonts and the glyph browser need the app, since they draw the fo
 |---|---|
 | Program | `C:\Program Files\WarmButter\WBFonts` |
 | Library database | `%LOCALAPPDATA%\WBFonts\wbfonts.db` (SQLite), or any `.wbfonts` file you create |
-| Vault | `%LOCALAPPDATA%\WBFonts\Vault\`; for a `.wbfonts` file, "<name> Vault" beside it |
+| Font folder | Chosen in Settings; by default `%LOCALAPPDATA%\WBFonts\Vault\`, or for a `.wbfonts` file "<name> Vault" beside it |
 | Which database is open, and recent ones | `%LOCALAPPDATA%\WBFonts\catalogues.json` |
-| Downloaded Google families | `%LOCALAPPDATA%\WBFonts\Vault\Google Fonts\` |
+| Downloaded Google families | `<font folder>\Google Fonts\` |
 | Google Fonts previews | `%LOCALAPPDATA%\WBFonts\Google previews\` |
-| Originals of corrected fonts | `%LOCALAPPDATA%\WBFonts\Vault\.originals\` |
+| Deleted fonts, retired PostScript fonts, originals of corrected fonts | `<font folder>\Deleted\`. Earlier versions kept originals in `Vault\.originals` and retired fonts in the data folder; they move here the first time the database opens. |
 | Backups made by a restore | `%LOCALAPPDATA%\WBFonts\Backup-<date>\` |
 | Windows fonts turned off | Registry: `SOFTWARE\WarmButter\WBFonts\Windows fonts turned off` (HKLM for all-users fonts, HKCU for yours) |
 | Start at sign-in | Registry: `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, value `WBFonts` |

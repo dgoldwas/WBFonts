@@ -43,13 +43,13 @@ public sealed record FixResult(int Corrected, IReadOnlyList<(string Font, string
 /// Corrects fonts permanently: the names, weight, width, slope, foundry and classification are written into the font file
 /// itself, the file is moved and renamed to match, and the catalogue is updated by reading the file again, so the fonts keep
 /// their sets, tags, favourites and notes. Only fonts held in the user's own libraries are changed; Windows, Adobe and Google
-/// fonts belong to their services. The first time a file is corrected its original is kept in the vault's ".originals"
-/// folder, so <see cref="RestoreOriginals"/> can always put the font back as it came. The names a face had before are
+/// fonts belong to their services. The first time a file is corrected its original is kept in the font folder's
+/// Deleted\Originals of corrected fonts folder, so <see cref="RestoreOriginals"/> can always put the font back as it came. The names a face had before are
 /// remembered, so documents that use them still find it.
 /// </summary>
 public sealed class FontFixService(Database db, LibraryService library, ActivationService activation)
 {
-    public string OriginalsRoot => Path.Combine(library.VaultRoot, ".originals");
+    public string OriginalsRoot => library.OriginalsRoot;
     private const string VaultPrefix = "vault:";
 
     public FixPlan Plan(IReadOnlyCollection<long> faceIds, FontEdit edit, FixOptions? options = null)

@@ -16,12 +16,12 @@ public sealed record PostScriptResult(int Retired, int Converted, IReadOnlyList<
 /// <summary>
 /// Retires PostScript Type 1 fonts that have an OpenType or TrueType twin, and converts the others to OpenType, writing
 /// the .otf where the .pfb was. Nothing is deleted: the Type 1 files (.pfb, .pfm, .afm, .inf) move to a dated folder
-/// under "Retired PostScript fonts" in the data folder, with a manifest of where each came from. Sets, tags, favourites,
+/// under the font folder's Deleted\Retired PostScript fonts, with a manifest of where each came from. Sets, tags, favourites,
 /// notes, library links and activation pass to the font that takes each one's place.
 /// </summary>
-public sealed class PostScriptService(Database db, ActivationService activation, string dataFolder)
+public sealed class PostScriptService(Database db, ActivationService activation, LibraryService library)
 {
-    public string RetiredRoot => Path.Combine(dataFolder, "Retired PostScript fonts");
+    public string RetiredRoot => library.RetiredPostScriptRoot;
 
     /// <summary>Works out what to do with the PostScript fonts in the user's libraries (or just <paramref name="among"/>).</summary>
     public PostScriptPlan Plan(IReadOnlyCollection<long>? among = null)

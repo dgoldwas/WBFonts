@@ -4,7 +4,7 @@ using WBFonts.Core.Data;
 
 namespace WBFonts.App;
 
-/// <summary>Theme, accent and the two font-handling switches. Every change applies and is saved at once.</summary>
+/// <summary>Theme, accent, the font folder and the font-handling switches. Every change applies and is saved at once.</summary>
 public partial class SettingsWindow : Window
 {
     public const string ThemeKey = "ui.theme", AccentKey = "ui.accent", CopyKey = "import.copyToVault";
@@ -12,14 +12,22 @@ public partial class SettingsWindow : Window
     private readonly Database _db;
     private readonly WBFonts.Core.Sources.GooglePreviews? _previews;
     private readonly Action? _clearPreviews;
+    private readonly Func<string, Task<string?>>? _moveFontFolder;
+    private string _fontFolder;
     private bool _loading = true;
 
-    public SettingsWindow(Database db, WBFonts.Core.Sources.GooglePreviews? previews = null, Action? clearPreviews = null)
+    /// <param name="moveFontFolder">Moves the font folder to the folder given; returns the font folder afterwards, or null if it didn't move.</param>
+    public SettingsWindow(Database db, string fontFolder, Func<string, Task<string?>>? moveFontFolder = null,
+        WBFonts.Core.Sources.GooglePreviews? previews = null, Action? clearPreviews = null)
     {
         _db = db;
+        _fontFolder = fontFolder;
+        _moveFontFolder = moveFontFolder;
         _previews = previews;
         _clearPreviews = clearPreviews;
         InitializeComponent();
+        FontFolderText.Text = fontFolder;
+        ChangeFontFolderButton.IsEnabled = moveFontFolder is not null;
         WindowFrame.Attach(this, Root, null, null, CloseButton, 52);
 
         (Theme.Mode switch { "System" => ThemeSystem, "Light" => ThemeLight, _ => ThemeDark }).IsChecked = true;
@@ -68,6 +76,26 @@ public partial class SettingsWindow : Window
         Theme.Apply(mode, accent);
         _db.SetSetting(ThemeKey, Theme.Mode);
         _db.SetSetting(AccentKey, Theme.CurrentTint.Name);
+    }
+
+    private void OpenFontFolder_Click(object sender, RoutedEventArgs e)
+    {
+        System.IO.Directory.CreateDirectory(_fontFolder);
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(_fontFolder) { UseShellExecute = true });
+    }
+
+    private async void ChangeFontFolder_Click(object sender, RoutedEventArgs e)
+    {
+        if (_moveFontFolder is null) return;
+        var dialog = new Microsoft.Win32.OpenFolderDialog { Title = "Choose the font folder" };
+        if (System.IO.Directory.Exists(_fontFolder)) dialog.InitialDirectory = System.IO.Path.GetDirectoryName(_fontFolder);
+        if (dialog.ShowDialog(this) != true) return;
+        ChangeFontFolderButton.IsEnabled = false;
+        try
+        {
+            if (await _moveFontFolder(dialog.FolderName) is { } moved) FontFolderText.Text = _fontFolder = moved;
+        }
+        finally { ChangeFontFolderButton.IsEnabled = true; }
     }
 
     private void AutoStart_Click(object sender, RoutedEventArgs e) => Shell.StartsAtSignIn = AutoStartBox.IsChecked == true;

@@ -889,6 +889,18 @@ public sealed class Database : IDisposable
         return n;
     }
 
+    /// <summary>Points the one file stored at <paramref name="oldPath"/> (or using it as its companion) at <paramref name="newPath"/>.</summary>
+    public void ReplaceFilePath(string oldPath, string newPath)
+    {
+        Exec("UPDATE font_file SET path=@p1 WHERE lower(path)=lower(@p0)", oldPath, newPath);
+        Exec("UPDATE font_file SET companion_path=@p1 WHERE lower(companion_path)=lower(@p0)", oldPath, newPath);
+    }
+
+    /// <summary>Changes the start of the kept originals' paths, which are stored relative to the font folder.</summary>
+    public int RebaseOriginalBackups(string oldPrefix, string newPrefix) =>
+        Exec("UPDATE file_original SET backup_path = @p1 || substr(backup_path, length(@p0) + 1) WHERE lower(substr(backup_path, 1, length(@p0))) = lower(@p0)",
+            oldPrefix, newPrefix);
+
     /// <summary>Marks everything inactive; used on a catalogue that was copied from another session or machine.</summary>
     public void ClearManagedActivation(bool keepPermanent) =>
         Exec(keepPermanent ? "UPDATE font_file SET activation=0 WHERE activation=1" : "UPDATE font_file SET activation=0 WHERE activation IN (1,2)");

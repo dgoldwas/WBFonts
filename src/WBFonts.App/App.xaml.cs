@@ -42,7 +42,8 @@ public partial class App : Application
         {
             var existing = next.Database.GetSettings();
             foreach (var (key, value) in seedSettings)
-                if (!existing.ContainsKey(key) && !key.StartsWith("activation.", StringComparison.Ordinal) && !key.StartsWith("google.", StringComparison.Ordinal))
+                if (!existing.ContainsKey(key) && !key.StartsWith("activation.", StringComparison.Ordinal) && !key.StartsWith("google.", StringComparison.Ordinal)
+                    && key != WBFonts.Core.Engine.FontFolderSetting) // each database has its own font folder
                     next.Database.SetSetting(key, value);
         }
 

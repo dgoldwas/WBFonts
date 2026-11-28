@@ -84,6 +84,27 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         PreviewBox.MaxWidth = wrap ? double.PositiveInfinity : 280; // on its own line it takes the width the slider leaves
     }
 
+    /// <summary>
+    /// The action bar serves both the font lists and the Google Fonts catalogue; only the buttons differ.
+    /// Switching starts from the full layout so the new buttons are measured at their labelled width.
+    /// </summary>
+    private void SetActionBarMode(bool google)
+    {
+        var want = google ? Visibility.Visible : Visibility.Collapsed;
+        if (GoogleActions.Visibility == want) return;
+        GoogleActions.Visibility = want;
+        FontActions.Visibility = google ? Visibility.Collapsed : Visibility.Visible;
+        if (_compactActions)
+        {
+            _compactActions = false;
+            KeepActiveLabel.Visibility = DeactivateLabel.Visibility = SelectionPill.Visibility = Visibility.Visible;
+            KeepActiveGlyph.Margin = DeactivateGlyph.Margin = new Thickness(0, 0, 7, 0);
+        }
+        ActionButtons.UpdateLayout();
+        var list = google ? (FrameworkElement)GoogleList : FaceList;
+        if (list.ActualWidth > 0) LayoutActionBar(list.ActualWidth - 24);
+    }
+
     public event PropertyChangedEventHandler? PropertyChanged;
     private void Notify(string name) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
 
@@ -114,6 +135,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         SizeSlider.Value = _previewSize;
         SizeText.Text = $"{_previewSize:0} px";
         FaceList.SizeChanged += OnFaceListSizeChanged;
+        GoogleList.SizeChanged += (_, e) => LayoutActionBar(e.NewSize.Width - 24);
         FaceList.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler(OnFaceListScrolled));
         _groupByFamily = _db.GetSetting("ui.groupByFamily") == "1";
         ViewFamilies.IsChecked = _groupByFamily;
@@ -393,6 +415,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         GoogleList.Visibility = Visibility.Collapsed;
         GoogleBar.Visibility = Visibility.Collapsed;
         ActionBar.Visibility = ColumnHeader.Visibility = Visibility.Visible;
+        SetActionBarMode(google: false);
         FaceList.Visibility = Visibility.Visible;
         int version = ++_loadVersion;
         string text = SearchBox.Text.Trim();
@@ -729,7 +752,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
     private void OnFaceListKeyDown(object sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Delete) { if (_node?.SetId is not null) OnRemoveFromSet(sender, e); else OnRemoveFaces(sender, e); e.Handled = true; }
+        if (e.Key == Key.Delete && Keyboard.Modifiers == ModifierKeys.Shift) { OnDeleteFontFiles(sender, e); e.Handled = true; }
+        else if (e.Key == Key.Delete) { if (_node?.SetId is not null) OnRemoveFromSet(sender, e); else OnRemoveFaces(sender, e); e.Handled = true; }
         else if (e.Key == Key.A && Keyboard.Modifiers == ModifierKeys.Control) { FaceList.SelectAll(); e.Handled = true; }
         else if (e.Key == Key.F2 && Keyboard.Modifiers == ModifierKeys.None && FaceList.SelectedItems.Count > 0) { OnCorrectFonts(sender, e); e.Handled = true; }
     }
@@ -1127,7 +1151,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             _folderSearch.Activate();
             return;
         }
-        _folderSearch = new FolderSearchWindow(_db, TargetLibraryId(), (library, files, set) => ImportPathsAsync(library, files, set)) { Owner = this };
+        _folderSearch = new FolderSearchWindow(_db, TargetLibraryId(), (library, files, set) => ImportPathsAsync(library, files, set),
+            _engine.VaultFolder, _engine.Library.DeletedRoot) { Owner = this };
         _folderSearch.Closed += (_, _) => _folderSearch = null;
         _folderSearch.Show();
     }
@@ -1490,8 +1515,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         if (sel.Count == 0) return;
         int vault = sel.Count(f => f.Row.Storage == StorageKind.Vault);
         string detail = vault > 0
-            ? $"{vault:N0} of them are stored in the WBFonts vault and those copies will be deleted. Fonts left in place are only removed from the catalogue."
-            : "The font files stay where they are; they are only removed from the catalogue.";
+            ? $"{vault:N0} of them are copies WBFonts keeps in the font folder, and those copies will be deleted. Fonts added without copying are only removed from the catalogue."
+            : "The font files stay where they are; they are only removed from the catalogue. To delete the files too, use Delete font files (Shift+Del).";
         if (Msg.Show(this, $"Remove {sel.Count:N0} font(s) from WBFonts?\n\n{detail}", "Remove fonts", MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK) return;
         var ids = sel.Select(f => f.Id).ToList();
         int? removed = await Run<int?>(() => _engine.Library.Remove(ids), "Removing…");
@@ -1532,6 +1557,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         var windowsFonts = Selected.Where(f => f.Row.Storage == StorageKind.System).ToList();
         WindowsOffItem.Visibility = windowsFonts.Any(f => f.Row.IsActive) ? Visibility.Visible : Visibility.Collapsed;
         WindowsOnItem.Visibility = windowsFonts.Any(f => !f.Row.IsActive) ? Visibility.Visible : Visibility.Collapsed;
+        var google = _db.GetLibraries().Where(l => l.Kind == LibraryKind.Google).Select(l => l.Id).ToHashSet();
+        DeleteFilesItem.IsEnabled = Selected.Any(f => LibraryService.CanDelete(f.Row, google));
 
         MoveToLibraryMenu.Items.Clear();
         foreach (var lib in _db.GetLibraries().Where(l => l.Kind == LibraryKind.Local))
@@ -1580,7 +1607,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
     // ---- libraries, sets, tools --------------------------------------------
 
-    private void OnSettings(object sender, RoutedEventArgs e) => new SettingsWindow(_db, _engine.GooglePreviews, OnClearGooglePreviews) { Owner = this }.ShowDialog();
+    private void OnSettings(object sender, RoutedEventArgs e) =>
+        new SettingsWindow(_db, _engine.VaultFolder, MoveFontFolderAsync, _engine.GooglePreviews, OnClearGooglePreviews) { Owner = this }.ShowDialog();
 
     private void OnAbout(object sender, RoutedEventArgs e)
     {
@@ -1690,15 +1718,88 @@ public partial class MainWindow : Window, INotifyPropertyChanged
                            "\n\nThese fonts were left exactly as they were.", "Some PostScript fonts were not changed", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
-    private void OnOpenRetiredPostScript(object sender, RoutedEventArgs e)
+    private void OnOpenFontFolder(object sender, RoutedEventArgs e) => OpenFolder(_engine.VaultFolder);
+
+    private void OnOpenDeletedFolder(object sender, RoutedEventArgs e)
     {
-        string folder = _engine.PostScript.RetiredRoot;
+        string folder = _engine.Library.DeletedRoot;
         if (!Directory.Exists(folder))
         {
-            Msg.Show(this, "No PostScript fonts have been retired or converted yet.", "Retired PostScript fonts", MessageBoxButton.OK, MessageBoxImage.Information);
+            Msg.Show(this, "Nothing has been deleted yet. Fonts you delete, retired PostScript fonts and the originals of corrected fonts go here:\n\n" + folder,
+                "Deleted folder", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
+        OpenFolder(folder);
+    }
+
+    private static void OpenFolder(string folder)
+    {
+        Directory.CreateDirectory(folder);
         System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(folder) { UseShellExecute = true });
+    }
+
+    /// <summary>
+    /// Deletes the selected fonts' files: they move to the Deleted folder in the font folder and leave the library,
+    /// after a warning that says so. Windows, Adobe and Google fonts are left out.
+    /// </summary>
+    private async void OnDeleteFontFiles(object sender, RoutedEventArgs e)
+    {
+        var google = _db.GetLibraries().Where(l => l.Kind == LibraryKind.Google).Select(l => l.Id).ToHashSet();
+        var chosen = Selected;
+        var sel = chosen.Where(f => LibraryService.CanDelete(f.Row, google)).ToList();
+        int skipped = chosen.Count - sel.Count;
+        if (sel.Count == 0)
+        {
+            if (chosen.Count > 0)
+                Msg.Show(this, "Only your own fonts can be deleted here. Windows fonts can be turned off, Adobe fonts belong to Creative Cloud, and Google Fonts are removed in Google Fonts › Browse all families.",
+                    "Delete font files", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        // A collection file holds several fonts and goes as a whole.
+        var fileIds = sel.Select(f => f.Row.FileId).ToHashSet();
+        int fonts = fileIds.Sum(id => _db.GetFacesByFile(id).Count);
+        int outside = sel.Where(f => !_engine.Library.IsInFontFolder(f.Row.FilePath)).Select(f => f.Row.FileId).Distinct().Count();
+        var text = new System.Text.StringBuilder();
+        text.Append($"Delete {fileIds.Count:N0} font file(s)? ");
+        text.Append(fonts > sel.Count ? $"They hold {fonts:N0} fonts, including some you didn't select: a collection file goes as a whole. " : "");
+        text.Append("\n\nThe fonts leave WBFonts: they are switched off and taken out of every library and set, with their tags, favourites and notes. ");
+        text.Append("Their files move to the Deleted folder in your font folder, so you can still get them back from there:\n\n");
+        text.Append(_engine.Library.DeletedFontsRoot);
+        if (outside > 0) text.Append($"\n\n{outside:N0} of the files are outside the font folder, and are moved out of their folders too.");
+        if (skipped > 0) text.Append($"\n\n{skipped:N0} Windows, Adobe or Google font(s) in the selection are left alone.");
+        if (Dialogs.Choose(this, "Delete font files", text.ToString(), "Delete") != 0) return;
+
+        var ids = sel.Select(f => f.Id).ToList();
+        var progress = ProgressReporter("Deleting");
+        var result = await Run(() => _engine.Library.DeleteFiles(ids, progress), "Deleting font files…");
+        if (result is null) return;
+        ShowStatus(result.Files == 0 ? "No font files were deleted." : $"Deleted {result.Files:N0} font file(s) ({result.Fonts:N0} fonts). They are in the Deleted folder.");
+        AfterChange();
+        if (result.Failed.Count > 0)
+            Msg.Show(this, string.Join("\n", result.Failed.Take(12).Select(f => $"• {f.Font}: {f.Reason}")) +
+                           (result.Failed.Count > 12 ? $"\n…and {result.Failed.Count - 12:N0} more" : "") +
+                           "\n\nThese fonts were left as they were.", "Some fonts were not deleted", MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
+    /// <summary>Moves the font folder for Settings, after saying what will happen. Returns the font folder afterwards, or null if it didn't move.</summary>
+    private async Task<string?> MoveFontFolderAsync(string folder)
+    {
+        string current = _engine.VaultFolder;
+        if (Path.GetFullPath(folder).TrimEnd('\\').Equals(Path.GetFullPath(current).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) return null;
+        int files = Directory.Exists(current) ? Directory.EnumerateFiles(current, "*", SearchOption.AllDirectories).Count() : 0;
+        bool occupied = Directory.Exists(folder) && Directory.EnumerateFileSystemEntries(folder).Any();
+        string text = $"Make this the font folder?\n\n{folder}\n\n" +
+                      (files > 0 ? $"The {files:N0} file(s) in the current font folder move there: the fonts copied into WBFonts, Google Fonts downloads and the Deleted folder. " +
+                                   "Active fonts among them are switched off while they move, then back on." : "Nothing needs to move: the current font folder is empty.") +
+                      (occupied ? "\n\nThe folder already has files in it. They stay as they are, beside WBFonts' folders; add them with Search folder for fonts if you want them in a library." : "") +
+                      "\n\nFonts you added without copying stay where they are.";
+        if (Dialogs.Choose(this, "Font folder", text, files > 0 ? "Move fonts" : "Use this folder") != 0) return null;
+        var progress = ProgressReporter("Moving");
+        int? moved = await Run<int?>(() => _engine.MoveFontFolder(folder, progress), "Moving the font folder…");
+        if (moved is null) return null;
+        ShowStatus($"The font folder is now {_engine.VaultFolder}" + (moved > 0 ? $"; {moved:N0} file(s) moved." : "."));
+        AfterChange();
+        return _engine.VaultFolder;
     }
 
     private void OnOpenDataFolder(object sender, RoutedEventArgs e) =>
@@ -1760,7 +1861,9 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         HideFamilyPage();
         GoogleList.Visibility = Visibility.Visible;
         GoogleBar.Visibility = Visibility.Visible;
-        ActionBar.Visibility = ColumnHeader.Visibility = SourceFilterBar.Visibility = Visibility.Collapsed;
+        ColumnHeader.Visibility = SourceFilterBar.Visibility = Visibility.Collapsed;
+        ActionBar.Visibility = Visibility.Visible;
+        SetActionBarMode(google: true);
         ListTitle.Text = "Google Fonts";
         if (_db.GoogleCatalogueCount() == 0)
         {
@@ -1779,7 +1882,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         var families = _db.GetGoogleCatalogue(SearchBox.Text, category, GoogleInstalledOnly.IsChecked == true);
         ShowGoogleItems(families.Select(f => new GoogleItem(f)).ToList());
         ShowGoogleDetails();
-        ActivateButton.IsEnabled = ActivatePermanentButton.IsEnabled = DeactivateButton.IsEnabled = false;
+        UpdateGoogleButtons();
     }
 
     private void OnGoogleFilterChanged(object sender, RoutedEventArgs e)

@@ -1,5 +1,24 @@
 # Changelog
 
+## 2026.11.28.14 — 2026-11-28
+
+### Added
+
+- **A font folder you choose.** **Edit › Settings › Font folder** shows where WBFonts keeps its fonts: the ones copied into it, in folders by family, and Google Fonts downloads. **Change…** picks another folder and moves everything there. Active fonts are switched off while their files move, then back on, and fonts you added without copying stay where they are. Each library database has its own. **Tools › Search folder for fonts…** now starts in the font folder, and **Library › Open font folder** opens it.
+- **A Deleted folder inside the font folder** for everything WBFonts sets aside instead of deleting: **Deleted fonts**, **Retired PostScript fonts** (moved from the data folder) and **Originals of corrected fonts** (moved from the vault's hidden `.originals` folder). It's never read as part of the library, and folder searches skip it. **Library › Open Deleted folder** opens it. Its READ ME says what each folder is for.
+- **Delete font files…** (right-click a font, or **Shift+Delete**) takes the selected fonts out of WBFonts and moves their files to `Deleted\Deleted fonts`, in a dated folder with a list of where each file was. A warning first says the fonts leave every library and set, and where their files go. It also says when a collection file takes fonts you didn't select with it, and when files from outside the font folder move too. Windows, Adobe and Google fonts are never deleted.
+
+### Changed
+
+- **A font already in the font folder is added where it is** instead of being copied beside itself, and removing it from WBFonts leaves the file alone.
+- "Copy added fonts into the WBFonts vault" is now **Copy added fonts into the font folder**.
+
+## 2026.11.28.13 — 2026-11-28
+
+### Changed
+
+- **Browse all families uses the same action bar as the other lists**: the selection count, then **Download**, **Download and activate** and **Remove** where the activation buttons usually sit, with the preview sentence and size slider on the right. The category list, Downloaded only and refresh stay on the filter line above it. Buttons that can't act on the selection are greyed out.
+
 ## 2026.11.28.12 — 2026-11-28
 
 ### Changed

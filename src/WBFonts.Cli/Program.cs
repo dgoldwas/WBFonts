@@ -167,7 +167,7 @@ try
         {
             var c = db.GetCounts();
             Console.WriteLine($"Library database: {engine.CataloguePath}");
-            Console.WriteLine($"Vault: {engine.VaultFolder}");
+            Console.WriteLine($"Font folder: {engine.VaultFolder}");
             Console.WriteLine($"Managed fonts: {c.Faces} faces in {c.Families} families ({c.Files} files), {c.Active} active");
             foreach (var l in db.GetLibraries()) Console.WriteLine($"  {l.Kind,-7} {l.Name}: {l.FaceCount} faces");
             return 0;

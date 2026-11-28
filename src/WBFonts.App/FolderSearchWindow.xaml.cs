@@ -173,15 +173,19 @@ public partial class FolderSearchWindow : Window
     private string[] _terms = Array.Empty<string>();
     private int _total, _read, _unreadable;
     private string _root = "";
+    private readonly string _skip;
 
     // What the catalogue holds: exact content by fingerprint, then the same PostScript name in another version.
     private Dictionary<string, string> _byFingerprint = new(StringComparer.Ordinal);
     private Dictionary<string, string> _byPostScript = new(StringComparer.OrdinalIgnoreCase);
 
-    public FolderSearchWindow(Database db, long defaultLibraryId, ImportHandler import)
+    /// <param name="fontFolder">Where the search starts.</param>
+    /// <param name="skip">Never searched: the font folder's Deleted folder, whose fonts were taken out of the library.</param>
+    public FolderSearchWindow(Database db, long defaultLibraryId, ImportHandler import, string fontFolder, string skip)
     {
         _db = db;
         _import = import;
+        _skip = skip;
         InitializeComponent();
         WindowFrame.Attach(this, Root, null, MaximizeButton, CloseButton, 52);
         GroupBox.IsChecked = db.GetSetting(GroupKey) == "1";
@@ -193,8 +197,8 @@ public partial class FolderSearchWindow : Window
         foreach (var l in libraries) LibraryPicker.Items.Add(new ComboBoxItem { Content = l.Name, Tag = l });
         LibraryPicker.SelectedIndex = Math.Max(0, libraries.FindIndex(l => l.Id == defaultLibraryId));
 
-        string? last = db.GetSetting(LastFolderKey);
-        if (!string.IsNullOrEmpty(last) && Directory.Exists(last)) FolderBox.Text = last;
+        // The search starts in the font folder; Browse starts where the last search was.
+        FolderBox.Text = fontFolder;
         FolderBox.TextChanged += (_, _) => FolderHint.Visibility = FolderBox.Text.Length > 0 ? Visibility.Collapsed : Visibility.Visible;
         FolderHint.Visibility = FolderBox.Text.Length > 0 ? Visibility.Collapsed : Visibility.Visible;
 
@@ -221,7 +225,8 @@ public partial class FolderSearchWindow : Window
     private void OnChooseFolder(object sender, RoutedEventArgs e)
     {
         var dialog = new OpenFolderDialog { Title = "Search a folder for fonts" };
-        if (Directory.Exists(FolderBox.Text)) dialog.InitialDirectory = FolderBox.Text;
+        if (_db.GetSetting(LastFolderKey) is { Length: > 0 } last && Directory.Exists(last)) dialog.InitialDirectory = last;
+        else if (Directory.Exists(FolderBox.Text)) dialog.InitialDirectory = FolderBox.Text;
         if (dialog.ShowDialog(this) != true) return;
         FolderBox.Text = dialog.FolderName;
         StartScan();
@@ -293,7 +298,7 @@ public partial class FolderSearchWindow : Window
     /// <summary>Reads the font files under a folder, a few at a time, queueing each face for the list.</summary>
     private void Scan(string folder, CancellationToken cancel)
     {
-        var files = LibraryService.CollectFontFiles(new[] { folder });
+        var files = LibraryService.CollectFontFiles(new[] { folder }, _skip);
         _total = files.Count;
         Dispatcher.BeginInvoke(() => { Progress.IsIndeterminate = false; Progress.Maximum = Math.Max(1, _total); });
         Parallel.ForEach(files, new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = cancel }, file =>

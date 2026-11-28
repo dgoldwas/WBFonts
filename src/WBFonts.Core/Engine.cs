@@ -13,7 +13,10 @@ namespace WBFonts.Core;
 public sealed class Engine : IDisposable
 {
     public string DataFolder { get; }
-    public string VaultFolder { get; }
+    /// <summary>The font folder: where fonts copied into WBFonts are kept, with the Deleted folder inside it.</summary>
+    public string VaultFolder => Library.VaultRoot;
+    /// <summary>The catalogue setting holding the font folder chosen in Settings; empty or missing means the default beside the catalogue.</summary>
+    public const string FontFolderSetting = "storage.fontFolder";
     public Database Database { get; }
     public ActivationService Activation { get; }
     public LibraryService Library { get; }
@@ -57,14 +60,16 @@ public sealed class Engine : IDisposable
             ? Path.GetFullPath(cataloguePath)
             : Path.Combine(Path.GetFullPath(dataFolder ?? DefaultDataFolder), CatalogueRegistry.DefaultFileName);
         DataFolder = Path.GetDirectoryName(CataloguePath)!;
-        VaultFolder = VaultFolderFor(CataloguePath);
-        Directory.CreateDirectory(VaultFolder);
         Database = new Database(CataloguePath);
+        string fontFolder = Database.GetSetting(FontFolderSetting) is { Length: > 0 } chosen ? Path.GetFullPath(chosen) : VaultFolderFor(CataloguePath);
+        // A font folder on a drive that isn't connected just shows its fonts as missing until it is.
+        try { Directory.CreateDirectory(fontFolder); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         loader ??= new GdiFontLoader();
         fontRegistry ??= new WindowsFontRegistry();
         Activation = new ActivationService(Database, loader, session ?? new RegistrySessionMarker());
-        Library = new LibraryService(Database, VaultFolder, Activation);
-        PostScript = new PostScriptService(Database, Activation, DataFolder);
+        Library = new LibraryService(Database, fontFolder, Activation);
+        PostScript = new PostScriptService(Database, Activation, Library);
         Finder = new FontFinder(Database, Activation);
         Relink = new RelinkService(Database, Library, Activation);
         Fixes = new FontFixService(Database, Library, Activation);
@@ -74,6 +79,159 @@ public sealed class Engine : IDisposable
         GoogleFonts = new GoogleFontsSource(Database, Library);
         GooglePreviews = new GooglePreviews(DataFolder);
         MonotypeImporter = new MonotypeVaultImporter(Database, Library);
+        MoveLegacyFolders();
+    }
+
+    /// <summary>
+    /// Earlier versions kept corrected fonts' originals in the vault's ".originals" folder and retired PostScript fonts in
+    /// the data folder; both now live in the font folder's Deleted folder. Moved once; left where they are if that fails.
+    /// </summary>
+    private void MoveLegacyFolders()
+    {
+        try
+        {
+            string originals = Path.Combine(VaultFolder, ".originals");
+            if (Directory.Exists(originals) && !Directory.Exists(Library.OriginalsRoot))
+            {
+                MoveTree(originals, Library.OriginalsRoot);
+                Database.RebaseOriginalBackups(".originals\\", Path.GetRelativePath(VaultFolder, Library.OriginalsRoot) + "\\");
+            }
+            string retired = Path.Combine(DataFolder, "Retired PostScript fonts");
+            if (Directory.Exists(retired) && !Directory.Exists(Library.RetiredPostScriptRoot) && !LibraryService.IsInside(retired, VaultFolder))
+            {
+                MoveTree(retired, Library.RetiredPostScriptRoot);
+                RewriteManifests(Library.RetiredPostScriptRoot, retired, Library.RetiredPostScriptRoot);
+            }
+            WriteDeletedReadMe();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+
+    private void WriteDeletedReadMe()
+    {
+        if (!Directory.Exists(Library.DeletedRoot)) return;
+        string readMe = Path.Combine(Library.DeletedRoot, "READ ME.txt");
+        if (File.Exists(readMe)) return;
+        File.WriteAllText(readMe,
+            "WBFonts puts font files here instead of deleting them for good. Nothing in this folder is part of your library.\r\n\r\n" +
+            "Deleted fonts: fonts you deleted in WBFonts, in a folder for each time.\r\n" +
+            "Retired PostScript fonts: PostScript Type 1 files replaced by an OpenType or TrueType font.\r\n" +
+            "Originals of corrected fonts: each font file as it was before you corrected it in WBFonts. Put back the original font needs these;\r\n" +
+            "deleting one means that font can no longer be put back.\r\n");
+    }
+
+    /// <summary>
+    /// Moves every file under <paramref name="from"/> to the same place under <paramref name="to"/>, which may be on another
+    /// drive; a name already taken there gets a number. Returns the files that had to be renamed. On failure the files
+    /// already moved go back and the error is thrown.
+    /// </summary>
+    internal static Dictionary<string, string> MoveTree(string from, string to, IProgress<ImportProgress>? progress = null)
+    {
+        var files = Directory.GetFiles(from, "*", SearchOption.AllDirectories);
+        var moved = new List<(string From, string To)>();
+        var renamed = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            for (int i = 0; i < files.Length; i++)
+            {
+                progress?.Report(new ImportProgress(i, files.Length, files[i]));
+                string wanted = Path.Combine(to, Path.GetRelativePath(from, files[i]));
+                string target = LibraryService.FreePath(wanted);
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                File.Move(files[i], target);
+                moved.Add((files[i], target));
+                if (!target.Equals(wanted, StringComparison.OrdinalIgnoreCase)) renamed[wanted] = target;
+            }
+        }
+        catch
+        {
+            foreach (var (source, target) in moved)
+                try { Directory.CreateDirectory(Path.GetDirectoryName(source)!); File.Move(target, source); }
+                catch (IOException) { } catch (UnauthorizedAccessException) { }
+            throw;
+        }
+        progress?.Report(new ImportProgress(files.Length, files.Length, ""));
+        RemoveEmptyFolders(from);
+        return renamed;
+    }
+
+    /// <summary>Deletes the empty folders under <paramref name="root"/>, and the root itself if it ends up empty.</summary>
+    private static void RemoveEmptyFolders(string root)
+    {
+        try
+        {
+            foreach (string dir in Directory.GetDirectories(root, "*", SearchOption.AllDirectories).OrderByDescending(d => d.Length))
+                if (!Directory.EnumerateFileSystemEntries(dir).Any()) Directory.Delete(dir);
+            if (!Directory.EnumerateFileSystemEntries(root).Any()) Directory.Delete(root);
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+    }
+
+    /// <summary>The PostScript clean-up manifests record full paths; point them at where the files are now.</summary>
+    private static void RewriteManifests(string folder, string oldRoot, string newRoot)
+    {
+        if (!Directory.Exists(folder)) return;
+        string oldJson = oldRoot.Replace("\\", "\\\\"), newJson = newRoot.Replace("\\", "\\\\");
+        foreach (string manifest in Directory.GetFiles(folder, "manifest.json", SearchOption.AllDirectories))
+        {
+            try
+            {
+                string text = File.ReadAllText(manifest);
+                if (text.Contains(oldJson, StringComparison.OrdinalIgnoreCase))
+                    File.WriteAllText(manifest, text.Replace(oldJson, newJson, StringComparison.OrdinalIgnoreCase));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
+    /// <summary>The default font folder, beside the catalogue: "Vault", or "&lt;name&gt; Vault".</summary>
+    public string DefaultFontFolder => VaultFolderFor(CataloguePath);
+
+    /// <summary>
+    /// Makes <paramref name="newFolder"/> the font folder, moving everything in the current one there: the fonts copied into
+    /// WBFonts, Google Fonts downloads and the Deleted folder. Active fonts there are switched off while their files move,
+    /// then back on. Fonts kept elsewhere are not touched. Returns how many files moved.
+    /// </summary>
+    public int MoveFontFolder(string newFolder, IProgress<ImportProgress>? progress = null)
+    {
+        newFolder = Path.GetFullPath(newFolder).TrimEnd('\\');
+        string oldFolder = Path.GetFullPath(VaultFolder).TrimEnd('\\');
+        if (newFolder.Equals(oldFolder, StringComparison.OrdinalIgnoreCase)) return 0;
+        if (Path.GetPathRoot(newFolder + "\\")!.TrimEnd('\\').Equals(newFolder, StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("Choose a folder for your fonts, not a whole drive.");
+        if (LibraryService.IsInside(newFolder, oldFolder))
+            throw new ArgumentException("The new font folder can't be inside the current one.");
+        if (LibraryService.IsInside(oldFolder, newFolder))
+            throw new ArgumentException("The new font folder can't contain the current one. Choose a folder beside it, or a new folder.");
+        if (LibraryService.IsInside(DataFolder, newFolder))
+            throw new ArgumentException("The new font folder can't contain the library database. Choose another folder.");
+        Directory.CreateDirectory(newFolder);
+
+        var active = Database.GetFaces(new FaceQuery())
+            .Where(f => f.Activation is ActivationMode.Temporary or ActivationMode.Permanent && LibraryService.IsInside(f.FilePath, oldFolder))
+            .GroupBy(f => f.Activation).ToDictionary(g => g.Key, g => (IReadOnlyCollection<long>)g.Select(f => f.Id).ToList());
+        foreach (var ids in active.Values) Activation.Deactivate(ids);
+        int count;
+        try
+        {
+            count = Directory.Exists(oldFolder) ? Directory.GetFiles(oldFolder, "*", SearchOption.AllDirectories).Length : 0;
+            var renamed = Directory.Exists(oldFolder) ? MoveTree(oldFolder, newFolder, progress) : new Dictionary<string, string>();
+            Database.InTransaction(() =>
+            {
+                Database.RebasePaths(oldFolder + "\\", newFolder + "\\");
+                foreach (var (wanted, actual) in renamed) Database.ReplaceFilePath(wanted, actual);
+                Database.SetSetting(FontFolderSetting, newFolder.Equals(DefaultFontFolder.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase) ? "" : newFolder);
+            });
+            Library.VaultRoot = newFolder;
+            try { RewriteManifests(Library.DeletedRoot, oldFolder, newFolder); } // only notes for people; the move is done
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+        finally
+        {
+            foreach (var (mode, ids) in active) Activation.Activate(ids, mode);
+        }
+        return count;
     }
 
     /// <summary>
@@ -120,6 +278,7 @@ public sealed class Engine : IDisposable
             // The copy points at its own vault; the trailing separator keeps "Vault" from matching "Vault2".
             copy.RebasePaths(VaultFolder.TrimEnd('\\') + "\\", newVault.TrimEnd('\\') + "\\");
             copy.SetSetting(ActivationService.UnloadedSetting, Activation.SessionToken);
+            copy.SetSetting(FontFolderSetting, ""); // its own font folder, beside it, never this one's
         }
         progress?.Report(new ImportProgress(files.Length, files.Length, ""));
         return files.Length;
