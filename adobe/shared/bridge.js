@@ -139,6 +139,24 @@ function uniqueFonts(fonts) {
   });
 }
 
+/**
+ * One sentence (and how it should look) for a document's fonts as the panel lists them, after an optional lead such as
+ * "Activated 2 font(s).".
+ */
+function summarize(fonts, appName, lead) {
+  const count = status => fonts.filter(f => f.status === status).length;
+  const inactive = count("inactive"), restart = count("restart"), renamed = count("otherName");
+  const problems = fonts.filter(f => !["activated", "available", "inApp", "inactive", "restart", "otherName"].includes(f.status)).length;
+  const parts = [];
+  if (lead) parts.push(lead);
+  if (inactive) parts.push(`${inactive} font(s) are in WBFonts but not active.`);
+  if (restart) parts.push(`${restart} OpenType PS font(s) need ${appName} restarted: save your work, quit ${appName} and open it again.`);
+  if (renamed) parts.push(`${renamed} font(s) are in WBFonts under a different name; ${appName} needs the text switched to them.`);
+  if (problems) parts.push(`${problems} font(s) can't be used; see below.`);
+  if (!parts.length || (parts.length === 1 && lead)) parts.push(`All ${fonts.length} font(s) are available.`);
+  return { text: parts.join(" "), kind: inactive || restart || renamed || problems ? "warn" : "ok" };
+}
+
 const statusLabels = {
   found: "In WBFonts",
   available: "Already active",
@@ -148,9 +166,11 @@ const statusLabels = {
   notFound: "Not in WBFonts",
   inApp: "Comes with the app",
   otherName: "Different name in WBFonts",
+  inactive: "Not active",
+  restart: "Restart the app to use it",
   notListed: "Not in the app's list yet",
   type1: "Type 1: Adobe apps can't use it",
   missing: "Missing",
 };
 
-module.exports = { Bridge, uniqueFonts, statusLabels, log, delay, errorText };
+module.exports = { Bridge, uniqueFonts, statusLabels, summarize, log, delay, errorText };

@@ -25,10 +25,63 @@ public partial class MainWindow
             ? string.Join(", ", activation.Fonts)
             : string.Join(", ", activation.Fonts.Take(3)) + $" and {activation.Fonts.Count - 3} more";
         ShowStatus($"Activated {fonts} for {document}{(app.Length > 0 ? " in " + app : "")}.");
+        string restart = activation.AnyOpenTypePs && activation.Client == "photoshop"
+            ? " Restart Photoshop to use the OpenType PS ones." : "";
         ((App)Application.Current).Notify(
             $"{activation.Fonts.Count} font{(activation.Fonts.Count == 1 ? "" : "s")} activated for {document}",
-            fonts + (app.Length > 0 ? $" — from your WBFonts libraries, for {app}." : " — from your WBFonts libraries."));
+            fonts + (app.Length > 0 ? $" — from your WBFonts libraries, for {app}." : " — from your WBFonts libraries.") + restart);
         AfterChange();
+    }
+
+    // ---- OpenType PS fonts and a running Photoshop --------------------------------------------------------------
+
+    public const string PhotoshopWarningKey = "warn.photoshopOpenTypePs";
+    private readonly HashSet<int> _photoshopsWarned = new();
+    private bool _photoshopWarningOpen;
+
+    /// <summary>
+    /// Photoshop reads OpenType PS (CFF) fonts only when it starts: one turned on while it runs isn't seen, and one
+    /// turned off and on again stays listed but broken ("program error", blank previews) until it restarts. So when
+    /// fonts of that kind are switched while Photoshop is open, say so: once per Photoshop session as a dialog (unless
+    /// turned off), and every time in the status bar. A plug-in's own switches are left to its panel and notification.
+    /// </summary>
+    private void OnFilesSwitched(WBFonts.Core.Activation.FilesSwitched switched)
+    {
+        if (switched.ForPlugin) return;
+        bool Cff(WBFonts.Core.Data.FaceRow f) => f.Format == WBFonts.Core.Fonts.FontFormat.OpenTypePS;
+        var on = switched.On.Where(Cff).ToList();
+        var off = switched.Off.Where(Cff).ToList();
+        if (on.Count + off.Count == 0) return;
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (_exiting) return;
+            var photoshops = System.Diagnostics.Process.GetProcessesByName("Photoshop");
+            int[] ids = photoshops.Select(p => p.Id).ToArray();
+            foreach (var p in photoshops) p.Dispose();
+            if (ids.Length == 0) return;
+
+            var names = on.Concat(off).Select(f => f.DisplayName).Distinct().ToList();
+            string list = names.Count <= 3 ? string.Join(", ", names) : string.Join(", ", names.Take(2)) + $" and {names.Count - 2} more";
+            string verb = on.Count > 0 && off.Count == 0 ? "turned on" : off.Count > 0 && on.Count == 0 ? "turned off" : "switched";
+            ShowStatus($"Photoshop is open: restart it to use the OpenType PS fonts just {verb} ({list}).");
+
+            if (_photoshopWarningOpen || ids.All(_photoshopsWarned.Contains) || _db.GetSetting(PhotoshopWarningKey) == "off") return;
+            foreach (int id in ids) _photoshopsWarned.Add(id);
+            _photoshopWarningOpen = true;
+            try
+            {
+                int choice = Dialogs.Choose(this, "Photoshop is open",
+                    $"{(names.Count == 1 ? "The font" : "Fonts")} you just {verb} ({list}) {(names.Count == 1 ? "is" : "are")} OpenType PS. " +
+                    "Photoshop reads that kind of font only when it starts, so it won't use this change until you restart it.\n\n" +
+                    "Until then, a font turned off and back on while Photoshop is open stays listed but doesn't work there: " +
+                    "its preview in the font menu is wrong, and using it gives \"Could not complete your request because of a program error\" " +
+                    "or \"Selected font failed\". Save your work, quit Photoshop and open it again.\n\n" +
+                    "TrueType fonts and InDesign aren't affected.",
+                    false, 0, "OK", "Don't warn me again");
+                if (choice == 1) _db.SetSetting(PhotoshopWarningKey, "off");
+            }
+            finally { _photoshopWarningOpen = false; }
+        });
     }
 
     private void StartAdobePluginOffer()

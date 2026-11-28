@@ -5,7 +5,7 @@
 // they are found. A font WBFonts has only under another name can be switched to, on request.
 const indesign = require("indesign");
 const { app } = indesign;
-const { Bridge, uniqueFonts, delay, errorText } = require("./bridge.js");
+const { Bridge, uniqueFonts, delay, errorText, summarize } = require("./bridge.js");
 const panel = require("./panel.js");
 
 const bridge = new Bridge("indesign");
@@ -58,28 +58,90 @@ function useMatches(doc, replacements) {
   return `Switched ${ranges} text range(s) and ${styles} style(s) to the activated font(s).`;
 }
 
-async function check() {
-  if (!app.documents.length) return { text: "Open a document to check its fonts.", kind: "idle", fonts: [] };
-  const doc = app.activeDocument;
-  const name = doc.name;
+function activeDoc() {
+  try { return app.documents.length ? app.activeDocument : null; } catch (_) { return null; }
+}
+
+/** The document's fonts, the ones InDesign calls missing (by label), and each font's InDesign name ("Family\tStyle"). */
+function documentFonts(doc) {
   const all = items(doc.fonts);
   const used = uniqueFonts(all.map(describe));
-  if (!used.length) return { document: name, text: "This document uses no fonts.", kind: "ok", fonts: [] };
-  const missingNow = () => new Set(uniqueFonts(items(doc.fonts).filter(isMissing).map(describe)).map(f => label(f).toLowerCase()));
-  let missing = missingNow();
+  const missing = new Set(uniqueFonts(all.filter(isMissing).map(describe)).map(f => label(f).toLowerCase()));
+  const idNames = new Map(used.map(f => [label(f).toLowerCase(), f.idName]));
+  return { used, missing, idNames };
+}
+
+const forBridge = used => used.map(({ idName, ...font }) => font);
+
+/** What the panel shows for each font, from WBFonts' answers and what InDesign calls missing, and the switch it can offer. */
+function describeResults(results, missing, idNames) {
+  const replacements = {};
+  const fonts = results.map(r => {
+    const font = { label: label(r), status: r.status };
+    const key = label(r).toLowerCase();
+    const isMissingHere = missing.has(key);
+    if (r.status === "found") font.status = "inactive";
+    else if (r.status === "notFound") { if (!isMissingHere) font.status = "inApp"; } // comes with InDesign or Adobe Fonts
+    else if ((r.status === "activated" || r.status === "available") && isMissingHere) {
+      const differs = r.matchPs && r.ps ? !sameName(r.matchPs, r.ps)
+        : !(sameName(r.matchFamily, r.family) && sameName(r.matchStyle, r.style));
+      if (r.type1) font.status = "type1";
+      else if (differs && r.matchFamily && idNames.get(key)) {
+        // WBFonts has this font under another name; InDesign won't use it until the text is switched to it.
+        font.status = "otherName";
+        font.note = `Active as ${r.matchPs || r.matchFamily + " " + r.matchStyle}`;
+        replacements[idNames.get(key)] = `${r.matchFamily}\t${r.matchStyle}`;
+      } else font.status = "notListed";
+    }
+    return font;
+  });
+  return { fonts, replacements };
+}
+
+function view(doc, fonts, replacements, lead) {
+  const result = { document: doc.name, fonts, ...summarize(fonts, "InDesign", lead) };
+  const renamed = Object.keys(replacements).length;
+  if (renamed) result.action = {
+    label: renamed === 1 ? "Use the activated font" : "Use the activated fonts",
+    run: async () => useMatches(doc, replacements),
+  };
+  return result;
+}
+
+function offline(doc, used, missing, error) {
+  const fonts = used.map(f => ({ label: label(f), status: missing.has(label(f).toLowerCase()) ? "missing" : "inApp" }));
+  return {
+    document: doc.name, fonts,
+    text: errorText(error) + (missing.size ? ` InDesign reports ${missing.size} font(s) missing.` : ""),
+    kind: missing.size ? "error" : "idle",
+  };
+}
+
+/** What the active document's fonts are now, without changing anything (the panel calls this every few seconds). */
+async function peek() {
+  const doc = activeDoc();
+  if (!doc) return { document: null, text: "No document open.", kind: "idle", fonts: [] };
+  const { used, missing, idNames } = documentFonts(doc);
+  if (!used.length) return { document: doc.name, text: "This document uses no fonts.", kind: "ok", fonts: [] };
+  let reply;
+  try { reply = await bridge.resolve(forBridge(used)); }
+  catch (error) { return offline(doc, used, missing, error); }
+  const { fonts, replacements } = describeResults(reply.results || [], missing, idNames);
+  return view(doc, fonts, replacements, "");
+}
+
+/** Activates what WBFonts has of the active document's fonts, then reports like peek. */
+async function check() {
+  const doc = activeDoc();
+  if (!doc) return { document: null, text: "Open a document to check its fonts.", kind: "idle", fonts: [] };
+  let { used, missing, idNames } = documentFonts(doc);
+  if (!used.length) return { document: doc.name, text: "This document uses no fonts.", kind: "ok", fonts: [] };
 
   // Every font goes to WBFonts, not only the ones InDesign reports missing: a font turned off while InDesign ran can
   // still be listed as installed. WBFonts knows whether it is really active.
   let reply;
-  try { reply = await bridge.activate(name, used.map(({ idName, ...font }) => font)); }
-  catch (error) {
-    return {
-      document: name,
-      text: errorText(error) + (missing.size ? ` InDesign reports ${missing.size} font(s) missing.` : ""),
-      kind: missing.size ? "error" : "idle",
-      fonts: used.map(f => ({ label: label(f), status: missing.has(label(f).toLowerCase()) ? "missing" : "inApp" })),
-    };
-  }
+  try { reply = await bridge.activate(doc.name, forBridge(used)); }
+  catch (error) { return offline(doc, used, missing, error); }
   const results = reply.results || [];
   const activated = results.filter(r => r.status === "activated").length;
 
@@ -89,44 +151,14 @@ async function check() {
     for (let i = 0; i < 20; i++) {
       try { if (typeof app.updateFonts === "function") app.updateFonts(); } catch (_) { }
       await delay(i === 0 ? 300 : 1000);
-      missing = missingNow();
+      missing = documentFonts(doc).missing;
       if (missing.size <= Math.max(0, before - activated)) break;
     }
     try { if (typeof doc.recompose === "function") doc.recompose(); } catch (_) { }
   }
-
-  const replacements = {};
-  const idNames = new Map(used.map(f => [label(f).toLowerCase(), f.idName]));
-  const fonts = results.map(r => {
-    const font = { label: label(r), status: r.status };
-    const stillMissing = missing.has(label(r).toLowerCase());
-    if (r.status === "notFound" && !stillMissing) font.status = "inApp"; // comes with InDesign or Adobe Fonts
-    else if ((r.status === "activated" || r.status === "available") && stillMissing) {
-      const differs = r.matchPs && r.ps ? !sameName(r.matchPs, r.ps)
-        : !(sameName(r.matchFamily, r.family) && sameName(r.matchStyle, r.style));
-      if (r.type1) font.status = "type1";
-      else if (differs && r.matchFamily && idNames.get(label(r).toLowerCase())) {
-        // WBFonts has this font under another name; InDesign won't use it until the text is switched to it.
-        font.status = "otherName";
-        font.note = `Activated as ${r.matchPs || r.matchFamily + " " + r.matchStyle}`;
-        replacements[idNames.get(label(r).toLowerCase())] = `${r.matchFamily}\t${r.matchStyle}`;
-      } else font.status = "notListed";
-    }
-    return font;
-  });
-  const good = s => s === "activated" || s === "available" || s === "inApp";
-  const renamed = fonts.filter(f => f.status === "otherName").length;
-  const problems = fonts.filter(f => !good(f.status) && f.status !== "otherName").length;
+  const { fonts, replacements } = describeResults(results, missing, idNames);
   const done = fonts.filter(f => f.status === "activated").length;
-  let text = done ? `Activated ${done} font(s).` : (renamed || problems ? "" : `All ${fonts.length} font(s) are available.`);
-  if (renamed) text += ` ${renamed} font(s) are in WBFonts under a different name; InDesign needs the text switched to them.`;
-  if (problems) text += ` ${problems} font(s) can't be used; see below.`;
-  const result = { document: name, text: text.trim(), kind: renamed || problems ? "warn" : "ok", fonts };
-  if (renamed) result.action = {
-    label: renamed === 1 ? "Use the activated font" : "Use the activated fonts",
-    run: async () => useMatches(doc, replacements),
-  };
-  return result;
+  return view(doc, fonts, replacements, done ? `Activated ${done} font(s).` : "");
 }
 
 function setup(onOpened) {
@@ -135,4 +167,7 @@ function setup(onOpened) {
   app.addEventListener("afterOpen", () => { clearTimeout(timer); timer = setTimeout(onOpened, 800); });
 }
 
-panel.start({ client: "indesign", setup, check });
+panel.start({
+  client: "indesign", setup, check, peek,
+  docKey: () => { const doc = activeDoc(); if (!doc) return null; try { return doc.id; } catch (_) { return doc.name; } },
+});

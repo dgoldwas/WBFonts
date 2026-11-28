@@ -61,8 +61,13 @@ Adobe UXP plug-ins (manifest v5) in `adobe/`, using only Adobe's public APIs and
   knows whether the font is really active, so it is asked about every font; it activates the inactive ones and
   answers `available` for the rest.
 - **Both:** a panel (Plugins › WBFonts for Photoshop / InDesign) with "Activate document fonts", a switch for
-  checking on open (kept in the plug-in's `localStorage`), and the last result for each font, problems first. It
-  can be resized (the manifest needs a `maximumSize`). Icons follow Adobe's naming: the manifest names
+  checking on open (kept in the plug-in's `localStorage`), and the active document's fonts, problems first. While
+  the panel is visible (UXP `show`/`hide`), it calls the host's `peek()` every 3 s: a `resolve` (which changes
+  nothing) for the document's fonts, read again from the document when the active document changes (Photoshop keeps
+  the text-layer fonts for 30 s otherwise; ↻ Check again reads them now). So closing the document clears the list,
+  and fonts turned off in WBFonts show as "Not active". What the panel just did ("Activated 2 font(s).") is a
+  separate message with a ✕: it goes after 15 s, or as soon as the fonts' state changes, so it never contradicts the
+  list. It can be resized (the manifest needs a `maximumSize`). Icons follow Adobe's naming: the manifest names
   `icons/panel-dark.png` with `scale: [1, 2]` and the host loads `panel-dark@1x.png` / `panel-dark@2x.png`; a missing
   file shows as a blank square. Panel icons are line drawings on transparent, light for dark themes and dark for light
   ones. The command of the same name is in the Plugins menu. Events go to `adobe-plugins.log` in the data folder.
@@ -95,6 +100,21 @@ Adobe UXP plug-ins (manifest v5) in `adobe/`, using only Adobe's public APIs and
 
 Tested on Photoshop 2027 (28.0) and InDesign 2027 (22.0) with a font in a WBFonts library that was not active: in
 both, opening a document that used it activated it, and the app then listed it as installed.
+
+**Photoshop and OpenType PS (CFF) fonts** (tested on Photoshop 2027): Photoshop picks up TrueType fonts activated
+while it runs, but reads OpenType PS fonts only when it starts. This applies however the font is added, whether
+loaded into the session with `AddFontResourceEx` or installed per user (Fonts folder plus registry). A CFF font that
+was active when Photoshop started, then turned off and on again, stays listed, but Photoshop can't use it: "program
+error", "Selected font failed", wrong previews in the font menu. So when the bridge reports `cff: true` for a font
+it activated, the Photoshop plug-in doesn't wait for it, doesn't update the text layers or offer a switch to it, and
+says to restart Photoshop. Temporary fonts stay active, so after the restart they load normally. WBFonts itself warns
+when you switch OpenType PS fonts while Photoshop.exe is running: `ActivationService.FilesSwitched` reports the files
+loaded or unloaded, and the window shows a dialog once per Photoshop process (unless `warn.photoshopOpenTypePs` is
+`off`) plus a status-bar line each time. Switches the bridge makes are marked with `ActivationService.ForPlugin` and
+skipped there, since the plug-in's panel and the notification already say to restart. InDesign doesn't
+have this problem: `app.updateFonts()` finds CFF fonts activated while it runs. Photoshop on a font WBFonts converted
+from Type 1 behaves the same as on any other CFF font; the converted file itself is fine (OTS accepts it, every
+glyph draws, and Photoshop draws it correctly after a restart).
 
 Known limits: a plug-in acts after the document opens, so the host may show its Missing Fonts dialog first (part 1
 avoids that); variable-font instances and Type 1 fonts are reported as found but may not be usable in current Adobe

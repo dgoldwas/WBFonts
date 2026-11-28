@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Shapes;
@@ -117,7 +117,11 @@ public static class Dialogs
     /// <summary>Offers named choices as buttons, the first one primary. Returns the index chosen, or -1 when cancelled.</summary>
     public static int Choose(Window? owner, string title, string message, params string[] choices) => Choose(owner, title, message, true, choices);
 
-    internal static int Choose(Window? owner, string title, string message, bool withCancel, params string[] choices)
+    internal static int Choose(Window? owner, string title, string message, bool withCancel, params string[] choices) =>
+        Choose(owner, title, message, withCancel, choices.Length - 1, choices);
+
+    /// <summary>Without a Cancel button, Esc picks <paramref name="escapeChoice"/>.</summary>
+    internal static int Choose(Window? owner, string title, string message, bool withCancel, int escapeChoice, params string[] choices)
     {
         int result = -1;
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 20, 0, 0) };
@@ -133,7 +137,7 @@ public static class Dialogs
             int index = i;
             var b = MakeButton(choices[i], i == 0);
             b.IsDefault = i == 0;
-            if (!withCancel && i == choices.Length - 1) b.IsCancel = true;
+            if (!withCancel && i == escapeChoice) b.IsCancel = true;
             b.Click += (_, _) => { result = index; dialog.DialogResult = true; };
             buttons.Children.Add(b);
         }

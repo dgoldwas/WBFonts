@@ -1,5 +1,21 @@
 # Changelog
 
+## 2026.11.28.5 — 2026-11-28
+
+### Changed
+
+- **Double-clicking a font or a family heading opens its family page at the Info tab,** instead of activating the font or opening and closing the family. Activate with the state dot at the start of the row or the buttons above the list; the arrow beside a family heading still shows its styles.
+- **New fonts are studied for Find similar in the background,** a few seconds after they're added, and at start-up for any not studied yet (Windows and Adobe fonts too). Find similar no longer stops to study hundreds of fonts the first time; if a background pass is still running, it shows that pass's progress.
+
+### Added
+
+- **The Photoshop and InDesign panel keeps up with the document.** It shows the active document's fonts as they are now, checking again every few seconds while the panel is visible. Switching or closing documents updates it, and so does turning fonts on or off in WBFonts ("Not active"). A message about what the panel just did ("Activated 2 font(s).") has a ✕ to close it, and goes after 15 seconds or as soon as the fonts change. **↻ Check again** reads the document again, for example after editing its text.
+- **A warning when OpenType PS fonts are switched while Photoshop is open.** If you turn OpenType PS fonts on or off in WBFonts while Photoshop is running, WBFonts explains that Photoshop needs a restart to use the change, and that until then a font turned off and back on misbehaves there. It asks once per Photoshop session ("Don't warn me again" turns it off); the status bar says so every time. When a Photoshop plug-in activates OpenType PS fonts, the notification says to restart Photoshop instead.
+
+### Fixed
+
+- **OpenType PS fonts in Photoshop:** "Could not complete your request because of a program error", wrong previews in the font menu, and "Selected font failed". Photoshop only reads OpenType PS (CFF) fonts when it starts, and a font of that kind turned off and on again while it runs stays broken until Photoshop restarts. TrueType fonts don't have this problem. When the plug-in activates an OpenType PS font, the panel now says "Restart Photoshop to use it" instead of "Activated", and doesn't offer to switch text to it. The fonts stay active, so after the restart they work. InDesign isn't affected.
+
 ## 2026.11.28.4 — 2026-11-28
 
 ### Added
@@ -12,6 +28,7 @@
 
 - **Deleting a set asks what happens to its fonts:** keep them in the library (only the set goes), or remove them from WBFonts as well. Fonts that are also in another set are always kept, in the library and in that set. Windows, Adobe and Google fonts are only unlinked from the library.
 - **Permanent is the highlighted activation button,** instead of Temporary, above the font list and in the details panel.
+- **The search box names what it searches:** "Search in Studio", "Search in Favorites", or "Search all fonts" on All fonts. Search has always narrowed whatever is chosen on the left; the old hint said "Search all fonts" everywhere.
 
 ## 2026.11.28.3 — 2026-11-28
 

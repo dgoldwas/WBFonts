@@ -12,6 +12,9 @@
   .status[data-kind="warn"] .dot { background-color: #e8a64a; }
   .status[data-kind="error"] .dot { background-color: #e5615a; }
   #list { margin-top: 8px; }
+  .dismiss { flex-shrink: 0; margin-left: 8px; padding: 0 2px; color: #9a9a9a; cursor: pointer; line-height: 16px; }
+  .dismiss:hover { color: #e0e0e0; }
+  #refresh { margin-top: 6px; }
   #status { flex-grow: 1; line-height: 16px; white-space: pre-wrap; }
   sp-button { width: 100%; margin-bottom: 8px; }
   .document { font-weight: bold; margin: 6px 0 4px; }
@@ -22,16 +25,21 @@
   .font .state[data-status="activated"] { color: #5cc489; }
   .font .state[data-status="notFound"], .font .state[data-status="fileMissing"], .font .state[data-status="missing"],
   .font .state[data-status="turnedOffInWindows"], .font .state[data-status="type1"] { color: #e5615a; }
-  .font .state[data-status="otherName"], .font .state[data-status="notListed"] { color: #e8a64a; }
+  .font .state[data-status="otherName"], .font .state[data-status="notListed"],
+  .font .state[data-status="restart"] { color: #e8a64a; }
   .hint { color: #9a9a9a; font-size: 11px; line-height: 15px; margin-top: 10px; }
 </style>
 </head>
 <body>
-  <div class="status" id="statusBox" data-kind="idle"><div class="dot"></div><div id="status" role="status">Ready</div></div>
+  <div class="status" id="statusBox" data-kind="idle">
+    <div class="dot"></div><div id="status" role="status">Ready</div>
+    <div id="dismiss" class="dismiss" title="Close this message" style="display: none">✕</div>
+  </div>
   <sp-button id="check" variant="cta">Activate document fonts</sp-button>
   <sp-button id="fix" variant="secondary" style="display: none">Use the activated fonts</sp-button>
   <sp-checkbox id="auto" checked>Activate fonts as documents open</sp-checkbox>
   <div id="list"></div>
+  <sp-action-button id="refresh" quiet title="Check the document's fonts again">↻ Check again</sp-action-button>
   <div class="hint">Fonts come from your WBFonts libraries and are activated Temporary. WBFonts must be running.</div>
   <script src="main.js"></script>
 </body>

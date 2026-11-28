@@ -144,7 +144,7 @@ Everything WBFonts knows (libraries, sets, tags, favourites and which fonts are 
 | Keep active | Ctrl+Shift+O | Re-applied each time WBFonts starts |
 | Deactivate | Ctrl+K | |
 
-Double-click a font to toggle it. A file's faces always switch together, so activating one face of a collection activates the rest.
+Click the dot at the start of a row to choose Permanent, Temporary or Disabled; double-clicking a font or family opens its family page. A file's faces always switch together, so activating one face of a collection activates the rest.
 
 Windows forgets activated fonts at sign-out. *Keep active* works by turning them back on when WBFonts starts, so turn on **Start WBFonts when I sign in** in Settings if you use it; WBFonts offers this the first time.
 
@@ -178,7 +178,7 @@ Right-click fonts under **Windows Fonts** and choose **Turn off in Windows…**.
 
 Select a font and choose **Find similar fonts**. The list becomes the 200 closest matches across every library, most alike first.
 
-The first search studies every font once and stores the result, which takes a few minutes for a large library. After that searches are instant, and only newly added fonts need studying.
+WBFonts studies each font's letterforms once and stores the result, in the background: a few seconds after fonts are added, and at start-up for any it hasn't studied yet (Windows and Adobe fonts too). So searches are normally instant. If you search while it's still studying a large library, the search waits for it and shows its progress.
 
 ### Glyph browser
 

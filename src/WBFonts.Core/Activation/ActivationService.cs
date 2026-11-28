@@ -1,4 +1,4 @@
-using WBFonts.Core.Data;
+﻿using WBFonts.Core.Data;
 using WBFonts.Core.Fonts;
 
 namespace WBFonts.Core.Activation;
@@ -47,6 +47,27 @@ public sealed class ActivationService(Database db, IFontLoader loader, ISessionM
     /// <summary>Raised after any change in what WBFonts has active.</summary>
     public event Action? Changed;
 
+    /// <summary>
+    /// Raised (on the calling thread) after font files were loaded into or taken out of Windows by
+    /// <see cref="Activate"/> or <see cref="Deactivate"/>: one face per file, and whether a plug-in asked for it.
+    /// </summary>
+    public event Action<FilesSwitched>? FilesSwitched;
+
+    [ThreadStatic] private static bool t_forPlugin;
+
+    /// <summary>Runs <paramref name="work"/> marking the switches it makes as asked for by a plug-in (see <see cref="FilesSwitched"/>).</summary>
+    public static T ForPlugin<T>(Func<T> work)
+    {
+        t_forPlugin = true;
+        try { return work(); }
+        finally { t_forPlugin = false; }
+    }
+
+    private void RaiseSwitched(List<FaceRow> on, List<FaceRow> off)
+    {
+        if (on.Count + off.Count > 0) FilesSwitched?.Invoke(new FilesSwitched(on, off, t_forPlugin));
+    }
+
     public static string ActivationString(string path, string? companion) =>
         companion is not null && Path.GetExtension(path).Equals(".pfb", StringComparison.OrdinalIgnoreCase)
             ? companion + "|" + path : path;
@@ -61,6 +82,8 @@ public sealed class ActivationService(Database db, IFontLoader loader, ISessionM
         if (mode is not (ActivationMode.Temporary or ActivationMode.Permanent))
             throw new ArgumentException("Fonts can be activated temporarily or permanently.", nameof(mode));
         var issues = new List<ActivationIssue>();
+        var on = new List<FaceRow>();
+        var off = new List<FaceRow>();
         int changed = 0;
         foreach (var group in db.GetFacesByIds(faceIds).GroupBy(f => f.FileId))
         {
@@ -94,17 +117,19 @@ public sealed class ActivationService(Database db, IFontLoader loader, ISessionM
                 var blockers = faces.SelectMany(f => db.FindByPostScriptName(f.PostScriptName))
                     .Where(o => o.FileId != first.FileId && (o.Activation is ActivationMode.Temporary or ActivationMode.Permanent))
                     .GroupBy(o => o.FileId).Select(g => g.First()).ToList();
-                foreach (var b in blockers) { Unload(b); changed++; }
+                foreach (var b in blockers) { Unload(b); off.Add(b); changed++; }
             }
 
             if (loader.Add(ActivationString(first.FilePath, first.CompanionPath)) > 0)
             {
                 db.SetFileActivation(first.FileId, mode);
+                on.Add(first);
                 changed++;
             }
             else issues.Add(new(first, ActivationProblem.LoadFailed));
         }
         Finish(changed);
+        RaiseSwitched(on, off);
         return new ActivationResult(changed, issues);
     }
 
@@ -126,6 +151,7 @@ public sealed class ActivationService(Database db, IFontLoader loader, ISessionM
     public ActivationResult Deactivate(IReadOnlyCollection<long> faceIds)
     {
         var issues = new List<ActivationIssue>();
+        var off = new List<FaceRow>();
         int changed = 0;
         foreach (var group in db.GetFacesByIds(faceIds).GroupBy(f => f.FileId))
         {
@@ -133,9 +159,11 @@ public sealed class ActivationService(Database db, IFontLoader loader, ISessionM
             if (first.IsReadOnly) { issues.Add(new(first, ActivationProblem.ReadOnly)); continue; }
             if (first.Activation is not (ActivationMode.Temporary or ActivationMode.Permanent)) continue;
             Unload(first);
+            off.Add(first);
             changed++;
         }
         Finish(changed);
+        RaiseSwitched(new List<FaceRow>(), off);
         return new ActivationResult(changed, issues);
     }
 
@@ -236,3 +264,6 @@ public sealed class ActivationService(Database db, IFontLoader loader, ISessionM
         Changed?.Invoke();
     }
 }
+
+/// <summary>Font files just loaded into (<see cref="On"/>) or taken out of (<see cref="Off"/>) Windows, one face each.</summary>
+public sealed record FilesSwitched(IReadOnlyList<FaceRow> On, IReadOnlyList<FaceRow> Off, bool ForPlugin);

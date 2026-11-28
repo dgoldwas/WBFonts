@@ -231,12 +231,14 @@ public sealed class FontBridge : IDisposable
                 try
                 {
                     if (op == "resolve") return Results(_finder.Find(fonts), activated: null);
-                    var result = _finder.ActivateFor(fonts);
+                    var result = WBFonts.Core.Activation.ActivationService.ForPlugin(() => _finder.ActivateFor(fonts));
                     var reply = Results(result.Matches, result.Activated);
                     if (result.Problems.Count > 0) reply["problems"] = new JsonArray(result.Problems.Select(p => (JsonNode?)p).ToArray());
-                    var names = result.Matches.Where(m => m.Status == FindStatus.Found && m.Face is not null)
-                        .Select(m => m.Face!.FullName).Distinct().ToList();
-                    if (names.Count > 0) Activated?.Invoke(new BridgeActivation(Text(request, "document") ?? "", client, names));
+                    var activated = result.Matches.Where(m => m.Status == FindStatus.Found && m.Face is not null).ToList();
+                    var names = activated.Select(m => m.Face!.FullName).Distinct().ToList();
+                    if (names.Count > 0)
+                        Activated?.Invoke(new BridgeActivation(Text(request, "document") ?? "", client, names,
+                            activated.Any(m => m.Face!.Format == FontFormat.OpenTypePS)));
                     return reply;
                 }
                 finally { _work.Release(); }
@@ -272,6 +274,8 @@ public sealed class FontBridge : IDisposable
                 item["matchFamily"] = m.Face.Family;
                 item["matchStyle"] = m.Face.Style;
                 item["how"] = m.How;
+                // Photoshop loads OpenType PS (CFF) fonts only when it starts, so the plug-in needs the format too.
+                item["cff"] = m.Face.Format == FontFormat.OpenTypePS;
             }
             list.Add(item);
         }
@@ -289,4 +293,4 @@ public sealed class FontBridge : IDisposable
 }
 
 /// <summary>Fonts a plug-in had WBFonts activate for a document.</summary>
-public sealed record BridgeActivation(string Document, string Client, IReadOnlyList<string> Fonts);
+public sealed record BridgeActivation(string Document, string Client, IReadOnlyList<string> Fonts, bool AnyOpenTypePs = false);

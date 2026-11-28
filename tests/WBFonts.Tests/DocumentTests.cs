@@ -152,6 +152,8 @@ public class FontBridgeTests
         var activate = await Ask(ws, new JsonObject { ["id"] = 3, ["op"] = "activate", ["document"] = "poster.indd", ["fonts"] = fonts.DeepClone() });
         Assert.Equal(1, activate["activated"]!.GetValue<int>());
         Assert.Equal("activated", activate["results"]![0]!["status"]!.GetValue<string>());
+        Assert.Equal("AlphaSans-Bold", activate["results"]![0]!["matchPs"]!.GetValue<string>());
+        Assert.False(activate["results"]![0]!["cff"]!.GetValue<bool>()); // TrueType: Photoshop picks it up without a restart
         Assert.Equal(ActivationMode.Temporary, t.Engine.Database.GetFaces(new FaceQuery()).Single().Activation);
         Assert.NotNull(raised); // the event names what was activated, for the notification
         Assert.Equal(("poster.indd", "photoshop"), (raised!.Document, raised.Client));
@@ -248,5 +250,32 @@ public class AdobePluginTests
         var id = AdobePlugins.Manifest(AdobeHost.InDesign);
         Assert.NotEqual(ps.Id, id.Id);
         Assert.NotEqual(ps.Name, id.Name);
+    }
+}
+
+public class FilesSwitchedTests
+{
+    [Fact]
+    public void Switching_fonts_reports_the_files_and_whether_a_plug_in_asked()
+    {
+        // The window warns about OpenType PS fonts switched while Photoshop runs, but not for a plug-in's own switches.
+        using var t = new TestEngine();
+        var lib = t.Engine.EnsureDefaultLibrary();
+        TestFont.Write(t.Fonts, "a.ttf", "Alpha Sans", "Bold", psName: "AlphaSans-Bold");
+        t.Engine.Library.Import(lib.Id, new[] { t.Fonts }, copyToVault: false);
+        long id = t.Engine.Database.GetFaces(new FaceQuery()).Single().Id;
+        var seen = new List<FilesSwitched>();
+        t.Engine.Activation.FilesSwitched += seen.Add;
+
+        t.Engine.Activation.Activate(new[] { id }, ActivationMode.Temporary);
+        ActivationService.ForPlugin(() => t.Engine.Activation.Deactivate(new[] { id }));
+        t.Engine.Activation.Deactivate(new[] { id }); // nothing left to switch: no event
+
+        Assert.Equal(2, seen.Count);
+        Assert.Equal("AlphaSans-Bold", seen[0].On.Single().PostScriptName);
+        Assert.Empty(seen[0].Off);
+        Assert.False(seen[0].ForPlugin);
+        Assert.Equal("AlphaSans-Bold", seen[1].Off.Single().PostScriptName);
+        Assert.True(seen[1].ForPlugin);
     }
 }

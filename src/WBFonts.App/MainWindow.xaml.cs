@@ -126,6 +126,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
         _searchTimer.Tick += (_, _) => { _searchTimer.Stop(); ReloadCurrent(); };
         _engine.Activation.Changed += OnActivationChanged;
+        _engine.Activation.FilesSwitched += OnFilesSwitched;
         _engine.AdobeFontsChanged += OnAdobeFontsChanged;
 
         BuildNavigation();
@@ -159,6 +160,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     {
         _exiting = true;
         _engine.Activation.Changed -= OnActivationChanged;
+        _engine.Activation.FilesSwitched -= OnFilesSwitched;
         _engine.AdobeFontsChanged -= OnAdobeFontsChanged;
         Theme.Changed -= OnThemeChanged;
         _searchTimer.Stop();
@@ -186,6 +188,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
                 : $"Windows fonts: {system.Total} files. Adobe Creative Cloud font sync was not found.");
             bool stale = !DateTime.TryParse(_db.GetSetting("google.catalogue.refreshed"), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var when)
                          || DateTime.UtcNow - when > TimeSpan.FromDays(7);
+            StudyNewFonts(); // Windows and Adobe fonts, and anything added before this version, get studied too
             if (stale) { await _engine.GoogleFonts.RefreshCatalogueAsync(); BuildNavigation(); }
         }
         catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or TaskCanceledException or InvalidDataException or IOException or System.Text.Json.JsonException)
@@ -526,12 +529,15 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         LoadFaces();
     }
 
-    /// <summary>Clicking a family heading selects all of its styles (Ctrl adds them to the selection, or removes them if already selected); double-clicking opens or closes it.</summary>
+    /// <summary>
+    /// Clicking a family heading selects all of its styles (Ctrl adds them to the selection, or removes them if already
+    /// selected); double-clicking opens the family page at the Info tab. The arrow beside it opens or closes the heading.
+    /// </summary>
     private void OnFamilyHeaderMouseDown(object sender, MouseButtonEventArgs e)
     {
         if (sender is not FrameworkElement { DataContext: FamilyGroup group }) return;
         e.Handled = true;
-        if (e.ClickCount == 2) { group.IsExpanded = !group.IsExpanded; return; }
+        if (e.ClickCount == 2) { OpenFamily(group.Faces, null, TabInfo); return; }
         bool ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
         if ((Keyboard.Modifiers & ModifierKeys.Shift) != 0 && SelectRangeTo(null, group)) { FaceList.Focus(); return; }
         SetAnchor(null, group);
@@ -710,8 +716,9 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     {
         // Only a double-click on a font's row; a family heading handles its own.
         if (e.OriginalSource is not DependencyObject source || ItemsControl.ContainerFromElement(FaceList, source) is not ListViewItem) return;
-        if (FaceList.SelectedItem is not FaceItem item || item.Row.IsReadOnly) return;
-        if (item.Row.IsActive) Deactivate(); else Activate(ActivationMode.Temporary);
+        // Double-clicking a font opens its family page at the Info tab; activating is the state dot's and the buttons' job.
+        if (FaceList.SelectedItem is not FaceItem item) return;
+        OpenFamily(FamilyFacesInList(item), item, TabInfo);
     }
 
     private void OnFaceListKeyDown(object sender, KeyEventArgs e)
@@ -1011,6 +1018,15 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         BuildNavigation();
         LoadFaces();
         UpdateCounts();
+        StudyNewFonts();
+    }
+
+    /// <summary>Works out the shapes of fonts not studied yet, in the background, so Find similar doesn't have to wait.</summary>
+    private void StudyNewFonts()
+    {
+        if (_exiting) return;
+        try { _similarity.StudyInBackground(_lifetime.Token); }
+        catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException or Microsoft.Data.Sqlite.SqliteException) { }
     }
 
     private void UpdateCounts()
@@ -1829,7 +1845,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             // The first search draws a few letters of every font once; later searches reuse that.
             _busy = true;
             Progress.Visibility = Visibility.Visible;
-            ShowStatus($"Studying the shapes of {pending:N0} fonts (this happens once)…");
+            ShowStatus($"Studying the shapes of {pending:N0} fonts (new fonts are studied in the background)…");
             try { await _similarity.EnsureAsync(ProgressReporter("Studying")); }
             catch (Exception ex) when (ex is InvalidOperationException or System.IO.IOException or Microsoft.Data.Sqlite.SqliteException or OperationCanceledException)
             {

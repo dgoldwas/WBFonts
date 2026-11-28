@@ -628,7 +628,7 @@
                           <StackPanel>
                             <Border x:Name="Hd" DataContext="{Binding Name}" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" CornerRadius="9"
                                     Padding="0,6" Margin="0,0,0,1" MinHeight="52" MouseLeftButtonDown="OnFamilyHeaderMouseDown" MouseRightButtonDown="OnFamilyHeaderRightClick"
-                                    ToolTip="Click to select the family; double-click or use the arrow to show its styles">
+                                    ToolTip="Click to select the family; double-click to open its family page; the arrow shows its styles">
                               <Grid>
                                 <Grid.ColumnDefinitions>
                                   <ColumnDefinition Width="26" />
