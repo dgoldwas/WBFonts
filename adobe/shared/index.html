@@ -21,13 +21,15 @@
   .font .state { flex-shrink: 0; color: #9a9a9a; }
   .font .state[data-status="activated"] { color: #5cc489; }
   .font .state[data-status="notFound"], .font .state[data-status="fileMissing"], .font .state[data-status="missing"],
-  .font .state[data-status="turnedOffInWindows"] { color: #e5615a; }
+  .font .state[data-status="turnedOffInWindows"], .font .state[data-status="type1"] { color: #e5615a; }
+  .font .state[data-status="otherName"], .font .state[data-status="notListed"] { color: #e8a64a; }
   .hint { color: #9a9a9a; font-size: 11px; line-height: 15px; margin-top: 10px; }
 </style>
 </head>
 <body>
   <div class="status" id="statusBox" data-kind="idle"><div class="dot"></div><div id="status" role="status">Ready</div></div>
   <sp-button id="check" variant="cta">Activate document fonts</sp-button>
+  <sp-button id="fix" variant="secondary" style="display: none">Use the activated fonts</sp-button>
   <sp-checkbox id="auto" checked>Activate fonts as documents open</sp-checkbox>
   <div id="list"></div>
   <div class="hint">Fonts come from your WBFonts libraries and are activated Temporary. WBFonts must be running.</div>

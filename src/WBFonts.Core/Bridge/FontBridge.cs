@@ -262,7 +262,17 @@ public sealed class FontBridge : IDisposable
                 _ => "notFound",
             };
             var item = new JsonObject { ["ps"] = m.Wanted.PostScriptName, ["family"] = m.Wanted.Family, ["style"] = m.Wanted.Style, ["status"] = status };
-            if (m.Face is not null) { item["name"] = m.Face.FullName; item["type1"] = m.IsType1; }
+            if (m.Face is not null)
+            {
+                item["name"] = m.Face.FullName;
+                item["type1"] = m.IsType1;
+                // The face WBFonts chose may have a different PostScript name (matched ignoring spacing and case, or by
+                // family and style). Adobe apps look fonts up by exact name, so the plug-ins need to know.
+                item["matchPs"] = m.Face.PostScriptName;
+                item["matchFamily"] = m.Face.Family;
+                item["matchStyle"] = m.Face.Style;
+                item["how"] = m.How;
+            }
             list.Add(item);
         }
         var reply = new JsonObject { ["ok"] = true, ["results"] = list };

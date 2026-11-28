@@ -1,5 +1,20 @@
 # Changelog
 
+## 2026.11.28.3 — 2026-11-28
+
+### Changed
+
+- **The search box is at the top of the font list,** above the library's name, instead of in the title bar.
+
+### Fixed
+
+- **A font the plug-in reported as "Activated" still showed as missing in Photoshop** (in brackets in the font menu). WBFonts had matched it to a font in your library that has a slightly different PostScript name, such as `Badhouse-Bold` for a document that asks for `BadhouseBold`. Adobe apps only accept the exact name. The panel now says "Activated as Badhouse-Bold" and offers **Use the activated font**, which switches the document's text to it. In Photoshop, layers that mix several fonts are left for Type › Manage Missing Fonts; in InDesign, styles and text are both switched.
+- **The panel's icon was still a blank square.** Photoshop and InDesign add "@1x" and "@2x" to an icon's file name, so the icons are now named that way.
+
+### Added
+
+- **The panel names problems more precisely:** a PostScript Type 1 font (which Adobe apps no longer load), and a font Photoshop hasn't listed yet.
+
 ## 2026.11.28.2 — 2026-11-28
 
 ### Fixed

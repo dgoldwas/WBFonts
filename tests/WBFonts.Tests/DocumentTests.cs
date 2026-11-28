@@ -202,7 +202,7 @@ public class AdobePluginTests
         Assert.EndsWith(".ccx", package);
         using var zip = ZipFile.OpenRead(package);
         var names = zip.Entries.Select(e => e.FullName).ToHashSet();
-        foreach (string name in new[] { "manifest.json", "index.html", "main.js", "bridge.js", "panel.js", "wbfonts.json", "icons/plugin-48.png", "icons/panel-dark-23.png", "icons/panel-light-46.png" })
+        foreach (string name in new[] { "manifest.json", "index.html", "main.js", "bridge.js", "panel.js", "wbfonts.json", "icons/plugin@1x.png", "icons/panel-dark@1x.png", "icons/panel-light@2x.png" })
             Assert.Contains(name, names);
 
         JsonNode Read(string name)
@@ -216,9 +216,14 @@ public class AdobePluginTests
         Assert.Matches(@"^\d{1,2}\.\d{1,2}\.\d{1,2}$", manifest["version"]!.GetValue<string>());
         var domains = manifest["requiredPermissions"]!["network"]!["domains"]!.AsArray().Select(d => d!.GetValue<string>()).ToList();
         Assert.Contains($"ws://localhost:{FontBridge.DefaultPort}", domains);
-        // Every file the manifest names is in the package.
+        // Every icon the manifest names is in the package. Adobe apps add "@1x" or "@2x" for each scale to the path, and
+        // show a blank square when that file is missing.
         foreach (var icon in manifest["icons"]!.AsArray().Concat(manifest["entrypoints"]![0]!["icons"]!.AsArray()))
-            Assert.Contains(icon!["path"]!.GetValue<string>(), names);
+        {
+            string path = icon!["path"]!.GetValue<string>();
+            foreach (var scale in icon["scale"]!.AsArray())
+                Assert.Contains(Path.ChangeExtension(path, null) + $"@{scale!.GetValue<int>()}x" + Path.GetExtension(path), names);
+        }
         Assert.Equal(Path.GetFullPath(t.Root), Read("wbfonts.json")["dataFolder"]!.GetValue<string>());
     }
 

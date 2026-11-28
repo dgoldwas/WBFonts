@@ -62,9 +62,17 @@ Adobe UXP plug-ins (manifest v5) in `adobe/`, using only Adobe's public APIs and
   answers `available` for the rest.
 - **Both:** a panel (Plugins › WBFonts for Photoshop / InDesign) with "Activate document fonts", a switch for
   checking on open (kept in the plug-in's `localStorage`), and the last result for each font, problems first. It
-  can be resized. Panel icons are line drawings on transparent (light for dark themes, dark for light themes),
-  because the host draws a solid icon as a blank square. The command of the same name is in the Plugins menu.
-  Events go to `adobe-plugins.log` in the data folder.
+  can be resized (the manifest needs a `maximumSize`). Icons follow Adobe's naming: the manifest names
+  `icons/panel-dark.png` with `scale: [1, 2]` and the host loads `panel-dark@1x.png` / `panel-dark@2x.png`; a missing
+  file shows as a blank square. Panel icons are line drawings on transparent, light for dark themes and dark for light
+  ones. The command of the same name is in the Plugins menu. Events go to `adobe-plugins.log` in the data folder.
+- **Same font, different name:** WBFonts may match a document's font by its name ignoring spacing and case
+  (`BadhouseBold` to `Badhouse-Bold`) or by family and style. The bridge reports the face it chose (`matchPs`,
+  `matchFamily`, `matchStyle`, `how`), but Adobe apps look fonts up by exact name, so activating it doesn't fix the
+  document. The plug-in shows "Activated as …" and offers **Use the activated font(s)**, which changes the document:
+  Photoshop sets `textItem.characterStyle.font` on text layers that use only that font (layers that mix fonts are
+  counted and left for Type › Manage Missing Fonts); InDesign changes the applied font of paragraph and character
+  styles, then runs find/change on `appliedFont` across the text. It is never done on open, only when asked.
 - **Telling the person:** when a plug-in has WBFonts activate fonts, WBFonts shows a Windows notification naming the
   fonts and the document, and says so in its status bar.
 - **Finding WBFonts:** the package's `wbfonts.json` holds the data folder WBFonts had when it built it; else

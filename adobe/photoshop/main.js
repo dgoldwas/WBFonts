@@ -1,8 +1,8 @@
 // WBFonts for Photoshop: activates the fonts a document's text layers use, from your WBFonts libraries.
 //
-// On open (and from the panel or Plugins menu) it lists the fonts the text layers use, compares them with the fonts
-// Photoshop has, asks WBFonts to activate the missing ones, waits until Photoshop sees them, then updates the text
-// layers (Type > Update All Text Layers).
+// On open (and from the panel or Plugins menu) it lists the fonts the text layers use, asks WBFonts to activate the
+// ones in your libraries that aren't active, waits until Photoshop sees them, then updates the text layers
+// (Type > Update All Text Layers). A font WBFonts has only under another PostScript name can be switched to, on request.
 const { app, action, core } = require("photoshop");
 const { Bridge, uniqueFonts, delay, errorText } = require("./bridge.js");
 const panel = require("./panel.js");
@@ -10,35 +10,34 @@ const panel = require("./panel.js");
 const bridge = new Bridge("photoshop");
 const quiet = { dialogOptions: "dontDisplay" };
 
-function textLayerIds(layers, ids = []) {
+function textLayers(layers, found = []) {
   for (const layer of layers || []) {
-    if (layer.kind === "text" || String(layer.kind).toLowerCase() === "text") ids.push(layer.id);
-    if (layer.layers && layer.layers.length) textLayerIds(layer.layers, ids);
+    if (layer.kind === "text" || String(layer.kind).toLowerCase() === "text") found.push(layer);
+    if (layer.layers && layer.layers.length) textLayers(layer.layers, found);
   }
-  return ids;
+  return found;
 }
 
-/** The fonts the document's text layers use: [{ ps, family, style }]. */
-async function documentFonts(doc) {
-  const ids = textLayerIds(doc.layers);
-  if (!ids.length) return [];
-  const replies = await action.batchPlay(ids.map(id => ({
+/** Each text layer with the fonts its text uses: [{ layer, fonts: [{ ps, family, style }] }]. */
+async function layerFonts(doc) {
+  const layers = textLayers(doc.layers);
+  if (!layers.length) return [];
+  const replies = await action.batchPlay(layers.map(layer => ({
     _obj: "get",
-    _target: [{ _property: "textKey" }, { _ref: "layer", _id: id }, { _ref: "document", _id: doc.id }],
+    _target: [{ _property: "textKey" }, { _ref: "layer", _id: layer.id }, { _ref: "document", _id: doc.id }],
     _options: quiet,
   })), {});
-  const fonts = [];
-  for (const reply of replies) {
-    const text = reply && reply.textKey;
-    if (!text) continue;
-    for (const range of text.textStyleRange || []) {
+  return layers.map((layer, i) => {
+    const text = replies[i] && replies[i].textKey;
+    const fonts = [];
+    for (const range of (text && text.textStyleRange) || []) {
       const style = range.textStyle || {};
-      if (style.fontPostScriptName || style.fontName)
+      // Photoshop's placeholder for an empty selection is never a real font.
+      if ((style.fontPostScriptName || style.fontName) && style.fontPostScriptName !== "AdobeInvisFont")
         fonts.push({ ps: style.fontPostScriptName || undefined, family: style.fontName || undefined, style: style.fontStyleName || undefined });
     }
-  }
-  // Photoshop's placeholder for an empty selection is never a real font.
-  return uniqueFonts(fonts).filter(f => f.ps !== "AdobeInvisFont");
+    return { layer, fonts: uniqueFonts(fonts) };
+  });
 }
 
 /** The PostScript names of every font Photoshop can use now. */
@@ -56,12 +55,42 @@ async function installedFonts() {
 }
 
 const label = f => f.ps || [f.family, f.style].filter(Boolean).join(" ");
+const sameName = (a, b) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
+
+async function updateTextLayers(doc) {
+  if (!app.activeDocument || app.activeDocument.id !== doc.id) return;
+  try {
+    await core.executeAsModal(() => action.batchPlay([{ _obj: "updateLayouts", _options: quiet }], {}),
+      { commandName: "Update text layers for activated fonts" });
+  } catch (_) { /* another modal operation is running; the layers update when they are next edited */ }
+}
+
+/**
+ * Sets the activated font on the text layers that use a font only by another name. A layer that mixes fonts can't be
+ * changed through Photoshop's API without losing its other formatting, so those are left and counted.
+ */
+async function useMatches(doc, replacements) {
+  const layers = await layerFonts(doc);
+  let changed = 0, mixed = 0;
+  await core.executeAsModal(async () => {
+    for (const { layer, fonts } of layers) {
+      const targets = fonts.filter(f => f.ps && replacements[f.ps]);
+      if (!targets.length) continue;
+      if (fonts.length > 1) { mixed++; continue; }
+      layer.textItem.characterStyle.font = replacements[targets[0].ps];
+      changed++;
+    }
+  }, { commandName: "Use fonts activated by WBFonts" });
+  let text = `Changed ${changed} text layer(s) to the activated font(s).`;
+  if (mixed) text += ` ${mixed} layer(s) use several fonts; change those with Type › Manage Missing Fonts.`;
+  return text;
+}
 
 async function check() {
   const doc = app.activeDocument;
   if (!doc) return { text: "Open a document to check its fonts.", kind: "idle", fonts: [] };
   const name = doc.title || doc.name;
-  const used = await documentFonts(doc);
+  const used = uniqueFonts([].concat(...(await layerFonts(doc)).map(l => l.fonts)));
   if (!used.length) return { document: name, text: "This document has no text layers.", kind: "ok", fonts: [] };
 
   const installed = await installedFonts();
@@ -79,32 +108,50 @@ async function check() {
     };
   }
   const results = reply.results || [];
-  // A font WBFonts doesn't have may still come with Photoshop or another Adobe app; then nothing is wrong.
-  const status = r => (r.status === "notFound" && r.ps && installed.has(r.ps)) ? "inApp" : r.status;
-  const fonts = results.map(r => ({ label: label(r), status: status(r) }));
-  const activated = results.filter(r => r.status === "activated" && r.ps).map(r => r.ps);
+  const activated = results.filter(r => r.status === "activated").length;
 
-  if (activated.length) {
-    // Photoshop picks up new fonts a moment after Windows announces them; one it listed already (stale) needs the
-    // same moment to load its file again.
-    let seen = installed;
-    for (let i = 0; i < 40 && activated.some(ps => !seen.has(ps)); i++) {
+  // Photoshop picks up new fonts a moment after Windows announces them; one it listed already (stale) needs the same
+  // moment to load its file again. It looks fonts up by exact PostScript name, so wait for the names WBFonts chose.
+  let seen = installed;
+  const expected = results.filter(r => r.status === "activated" && r.matchPs).map(r => r.matchPs);
+  if (activated) {
+    for (let i = 0; i < 40 && expected.some(ps => !seen.has(ps)); i++) {
       await delay(500);
       seen = await installedFonts();
     }
     await delay(500);
-    if (app.activeDocument && app.activeDocument.id === doc.id) {
-      try {
-        await core.executeAsModal(() => action.batchPlay([{ _obj: "updateLayouts", _options: quiet }], {}),
-          { commandName: "Update text layers for activated fonts" });
-      } catch (_) { /* another modal operation is running; the layers update when they are next edited */ }
-    }
+    await updateTextLayers(doc);
   }
-  const problems = fonts.filter(f => f.status !== "activated" && f.status !== "available" && f.status !== "inApp").length;
-  const text = activated.length
-    ? `Activated ${activated.length} font(s)` + (problems ? `; ${problems} can't be found.` : ".")
-    : problems ? `${problems} of ${fonts.length} font(s) can't be found in WBFonts or Photoshop.` : `All ${fonts.length} font(s) are available.`;
-  return { document: name, text, kind: problems ? "warn" : "ok", fonts };
+
+  const replacements = {};
+  const fonts = results.map(r => {
+    const font = { label: label(r), status: r.status };
+    const usable = r.status === "activated" || r.status === "available";
+    if (r.status === "notFound" && r.ps && seen.has(r.ps)) font.status = "inApp"; // comes with Photoshop
+    else if (usable && r.ps && !seen.has(r.ps)) {
+      if (r.type1) { font.status = "type1"; }
+      else if (r.matchPs && !sameName(r.matchPs, r.ps) && seen.has(r.matchPs)) {
+        // WBFonts has this font under another PostScript name; Photoshop won't use it until the text is switched to it.
+        font.status = "otherName";
+        font.note = `Activated as ${r.matchPs}`;
+        replacements[r.ps] = r.matchPs;
+      } else font.status = "notListed";
+    }
+    return font;
+  });
+  const good = s => s === "activated" || s === "available" || s === "inApp";
+  const renamed = fonts.filter(f => f.status === "otherName").length;
+  const problems = fonts.filter(f => !good(f.status) && f.status !== "otherName").length;
+  const done = fonts.filter(f => f.status === "activated").length;
+  let text = done ? `Activated ${done} font(s).` : (renamed || problems ? "" : `All ${fonts.length} font(s) are available.`);
+  if (renamed) text += ` ${renamed} font(s) are in WBFonts under a different name; Photoshop needs the text switched to them.`;
+  if (problems) text += ` ${problems} font(s) can't be used; see below.`;
+  const result = { document: name, text: text.trim(), kind: renamed || problems ? "warn" : "ok", fonts };
+  if (renamed) result.action = {
+    label: renamed === 1 ? "Use the activated font" : "Use the activated fonts",
+    run: () => useMatches(doc, replacements),
+  };
+  return result;
 }
 
 function setup(onOpened) {

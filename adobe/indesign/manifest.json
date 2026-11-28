@@ -2,7 +2,7 @@
   "manifestVersion": 5,
   "id": "com.warmbutter.wbfonts.indesign",
   "name": "WBFonts for InDesign",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "main": "index.html",
   "host": {
     "app": "ID",
@@ -12,26 +12,9 @@
     {
       "width": 48,
       "height": 48,
-      "path": "icons/plugin-48.png",
+      "path": "icons/plugin.png",
       "scale": [
-        1
-      ],
-      "theme": [
-        "darkest",
-        "dark",
-        "medium",
-        "light",
-        "lightest"
-      ],
-      "species": [
-        "generic"
-      ]
-    },
-    {
-      "width": 48,
-      "height": 48,
-      "path": "icons/plugin-96.png",
-      "scale": [
+        1,
         2
       ],
       "theme": [
@@ -69,21 +52,9 @@
         {
           "width": 23,
           "height": 23,
-          "path": "icons/panel-dark-23.png",
+          "path": "icons/panel-dark.png",
           "scale": [
-            1
-          ],
-          "theme": [
-            "darkest",
-            "dark",
-            "medium"
-          ]
-        },
-        {
-          "width": 23,
-          "height": 23,
-          "path": "icons/panel-dark-46.png",
-          "scale": [
+            1,
             2
           ],
           "theme": [
@@ -95,20 +66,9 @@
         {
           "width": 23,
           "height": 23,
-          "path": "icons/panel-light-23.png",
+          "path": "icons/panel-light.png",
           "scale": [
-            1
-          ],
-          "theme": [
-            "light",
-            "lightest"
-          ]
-        },
-        {
-          "width": 23,
-          "height": 23,
-          "path": "icons/panel-light-46.png",
-          "scale": [
+            1,
             2
           ],
           "theme": [

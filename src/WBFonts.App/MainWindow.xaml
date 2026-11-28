@@ -206,46 +206,6 @@
           <MenuItem Header="_About WBFonts" Click="OnAbout" />
         </MenuItem>
       </Menu>
-      <!-- Search: what to search on the left, the clear button on the right (Esc clears too). -->
-      <Border x:Name="SearchFieldBox" Grid.Column="2" MaxWidth="560" Margin="16,0" Height="34" CornerRadius="10" BorderThickness="1"
-              shell:WindowChrome.IsHitTestVisibleInChrome="True">
-        <Border.Style>
-          <Style TargetType="Border">
-            <Setter Property="Background" Value="{DynamicResource WellBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource WellBorderBrush}" />
-            <Style.Triggers>
-              <DataTrigger Binding="{Binding IsKeyboardFocused, ElementName=SearchBox}" Value="True">
-                <Setter Property="BorderBrush" Value="{DynamicResource AccentInkBrush}" />
-              </DataTrigger>
-            </Style.Triggers>
-          </Style>
-        </Border.Style>
-        <DockPanel LastChildFill="True">
-          <Button x:Name="SearchScopeButton" DockPanel.Dock="Left" Style="{StaticResource QuietButton}" Height="30" Padding="11,0,9,0" Margin="1,0,0,0"
-                  Click="OnSearchScopeClick" ToolTip="Choose what to search" AutomationProperties.Name="Search in: All fields">
-            <StackPanel Orientation="Horizontal">
-              <TextBlock x:Name="SearchScopeText" Text="All" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
-              <TextBlock FontFamily="{StaticResource Icons}" FontSize="9" Text="&#xE70D;" Margin="7,1,0,0" VerticalAlignment="Center" />
-            </StackPanel>
-          </Button>
-          <Border DockPanel.Dock="Left" Width="1" Height="18" Background="{DynamicResource OutlineStrongBrush}" Opacity="0.35" VerticalAlignment="Center" />
-          <TextBlock DockPanel.Dock="Left" FontFamily="{StaticResource Icons}" Text="&#xE721;" Foreground="{DynamicResource MutedBrush}" Margin="11,0,4,0" VerticalAlignment="Center" IsHitTestVisible="False" />
-          <Button x:Name="SearchClear" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Margin="0,0,2,0" VerticalAlignment="Center"
-                  Visibility="Collapsed" Click="OnSearchClear" ToolTip="Clear search (Esc)" AutomationProperties.Name="Clear search">
-            <TextBlock FontFamily="{StaticResource Icons}" FontSize="10" Text="&#xE711;" />
-          </Button>
-          <Border x:Name="SearchKeyHint" DockPanel.Dock="Right" BorderBrush="{DynamicResource WellBorderBrush}" BorderThickness="1" CornerRadius="5" Padding="6,1"
-                  Margin="4,0,10,0" VerticalAlignment="Center" IsHitTestVisible="False">
-            <TextBlock Text="Ctrl F" FontSize="11" Foreground="{DynamicResource FaintBrush}" />
-          </Border>
-          <Grid>
-            <TextBox x:Name="SearchBox" Background="Transparent" BorderThickness="0" Padding="0" Height="32" TextChanged="OnSearchChanged" PreviewKeyDown="OnSearchKeyDown"
-                     AutomationProperties.Name="Search fonts" ToolTip="Search fonts (Ctrl+F)" />
-            <TextBlock x:Name="SearchHint" Text="Search all fonts" Foreground="{DynamicResource FaintBrush}" Margin="3,0,0,0" VerticalAlignment="Center"
-                       TextTrimming="CharacterEllipsis" IsHitTestVisible="False" />
-          </Grid>
-        </DockPanel>
-      </Border>
       <StackPanel Grid.Column="3" Orientation="Horizontal" shell:WindowChrome.IsHitTestVisibleInChrome="True">
         <!-- Which library database is open, and how many fonts it knows. -->
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0" ToolTip="{Binding Text, ElementName=CatalogueText}">
@@ -367,6 +327,45 @@
         <Grid>
           <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
           <DockPanel Margin="14,16,10,12">
+            <!-- Search, at the top of the font list: what to search on the left, the clear button on the right (Esc clears too). -->
+            <Border x:Name="SearchFieldBox" DockPanel.Dock="Top" Margin="0,0,0,14" Height="34" CornerRadius="10" BorderThickness="1">
+              <Border.Style>
+                <Style TargetType="Border">
+                  <Setter Property="Background" Value="{DynamicResource WellBrush}" />
+                  <Setter Property="BorderBrush" Value="{DynamicResource WellBorderBrush}" />
+                  <Style.Triggers>
+                    <DataTrigger Binding="{Binding IsKeyboardFocused, ElementName=SearchBox}" Value="True">
+                      <Setter Property="BorderBrush" Value="{DynamicResource AccentInkBrush}" />
+                    </DataTrigger>
+                  </Style.Triggers>
+                </Style>
+              </Border.Style>
+              <DockPanel LastChildFill="True">
+                <Button x:Name="SearchScopeButton" DockPanel.Dock="Left" Style="{StaticResource QuietButton}" Height="30" Padding="11,0,9,0" Margin="1,0,0,0"
+                        Click="OnSearchScopeClick" ToolTip="Choose what to search" AutomationProperties.Name="Search in: All fields">
+                  <StackPanel Orientation="Horizontal">
+                    <TextBlock x:Name="SearchScopeText" Text="All" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                    <TextBlock FontFamily="{StaticResource Icons}" FontSize="9" Text="&#xE70D;" Margin="7,1,0,0" VerticalAlignment="Center" />
+                  </StackPanel>
+                </Button>
+                <Border DockPanel.Dock="Left" Width="1" Height="18" Background="{DynamicResource OutlineStrongBrush}" Opacity="0.35" VerticalAlignment="Center" />
+                <TextBlock DockPanel.Dock="Left" FontFamily="{StaticResource Icons}" Text="&#xE721;" Foreground="{DynamicResource MutedBrush}" Margin="11,0,4,0" VerticalAlignment="Center" IsHitTestVisible="False" />
+                <Button x:Name="SearchClear" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Margin="0,0,2,0" VerticalAlignment="Center"
+                        Visibility="Collapsed" Click="OnSearchClear" ToolTip="Clear search (Esc)" AutomationProperties.Name="Clear search">
+                  <TextBlock FontFamily="{StaticResource Icons}" FontSize="10" Text="&#xE711;" />
+                </Button>
+                <Border x:Name="SearchKeyHint" DockPanel.Dock="Right" BorderBrush="{DynamicResource WellBorderBrush}" BorderThickness="1" CornerRadius="5" Padding="6,1"
+                        Margin="4,0,10,0" VerticalAlignment="Center" IsHitTestVisible="False">
+                  <TextBlock Text="Ctrl F" FontSize="11" Foreground="{DynamicResource FaintBrush}" />
+                </Border>
+                <Grid>
+                  <TextBox x:Name="SearchBox" Background="Transparent" BorderThickness="0" Padding="0" Height="32" TextChanged="OnSearchChanged" PreviewKeyDown="OnSearchKeyDown"
+                           AutomationProperties.Name="Search fonts" ToolTip="Search fonts (Ctrl+F)" />
+                  <TextBlock x:Name="SearchHint" Text="Search all fonts" Foreground="{DynamicResource FaintBrush}" Margin="3,0,0,0" VerticalAlignment="Center"
+                             TextTrimming="CharacterEllipsis" IsHitTestVisible="False" />
+                </Grid>
+              </DockPanel>
+            </Border>
             <DockPanel DockPanel.Dock="Top">
               <!-- Shows or hides the details panel on the right. -->
               <Button x:Name="DetailsToggle" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Height="34" Width="34" VerticalAlignment="Top" Margin="8,0,0,0"

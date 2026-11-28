@@ -147,6 +147,9 @@ const statusLabels = {
   fileMissing: "Font file missing",
   notFound: "Not in WBFonts",
   inApp: "Comes with the app",
+  otherName: "Different name in WBFonts",
+  notListed: "Not in the app's list yet",
+  type1: "Type 1: Adobe apps can't use it",
   missing: "Missing",
 };
 
