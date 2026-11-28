@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026.11.28.8 — 2026-11-28
+
+### Added
+
+- **Tools › Search folder for fonts.** Choose a folder, such as your font archive, and WBFonts reads every font file in it and its subfolders without adding or activating anything. Each font shows a preview, its name, its path in the folder, its format and whether WBFonts already has it: "Not in WBFonts", "In *library*", or "Another version in *library*" when a font with the same PostScript name but a different file is catalogued. Fonts already in WBFonts are hidden unless you untick the box. Search by family, style, PostScript name, foundry or file path, select the fonts you want, choose a library and optionally a set, and press **Add**. Right-click for Show in Explorer and Copy file path. The last folder is remembered.
+
 ## 2026.11.28.7 — 2026-11-28
 
 ### Fixed

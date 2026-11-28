@@ -256,6 +256,10 @@
           <MenuItem Header="Turn selected Windows fonts back _on" Click="OnWindowsFontsOn" />
           <MenuItem Header="Turn _all Windows fonts back on" Click="OnWindowsFontsRestore" />
         </MenuItem>
+        <MenuItem Header="_Tools">
+          <MenuItem Header="_Search folder for fonts…" Click="OnSearchFolder"
+                    ToolTip="Browse and search a folder, such as your font archive, and add the fonts you pick to a library" />
+        </MenuItem>
         <MenuItem Header="_Help">
           <MenuItem x:Name="CheckForUpdatesMenu" Header="Check for _Updates…" Click="OnCheckForUpdates" />
           <Separator />

@@ -1109,6 +1109,21 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         if (dialog.ShowDialog(this) == true) ImportPaths(libraryId, dialog.FileNames);
     }
 
+    private FolderSearchWindow? _folderSearch;
+
+    private void OnSearchFolder(object sender, RoutedEventArgs e)
+    {
+        if (_folderSearch is { IsLoaded: true })
+        {
+            if (_folderSearch.WindowState == WindowState.Minimized) _folderSearch.WindowState = WindowState.Normal;
+            _folderSearch.Activate();
+            return;
+        }
+        _folderSearch = new FolderSearchWindow(_db, TargetLibraryId(), (library, files, set) => ImportPathsAsync(library, files, set)) { Owner = this };
+        _folderSearch.Closed += (_, _) => _folderSearch = null;
+        _folderSearch.Show();
+    }
+
     private void OnAddFolder(object sender, RoutedEventArgs e)
     {
         var dialog = new OpenFolderDialog { Title = "Add a folder of fonts", Multiselect = true };
@@ -1120,7 +1135,11 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     /// (a drop on a library or set), each folder becomes a set of its own, named after the folder, inside the set or
     /// library it was dropped on; a set of that name already there is used instead of making another.
     /// </summary>
-    private async void ImportPaths(long libraryId, IEnumerable<string> paths, long? setId = null, bool foldersAsSets = false)
+    private async void ImportPaths(long libraryId, IEnumerable<string> paths, long? setId = null, bool foldersAsSets = false) =>
+        await ImportPathsAsync(libraryId, paths, setId, foldersAsSets);
+
+    /// <summary>As <see cref="ImportPaths"/>; false when nothing ran because WBFonts was busy or the import failed.</summary>
+    private async Task<bool> ImportPathsAsync(long libraryId, IEnumerable<string> paths, long? setId = null, bool foldersAsSets = false)
     {
         var list = paths.ToList();
         var folders = foldersAsSets ? list.Where(Directory.Exists).ToList() : new List<string>();
@@ -1134,7 +1153,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             foreach (string folder in folders) done.Add((folder, _engine.Library.Import(libraryId, new[] { folder }, copy, progress)));
             return done;
         }, "Adding fonts…");
-        if (results is null) return;
+        if (results is null) return false;
 
         var sets = new List<string>();
         foreach (var (folder, r) in results)
@@ -1158,11 +1177,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
                    (present > 0 ? $" {present:N0} were already there." : "") +
                    (sets.Count == 1 ? $" They are in the set “{sets[0]}”." : sets.Count > 1 ? $" They are in {sets.Count:N0} sets named after their folders." : "") +
                    (skipped.Count > 0 ? $" {skipped.Count:N0} could not be read." : ""));
-        AfterChange(); // before the dialog: the list updates and the new fonts start being studied while it is open
-        if (skipped.Count > 0)
-            Msg.Show(this, string.Join("\n", skipped.Take(12).Select(s => $"• {Path.GetFileName(s.Path)} — {s.Reason}")) +
-                                  (skipped.Count > 12 ? $"\n…and {skipped.Count - 12} more" : ""),
-                "Some files were not added", MessageBoxButton.OK, MessageBoxImage.Information);
+        AfterChange();
+        return true;
     }
 
     /// <summary>A folder's name for the set made from it ("D" for the root of drive D:).</summary>

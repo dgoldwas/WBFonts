@@ -18,6 +18,7 @@ namespace WBFonts.Screenshots;
 ///
 ///   Screenshots build-demo DATAFOLDER       download the demo fonts and make the libraries, sets, favourites and tags
 ///   Screenshots shoot DATAFOLDER OUTFOLDER  render the screenshots
+///   Screenshots folder-search DATAFOLDER OUTFOLDER SCANFOLDER  try Tools › Search folder for fonts on a folder
 /// </summary>
 public static class Program
 {
@@ -30,7 +31,8 @@ public static class Program
         string data = Path.GetFullPath(args[1]);
         Environment.SetEnvironmentVariable("WBFONTS_DATA", data);
         if (args[0] == "build-demo") return BuildDemo(data).GetAwaiter().GetResult();
-        if (args[0] != "shoot" || args.Length < 3) return 2;
+        bool folderSearch = args[0] == "folder-search" && args.Length >= 4;
+        if (args[0] != "shoot" && !folderSearch || args.Length < 3) return 2;
 
         string output = Path.GetFullPath(args[2]);
         Directory.CreateDirectory(output);
@@ -39,7 +41,7 @@ public static class Program
         int exit = 0;
         Dispatcher.CurrentDispatcher.BeginInvoke(async () =>
         {
-            try { await Shoot(app, data, output); }
+            try { if (folderSearch) await ShootFolderSearch(app, data, output, Path.GetFullPath(args[3])); else await Shoot(app, data, output); }
             catch (Exception ex) { Console.Error.WriteLine(ex); exit = 1; }
             finally
             {
@@ -234,6 +236,39 @@ public static class Program
         settings.Close();
 
         engine.Activation.Deactivate(active);
+    }
+
+    /// <summary>Tools › Search folder for fonts: scans a folder, then adds two of the fonts not in WBFonts.</summary>
+    static async Task ShootFolderSearch(App.App app, string data, string output, string folder)
+    {
+        var db0 = new Engine(dataFolder: data);
+        db0.Database.SetSetting(SettingsWindow.ThemeKey, "Dark");
+        db0.Database.SetSetting(SettingsWindow.AccentKey, "Butter");
+        db0.Dispose();
+        if (!app.OpenCatalogue(Path.Combine(data, CatalogueRegistry.DefaultFileName))) throw new InvalidOperationException("Could not open the catalogue");
+        var w = (MainWindow)Get(app, "_window")!;
+        w.Left = 40; w.Top = 40;
+        await Wait(3000);
+        Call(w, "OnSearchFolder", w, new RoutedEventArgs());
+        var search = (FolderSearchWindow)Get(w, "_folderSearch")!;
+        search.Width = 1120; search.Height = 720;
+        Field<TextBox>(search, "FolderBox").Text = folder;
+        Field<CheckBox>(search, "HideKnownBox").IsChecked = false;
+        Call(search, "StartScan");
+        await Wait(4000);
+        await Save(search, output, "folder-search.png");
+
+        var results = Field<ListBox>(search, "Results");
+        foreach (var f in results.Items.OfType<FoundFont>().Where(f => f.Known == KnownState.New).Take(2)) results.SelectedItems.Add(f);
+        Call(search, "OnAdd", search, new RoutedEventArgs());
+        await Wait(4000);
+        Field<CheckBox>(search, "HideKnownBox").IsChecked = true;
+        Field<TextBox>(search, "FilterBox").Text = "arabic";
+        await Wait(1000);
+        await Save(search, output, "folder-search-added.png");
+        Console.WriteLine("status: " + Field<TextBlock>(search, "StatusText").Text);
+        Console.WriteLine("count: " + Field<TextBlock>(search, "CountText").Text);
+        Console.WriteLine("main status: " + Field<TextBlock>(w, "StatusText").Text);
     }
 
     // ---- helpers --------------------------------------------------------------
