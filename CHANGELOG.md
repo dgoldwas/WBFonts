@@ -1,5 +1,27 @@
 # Changelog
 
+## 2026.11.27.7 — 2026-11-27
+
+### Added
+
+- **A + on libraries and sets.** Point at a library or set in the sidebar, or select it, and a **+** appears beside its name. Click it to make a set (a sub-folder) inside it. Sets nest to any depth. The dialog names where the new set goes, e.g. "New set in Studio".
+
+- **Drag fonts into libraries and sets.**
+  - **Starting a drag:** drag any font row, a whole selection, or a family heading in the Families view.
+  - **Dropping:** drop on a library to move the fonts there, or on a set to add them. Fonts from another library move into the set's library first, because a set only holds its own library's fonts.
+  - **While dragging:** the row you're over gets an accent outline, closed libraries and sets open after a moment so you can reach the sets inside, and the status bar says what a drop will do.
+  - **Which fonts:** only fonts in your libraries can be dragged. Windows, Adobe and Google fonts stay with their services.
+  - **Selections:** pressing on a selection no longer collapses it to one row, so the whole selection drags.
+  - **Font files from Explorer:** dropped on a set, they're added to that set as well as its library.
+
+### Changed
+
+- **Add to set**, **Move to library** and **New set** with fonts selected now follow the same rules as dragging. Fonts from another library move into the set's library first, and Windows, Adobe and Google fonts are left out.
+
+### Fixed
+
+- Dialogs such as **New library** had a black strip along their right and bottom edges. They now fit their content exactly and stay centred.
+
 ## 2026.11.27.6 — 2026-11-27
 
 ### Changed

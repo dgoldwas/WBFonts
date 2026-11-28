@@ -83,6 +83,8 @@ public partial class MainWindow
         if (sender is not FrameworkElement { DataContext: NavNode node }) return;
         if (node.Key == "h:libraries") OnNewLibrary(sender, e);
         else if (node.Key == "h:smart") OnSaveSmartSet(sender, e);
+        // On a library or a set: a new set inside it.
+        else if (node is { LibraryId: long libraryId, LibraryKind: LibraryKind.Local }) NewSet(libraryId, node.SetId);
     }
 
     // ---- moving sets ----------------------------------------------------------
@@ -134,7 +136,8 @@ public partial class MainWindow
         if (Math.Abs(delta.X) < SystemParameters.MinimumHorizontalDragDistance && Math.Abs(delta.Y) < SystemParameters.MinimumVerticalDragDistance) return;
         var node = _navDragNode;
         _navDragNode = null;
-        DragDrop.DoDragDrop(Nav, new DataObject(SetDragFormat, node.SetId!.Value), DragDropEffects.Move);
+        try { DragDrop.DoDragDrop(Nav, new DataObject(SetDragFormat, node.SetId!.Value), DragDropEffects.Move); }
+        finally { ClearDropTarget(); }
     }
 
     private void OnNavDragOver(object sender, DragEventArgs e)
@@ -142,12 +145,14 @@ public partial class MainWindow
         if (sender is not TreeViewItem { DataContext: NavNode node }) return;
         if (e.Data.GetData(SetDragFormat) is long setId)
             e.Effects = CanDropSet(setId, node) ? DragDropEffects.Move : DragDropEffects.None;
-        else if (e.Data.GetDataPresent(FaceDragFormat))
-            e.Effects = node.SetId is not null || node is { LibraryId: not null, LibraryKind: LibraryKind.Local } ? DragDropEffects.Link : DragDropEffects.None;
+        else if (e.Data.GetData(FaceDragFormat) is long[] ids)
+            e.Effects = FaceDropEffect(ids, node);
         else if (e.Data.GetDataPresent(DataFormats.FileDrop))
             e.Effects = node is { LibraryId: not null, LibraryKind: LibraryKind.Local } ? DragDropEffects.Copy : DragDropEffects.None;
         else return;
         e.Handled = true;
+        ShowDropTarget(e.Effects == DragDropEffects.None ? null : node);
+        HoverWhileDragging(node);
     }
 
     private bool CanDropSet(long setId, NavNode target)

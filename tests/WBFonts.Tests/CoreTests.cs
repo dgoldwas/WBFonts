@@ -345,3 +345,47 @@ public class SearchFieldTests
         Assert.Equal(2, db.GetFaces(new FaceQuery { Text = "truetype", SearchIn = SearchField.Type }).Count);
     }
 }
+
+public class PlaceTests
+{
+    [Fact]
+    public void Fonts_dropped_on_a_set_of_another_library_move_there_and_join_the_set()
+    {
+        using var t = new TestEngine();
+        var db = t.Engine.Database;
+        var from = t.Engine.EnsureDefaultLibrary();
+        var to = db.CreateLibrary("Studio");
+        TestFont.Write(t.Fonts, "a.ttf", "Alpha Sans");
+        TestFont.Write(t.Fonts, "b.ttf", "Beta Serif");
+        t.Engine.Library.Import(from.Id, new[] { t.Fonts }, copyToVault: false);
+        var faces = db.GetFaces(new FaceQuery { LibraryId = from.Id });
+        var oldSet = db.CreateSet(from.Id, "Old");
+        db.AddFacesToSet(oldSet.Id, faces.Select(f => f.Id).ToList());
+        var set = db.CreateSet(to.Id, "Headlines");
+
+        var result = t.Engine.Library.Place(faces.Select(f => f.Id).ToList(), to.Id, set.Id);
+
+        Assert.Equal(new PlaceResult(2, 2, 0), result);
+        Assert.Equal(2, db.GetFaces(new FaceQuery { LibraryId = to.Id }).Count);
+        Assert.Equal(2, db.GetFaces(new FaceQuery { SetId = set.Id }).Count);
+        Assert.Empty(db.GetFaces(new FaceQuery { SetId = oldSet.Id })); // a set holds only its own library's fonts
+
+        // Dropping them on the library they are already in changes nothing.
+        Assert.Equal(new PlaceResult(2, 0, 0), t.Engine.Library.Place(faces.Select(f => f.Id).ToList(), to.Id));
+    }
+
+    [Fact]
+    public void Windows_fonts_are_never_placed_in_a_library()
+    {
+        using var t = new TestEngine();
+        var db = t.Engine.Database;
+        var lib = t.Engine.EnsureDefaultLibrary();
+        var system = db.GetOrCreateServiceLibrary(LibraryKind.System, "Windows Fonts");
+        string path = TestFont.Write(t.Fonts, "win.ttf", "Window Sans");
+        var ids = db.AddFile(system.Id, FontReader.ReadFile(path), StorageKind.System, ActivationMode.External);
+
+        Assert.Equal(new PlaceResult(0, 0, 1), t.Engine.Library.Place(ids.ToList(), lib.Id));
+        Assert.Equal(system.Id, db.GetFace(ids[0])!.LibraryId);
+        Assert.Throws<ArgumentException>(() => t.Engine.Library.Place(ids.ToList(), system.Id));
+    }
+}

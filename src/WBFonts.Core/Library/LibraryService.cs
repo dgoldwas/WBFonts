@@ -12,6 +12,9 @@ public sealed record ImportResult(int FilesAdded, int FacesAdded, int AlreadyPre
 }
 
 /// <summary>Adds font files to libraries, either copying them into the vault or leaving them in place.</summary>
+/// <summary>What <see cref="LibraryService.Place"/> did: fonts placed, how many moved library, how many were not the user's to move.</summary>
+public sealed record PlaceResult(int Placed, int Moved, int LeftOut);
+
 public sealed class LibraryService(Database db, string vaultRoot, ActivationService activation)
 {
     public string VaultRoot { get; } = vaultRoot;
@@ -39,6 +42,25 @@ public sealed class LibraryService(Database db, string vaultRoot, ActivationServ
     /// the vault and the original is left untouched; otherwise the catalogue points at the original.
     /// A font whose exact content is already in the library is counted as already present, not added twice.
     /// </summary>
+    /// <summary>
+    /// Puts fonts in one of the user's libraries, or in a set of it. Fonts from another library move to it first,
+    /// since a set holds only its own library's fonts. Fonts of Windows, Adobe or Google are left where they are.
+    /// </summary>
+    public PlaceResult Place(IReadOnlyCollection<long> faceIds, long libraryId, long? setId = null)
+    {
+        var local = db.GetLibraries().Where(l => l.Kind == LibraryKind.Local).Select(l => l.Id).ToHashSet();
+        if (!local.Contains(libraryId)) throw new ArgumentException("Fonts can only be placed in one of your own libraries.", nameof(libraryId));
+        if (setId is long set && db.GetSets(libraryId).All(s => s.Id != set)) throw new ArgumentException("The set is not in that library.", nameof(setId));
+        var faces = db.GetFacesByIds(faceIds).Where(f => local.Contains(f.LibraryId)).ToList();
+        var moving = faces.Where(f => f.LibraryId != libraryId).Select(f => f.Id).ToList();
+        db.InTransaction(() =>
+        {
+            if (moving.Count > 0) db.MoveFacesToLibrary(moving, libraryId);
+            if (setId is long s) db.AddFacesToSet(s, faces.Select(f => f.Id).ToList());
+        });
+        return new PlaceResult(faces.Count, moving.Count, faceIds.Count - faces.Count);
+    }
+
     public ImportResult Import(long libraryId, IEnumerable<string> paths, bool copyToVault,
         IProgress<ImportProgress>? progress = null, CancellationToken cancel = default,
         StorageKind? storageOverride = null, string sourceId = "")

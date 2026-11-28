@@ -30,6 +30,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private readonly Database _db;
     private readonly DispatcherTimer _searchTimer = new() { Interval = TimeSpan.FromMilliseconds(220) };
     private Dictionary<long, string> _libraryNames = new();
+    private HashSet<long> _localLibraryIds = new(); // the user's own libraries, as opposed to Windows, Adobe and Google
     private NavNode? _node;
     private readonly SimilarityIndex _similarity;
     private FaceRow? _similarTo;
@@ -208,6 +209,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         string? selectedKey = _node?.Key;
         var libraries = _db.GetLibraries();
         _libraryNames = libraries.ToDictionary(l => l.Id, l => l.Name);
+        _localLibraryIds = libraries.Where(l => l.Kind == LibraryKind.Local).Select(l => l.Id).ToHashSet();
         var counts = _db.GetCounts(managedOnly: false);
         var roots = new List<NavNode>
         {
@@ -231,6 +233,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             {
                 Key = "lib:" + lib.Id, Title = lib.Name, Glyph = "", LibraryId = lib.Id, LibraryKind = lib.Kind,
                 Query = new FaceQuery { LibraryId = lib.Id }, CountText = lib.FaceCount.ToString("N0"), IsExpanded = false,
+                AddTip = $"New set inside {lib.Name}", AddOnHover = true,
             };
             AddSets(node, _db.GetSets(lib.Id), null, lib.Id);
             local.Children.Add(node);
@@ -282,6 +285,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             {
                 Key = "set:" + set.Id, Title = set.Name, Glyph = "", LibraryId = libraryId, SetId = set.Id, LibraryKind = Core.Data.LibraryKind.Local,
                 Query = new FaceQuery { SetId = set.Id }, CountText = set.FaceCount.ToString("N0"), IsExpanded = false,
+                AddTip = $"New set inside {set.Name}", AddOnHover = true,
             };
             AddSets(node, sets, set.Id, libraryId);
             parent.Children.Add(node);
@@ -1011,13 +1015,14 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         if (dialog.ShowDialog(this) == true) ImportPaths(TargetLibraryId(), dialog.FolderNames);
     }
 
-    private async void ImportPaths(long libraryId, IEnumerable<string> paths)
+    private async void ImportPaths(long libraryId, IEnumerable<string> paths, long? setId = null)
     {
         var list = paths.ToList();
         bool copy = SettingsWindow.CopiesToVault(_db);
         var progress = ProgressReporter("Adding");
         var result = await Run(() => _engine.Library.Import(libraryId, list, copy, progress), "Adding fonts…");
         if (result is null) return;
+        if (setId is long set && result.FaceIds.Count > 0) _db.AddFacesToSet(set, result.FaceIds.ToList());
         ShowStatus($"Added {result.FacesAdded:N0} fonts from {result.FilesAdded:N0} files to {_libraryNames.GetValueOrDefault(libraryId, "the library")}." +
                    (result.AlreadyPresent > 0 ? $" {result.AlreadyPresent:N0} were already there." : "") +
                    (result.Skipped.Count > 0 ? $" {result.Skipped.Count:N0} could not be read." : ""));
@@ -1039,31 +1044,142 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         if (e.Data.GetData(DataFormats.FileDrop) is string[] files) { ImportPaths(TargetLibraryId(), files); e.Handled = true; }
     }
 
+    private bool _dropped;
+
     private void OnNavDrop(object sender, DragEventArgs e)
     {
         if (sender is not TreeViewItem { DataContext: NavNode node }) return;
+        ClearDropTarget();
         if (DropSet(e, node)) return;
         if (e.Data.GetData(FaceDragFormat) is long[] ids)
         {
-            if (node.SetId is long setId) { _db.AddFacesToSet(setId, ids); ShowStatus($"Added {ids.Length:N0} font(s) to {node.Title}."); }
-            else if (node is { LibraryId: long lib, LibraryKind: LibraryKind.Local }) { _db.MoveFacesToLibrary(ids, lib); ShowStatus($"Moved {ids.Length:N0} font(s) to {node.Title}."); }
-            else return;
             e.Handled = true;
-            AfterChange();
+            if (DropFaces(ids, node) is { } message) { _dropped = true; ShowStatus(message); AfterChange(); }
         }
         else if (e.Data.GetData(DataFormats.FileDrop) is string[] files && node is { LibraryId: long libraryId, LibraryKind: LibraryKind.Local })
         {
             e.Handled = true;
-            ImportPaths(libraryId, files);
+            ImportPaths(libraryId, files, node.SetId);
         }
     }
+
+    // The libraries of the fonts being dragged, looked up once per drag rather than on every mouse move.
+    private long[]? _draggedIds;
+    private List<long> _draggedLibraries = new();
+
+    /// <summary>What dropping these fonts on a sidebar row does, or None when it would do nothing.</summary>
+    private DragDropEffects FaceDropEffect(long[] ids, NavNode node)
+    {
+        if (node is not { LibraryId: long library, LibraryKind: LibraryKind.Local }) return DragDropEffects.None;
+        if (!ReferenceEquals(ids, _draggedIds))
+        {
+            _draggedIds = ids;
+            _draggedLibraries = _db.GetFacesByIds(ids).Select(f => f.LibraryId).ToList();
+        }
+        if (node.SetId is not null) return _draggedLibraries.All(l => l == library) ? DragDropEffects.Link : DragDropEffects.Move;
+        return _draggedLibraries.Any(l => l != library) ? DragDropEffects.Move : DragDropEffects.None; // already all in this library
+    }
+
+    /// <summary>Drops fonts on a library (they move to it) or a set (they join it). Returns what happened, or null.</summary>
+    private string? DropFaces(long[] ids, NavNode node)
+    {
+        if (node is not { LibraryId: long library, LibraryKind: LibraryKind.Local }) return null;
+        var result = _engine.Library.Place(ids, library, node.SetId);
+        string libraryName = _libraryNames.GetValueOrDefault(library, "the library");
+        if (node.SetId is null)
+            return result.Moved == 0 ? null : $"Moved {result.Moved:N0} font(s) to {libraryName}.";
+        return result.Placed == 0 ? null
+            : $"Added {result.Placed:N0} font(s) to {node.Title}." + (result.Moved > 0 ? $" {result.Moved:N0} of them moved to {libraryName} first." : "");
+    }
+
+    // ---- drop target highlight and opening rows while dragging -------------------
+
+    private NavNode? _dropTarget, _dragHover;
+    private DispatcherTimer? _expandTimer;
+
+    private void ShowDropTarget(NavNode? node)
+    {
+        if (ReferenceEquals(node, _dropTarget)) return;
+        if (_dropTarget is not null) _dropTarget.IsDropTarget = false;
+        _dropTarget = node;
+        if (node is not null) node.IsDropTarget = true;
+    }
+
+    private void ClearDropTarget()
+    {
+        ShowDropTarget(null);
+        _dragHover = null;
+        _expandTimer?.Stop();
+    }
+
+    /// <summary>Hovering over a closed library or set while dragging opens it, so its sets can be reached.</summary>
+    private void HoverWhileDragging(NavNode node)
+    {
+        if (ReferenceEquals(node, _dragHover)) return;
+        _dragHover = node;
+        _expandTimer ??= new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(650) };
+        _expandTimer.Stop();
+        _expandTimer.Tick -= OnExpandTimer;
+        _expandTimer.Tick += OnExpandTimer;
+        if (node.Children.Count > 0 && !node.IsExpanded) _expandTimer.Start();
+    }
+
+    private void OnExpandTimer(object? sender, EventArgs e)
+    {
+        _expandTimer?.Stop();
+        if (_dragHover is { IsExpanded: false } node) node.IsExpanded = true;
+    }
+
+    private void OnNavDragLeave(object sender, DragEventArgs e)
+    {
+        // Moving between rows also raises this; the next DragOver puts the outline back at once.
+        ShowDropTarget(null);
+    }
+
+    private FaceItem? _collapseTo; // a press on a row of a multi-selection: on release without a drag, select just that row
 
     private void OnFaceListMouseDown(object sender, MouseButtonEventArgs e)
     {
         _dragStart = e.GetPosition(null);
-        // Only a press on a row that is already selected can start a drag, so ordinary selection is unaffected.
-        var row = ItemsControl.ContainerFromElement(FaceList, (DependencyObject)e.OriginalSource) as ListViewItem;
-        _dragArmed = row is { IsSelected: true };
+        _collapseTo = null;
+        var source = (DependencyObject)e.OriginalSource;
+        // Buttons in a row (the family arrow, the expander) keep their clicks.
+        _dragArmed = FindAncestor<System.Windows.Controls.Primitives.ButtonBase>(source) is null
+                     && (ItemsControl.ContainerFromElement(FaceList, source) is ListViewItem || FindFamilyGroup(source) is not null);
+        // Pressing a row of a multi-selection would normally select only that row, which would leave nothing to drag.
+        // Keep the selection until the button is released, and collapse it then if no drag started.
+        if (_dragArmed && Keyboard.Modifiers == ModifierKeys.None && FaceList.SelectedItems.Count > 1
+            && ItemsControl.ContainerFromElement(FaceList, source) is ListViewItem { IsSelected: true, DataContext: FaceItem pressed })
+        {
+            _collapseTo = pressed;
+            FaceList.Focus();
+            e.Handled = true;
+        }
+    }
+
+    private void OnFaceListMouseUp(object sender, MouseButtonEventArgs e)
+    {
+        if (_collapseTo is { } item)
+        {
+            _collapseTo = null;
+            FaceList.SelectedItems.Clear();
+            FaceList.SelectedItem = item;
+        }
+        _dragArmed = false;
+    }
+
+    private static T? FindAncestor<T>(DependencyObject? d) where T : DependencyObject
+    {
+        for (; d is not null && d is not ListView; d = d is Visual or System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d))
+            if (d is T found) return found;
+        return null;
+    }
+
+    private static FamilyGroup? FindFamilyGroup(DependencyObject? d)
+    {
+        for (; d is not null && d is not ListViewItem && d is not ListView; d = d is Visual ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d))
+            if (d is FrameworkElement { DataContext: FamilyGroup group }) return group;
+        return null;
     }
 
     private void OnFaceListMouseMove(object sender, MouseEventArgs e)
@@ -1072,8 +1188,26 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         var delta = e.GetPosition(null) - _dragStart;
         if (Math.Abs(delta.X) < SystemParameters.MinimumHorizontalDragDistance && Math.Abs(delta.Y) < SystemParameters.MinimumVerticalDragDistance) return;
         _dragArmed = false;
-        var ids = Selected.Where(f => !f.Row.IsReadOnly).Select(f => f.Id).ToArray();
-        if (ids.Length > 0) DragDrop.DoDragDrop(FaceList, new DataObject(FaceDragFormat, ids), DragDropEffects.Link);
+        _collapseTo = null;
+        // Only fonts held in your libraries move; Windows, Adobe and Google fonts stay with their services.
+        var sel = Selected;
+        var ids = sel.Where(f => _localLibraryIds.Contains(f.Row.LibraryId)).Select(f => f.Id).ToArray();
+        if (ids.Length == 0)
+        {
+            if (sel.Count > 0) ShowStatus("Only fonts in your libraries can be dragged. Windows, Adobe and Google fonts stay with their services.");
+            return;
+        }
+        string before = StatusText.Text;
+        int left = sel.Count - ids.Length;
+        ShowStatus($"Drop {ids.Length:N0} font(s) on a library to move them there, or on a set to add them to it." +
+                   (left > 0 ? $" {left:N0} Windows, Adobe or Google font(s) stay where they are." : ""));
+        _dropped = false;
+        try { DragDrop.DoDragDrop(FaceList, new DataObject(FaceDragFormat, ids), DragDropEffects.Move | DragDropEffects.Link); }
+        finally
+        {
+            ClearDropTarget();
+            if (!_dropped) ShowStatus(before);
+        }
     }
 
     private async void OnRemoveFaces(object sender, RoutedEventArgs e)
@@ -1100,6 +1234,17 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         LoadFaces();
     }
 
+    /// <summary>"Add to set" and "Move to library": the same rules as dragging the selection there.</summary>
+    private void PlaceSelection(long libraryId, long? setId, string name)
+    {
+        var result = _engine.Library.Place(SelectedIds, libraryId, setId);
+        string libraryName = _libraryNames.GetValueOrDefault(libraryId, "the library");
+        ShowStatus((setId is null ? $"Moved {result.Moved:N0} font(s) to {name}." : $"Added {result.Placed:N0} font(s) to {name}." +
+                    (result.Moved > 0 ? $" {result.Moved:N0} of them moved to {libraryName} first." : ""))
+                   + (result.LeftOut > 0 ? $" {result.LeftOut:N0} Windows, Adobe or Google font(s) stay with their services." : ""));
+        AfterChange();
+    }
+
     private void OnFaceMenuOpened(object sender, RoutedEventArgs e)
     {
         var ids = SelectedIds;
@@ -1107,7 +1252,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         foreach (var set in _db.GetSets())
         {
             var mi = new MenuItem { Header = $"{_libraryNames.GetValueOrDefault(set.LibraryId, "")} › {set.Name}" };
-            mi.Click += (_, _) => { _db.AddFacesToSet(set.Id, ids); ShowStatus($"Added {ids.Count:N0} font(s) to {set.Name}."); AfterChange(); };
+            mi.Click += (_, _) => PlaceSelection(set.LibraryId, set.Id, set.Name);
             AddToSetMenu.Items.Add(mi);
         }
         AddToSetMenu.IsEnabled = AddToSetMenu.Items.Count > 0;
@@ -1120,7 +1265,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         foreach (var lib in _db.GetLibraries().Where(l => l.Kind == LibraryKind.Local))
         {
             var mi = new MenuItem { Header = lib.Name };
-            mi.Click += (_, _) => { _db.MoveFacesToLibrary(Selected.Where(f => !f.Row.IsReadOnly).Select(f => f.Id).ToList(), lib.Id); AfterChange(); };
+            mi.Click += (_, _) => PlaceSelection(lib.Id, null, lib.Name);
             MoveToLibraryMenu.Items.Add(mi);
         }
         ClassifyMenu.Items.Clear();
@@ -1181,11 +1326,13 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
     private void NewSet(long libraryId, long? parentId)
     {
-        if (Dialogs.Ask(this, "New set", "Set name") is not { } name) return;
+        string where = parentId is long pid ? _db.GetSets(libraryId).FirstOrDefault(x => x.Id == pid)?.Name ?? ""
+            : _libraryNames.GetValueOrDefault(libraryId, "");
+        if (Dialogs.Ask(this, where.Length > 0 ? $"New set in {where}" : "New set", "Set name") is not { } name) return;
         var set = _db.CreateSet(libraryId, name, parentId);
         var ids = SelectedIds;
         if (ids.Count > 0 && Dialogs.Choose(this, "New set", $"Add the {ids.Count:N0} selected font(s) to \"{name}\"?", "Add them", "Leave it empty") == 0)
-            _db.AddFacesToSet(set.Id, ids);
+            _engine.Library.Place(ids, libraryId, set.Id);
         _node = new NavNode { Key = "set:" + set.Id, Title = name };
         BuildNavigation();
         ReloadCurrent();

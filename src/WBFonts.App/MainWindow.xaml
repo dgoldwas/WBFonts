@@ -213,7 +213,7 @@
           </Button>
         </Border>
         <TreeView x:Name="Nav" Margin="6,8" SelectedItemChanged="OnNavChanged" AutomationProperties.Name="Libraries" KeyDown="OnNavKeyDown"
-                  PreviewMouseLeftButtonDown="OnNavMouseDown" PreviewMouseMove="OnNavMouseMove">
+                  PreviewMouseLeftButtonDown="OnNavMouseDown" PreviewMouseMove="OnNavMouseMove" DragLeave="OnNavDragLeave">
           <TreeView.ItemContainerStyle>
             <Style TargetType="TreeViewItem" BasedOn="{StaticResource {x:Type TreeViewItem}}">
               <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
@@ -226,7 +226,8 @@
           </TreeView.ItemContainerStyle>
           <TreeView.ItemTemplate>
             <HierarchicalDataTemplate ItemsSource="{Binding Children}">
-              <StackPanel Orientation="Horizontal">
+              <Border x:Name="dropEdge" BorderThickness="1" BorderBrush="Transparent" CornerRadius="6" Margin="-5,-3" Padding="4,2">
+              <StackPanel x:Name="row" Orientation="Horizontal" Background="Transparent">
                 <TextBlock x:Name="glyph" Style="{StaticResource Glyph}" Text="{Binding Glyph}" Foreground="{DynamicResource MutedBrush}" />
                 <TextBlock x:Name="title" Text="{Binding Title}" ToolTip="{Binding Title}" MaxWidth="150" TextTrimming="CharacterEllipsis" />
                 <TextBlock Text="{Binding CountText}" Foreground="{DynamicResource FaintBrush}" FontSize="11" Margin="8,0,0,0" VerticalAlignment="Center" />
@@ -235,16 +236,36 @@
                   <TextBlock FontFamily="{StaticResource Icons}" FontSize="11" Text="&#xE710;" />
                 </Button>
               </StackPanel>
+              </Border>
               <HierarchicalDataTemplate.Triggers>
+                <DataTrigger Binding="{Binding IsDropTarget}" Value="True">
+                  <Setter TargetName="dropEdge" Property="BorderBrush" Value="{DynamicResource AccentInkBrush}" />
+                  <Setter TargetName="dropEdge" Property="Background" Value="{DynamicResource ControlBrush}" />
+                </DataTrigger>
                 <DataTrigger Binding="{Binding IsHeader}" Value="True">
                   <Setter TargetName="title" Property="FontSize" Value="11" />
                   <Setter TargetName="title" Property="FontWeight" Value="Bold" />
                   <Setter TargetName="title" Property="Foreground" Value="{DynamicResource MutedBrush}" />
                   <Setter TargetName="glyph" Property="Visibility" Value="Collapsed" />
                 </DataTrigger>
-                <DataTrigger Binding="{Binding HasAdd}" Value="True">
+                <DataTrigger Binding="{Binding AddAlways}" Value="True">
                   <Setter TargetName="add" Property="Visibility" Value="Visible" />
                 </DataTrigger>
+                <!-- Libraries and sets: a "+" for a new set inside, while pointed at or selected. -->
+                <MultiDataTrigger>
+                  <MultiDataTrigger.Conditions>
+                    <Condition Binding="{Binding AddOnHover}" Value="True" />
+                    <Condition Binding="{Binding IsMouseOver, ElementName=row}" Value="True" />
+                  </MultiDataTrigger.Conditions>
+                  <Setter TargetName="add" Property="Visibility" Value="Visible" />
+                </MultiDataTrigger>
+                <MultiDataTrigger>
+                  <MultiDataTrigger.Conditions>
+                    <Condition Binding="{Binding AddOnHover}" Value="True" />
+                    <Condition Binding="{Binding IsSelected}" Value="True" />
+                  </MultiDataTrigger.Conditions>
+                  <Setter TargetName="add" Property="Visibility" Value="Visible" />
+                </MultiDataTrigger>
               </HierarchicalDataTemplate.Triggers>
             </HierarchicalDataTemplate>
           </TreeView.ItemTemplate>
@@ -364,7 +385,7 @@
           <ListView x:Name="FaceList" Grid.Row="2" SelectionMode="Extended" SelectionChanged="OnFaceSelectionChanged" MouseDoubleClick="OnFaceDoubleClick"
                     VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.IsVirtualizingWhenGrouping="True"
                     VirtualizingPanel.ScrollUnit="Pixel" ScrollViewer.HorizontalScrollBarVisibility="Disabled" PreviewMouseMove="OnFaceListMouseMove"
-                    PreviewMouseLeftButtonDown="OnFaceListMouseDown" KeyDown="OnFaceListKeyDown" AutomationProperties.Name="Fonts" Margin="0,4,0,0">
+                    PreviewMouseLeftButtonDown="OnFaceListMouseDown" PreviewMouseLeftButtonUp="OnFaceListMouseUp" KeyDown="OnFaceListKeyDown" AutomationProperties.Name="Fonts" Margin="0,4,0,0">
             <ListView.ContextMenu>
               <ContextMenu Opened="OnFaceMenuOpened">
                 <MenuItem Header="Activate" Click="OnActivateTemporary" InputGestureText="Ctrl+O" />

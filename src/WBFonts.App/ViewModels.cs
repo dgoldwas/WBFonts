@@ -27,9 +27,14 @@ public sealed class NavNode : INotifyPropertyChanged
     /// <summary>Shows a "+" button after the title, such as New library on the Libraries heading.</summary>
     public string AddTip { get; init; } = "";
     public bool HasAdd => AddTip.Length > 0;
+    /// <summary>The "+" shows only while the row is pointed at or selected (libraries and sets); headings always show theirs.</summary>
+    public bool AddOnHover { get; init; }
+    public bool AddAlways => HasAdd && !AddOnHover;
 
-    private bool _expanded = true, _selected;
+    private bool _expanded = true, _selected, _dropTarget;
     public bool IsExpanded { get => _expanded; set { _expanded = value; Notify(nameof(IsExpanded)); } }
+    /// <summary>True while fonts are dragged over this row and dropping them here would do something.</summary>
+    public bool IsDropTarget { get => _dropTarget; set { if (_dropTarget == value) return; _dropTarget = value; Notify(nameof(IsDropTarget)); } }
     public bool IsSelected { get => _selected; set { _selected = value; Notify(nameof(IsSelected)); } }
 
     public event PropertyChangedEventHandler? PropertyChanged;
