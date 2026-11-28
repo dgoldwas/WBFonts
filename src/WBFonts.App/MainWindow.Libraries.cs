@@ -99,11 +99,8 @@ public partial class MainWindow
     {
         if (node.SetId is long setId)
         {
-            int inner = _db.GetSetDescendants(setId).Count;
-            string sets = inner == 0 ? "" : $" and the {inner:N0} set{(inner == 1 ? "" : "s")} inside it";
-            if (Msg.Show(this, $"Delete the set \"{node.Title}\"{sets}?\n\nThe fonts stay in the library; only the set is removed.",
-                    "Delete set", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
-            _db.DeleteSet(setId);
+            DeleteSet(node, setId);
+            return;
         }
         else if (node is { LibraryId: long libraryId, LibraryKind: LibraryKind.Local })
         {
@@ -121,6 +118,65 @@ public partial class MainWindow
         if (_node?.Key == node.Key) _node = null;
         BuildNavigation();
         ReloadCurrent();
+    }
+
+    /// <summary>
+    /// Deletes a set and the sets inside it, asking whether its fonts stay in the library or leave WBFonts as well.
+    /// Removing them deletes vault copies and forgets fonts added in place (their files stay on disk); Windows, Adobe
+    /// and Google fonts linked into the library are only unlinked.
+    /// </summary>
+    private async void DeleteSet(NavNode node, long setId)
+    {
+        var inside = _db.GetSetDescendants(setId);
+        string sets = inside.Count == 0 ? "" : $" and the {inside.Count:N0} set{(inside.Count == 1 ? "" : "s")} inside it";
+        long libraryId = node.LibraryId!.Value;
+        var faces = _db.GetFaces(new FaceQuery { SetId = setId, IncludeChildSets = true });
+        string library = _libraryNames.GetValueOrDefault(libraryId, "the library");
+
+        // A font that is also in a set that is not being deleted stays where it is, in the library and in that set;
+        // only fonts that belong to no other set can leave.
+        var deleted = inside.Append(setId).ToHashSet();
+        // A collection file (.ttc) leaves as a whole, so a font is kept too when another face of its file is in such a set.
+        var inOtherSets = _db.GetSets().Where(s => !deleted.Contains(s.Id)).SelectMany(s => _db.GetFaces(new FaceQuery { SetId = s.Id })).ToList();
+        var keptFiles = inOtherSets.Select(f => f.FileId).ToHashSet();
+        var keptIds = inOtherSets.Select(f => f.Id).ToHashSet();
+        var kept = faces.Where(f => keptIds.Contains(f.Id) || (f.LibraryId == libraryId && keptFiles.Contains(f.FileId))).Select(f => f.Id).ToHashSet();
+        var links = faces.Where(f => f.LibraryId != libraryId && !kept.Contains(f.Id)).Select(f => f.Id).ToList();
+        var own = faces.Where(f => f.LibraryId == libraryId && !f.IsReadOnly && !kept.Contains(f.Id)).ToList();
+
+        bool removeFonts = false;
+        if (faces.Count == 0)
+        {
+            if (Msg.Show(this, $"Delete the empty set \"{node.Title}\"{sets}?", "Delete set", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
+        }
+        else
+        {
+            int vault = own.Count(f => f.Storage == StorageKind.Vault);
+            var text = new System.Text.StringBuilder($"Delete the set \"{node.Title}\"{sets}? It holds {faces.Count:N0} font(s).\n\n");
+            text.Append($"Keep fonts: they stay in {library}; only the set is removed.\n\n");
+            text.Append("Remove fonts: they leave WBFonts as well. ");
+            if (kept.Count > 0) text.Append($"{kept.Count:N0} that are also in other sets are kept, in the library and in those sets. ");
+            if (own.Count > 0)
+                text.Append(vault > 0 ? $"{vault:N0} stored in the WBFonts vault are deleted from it; fonts added in place stay on disk. " : "Their files stay on disk. ");
+            if (links.Count > 0) text.Append($"{links.Count:N0} Windows, Adobe or Google font(s) are only unlinked from {library}. ");
+            int choice = Dialogs.Choose(this, "Delete set", text.ToString().TrimEnd(), "Keep fonts", "Remove fonts");
+            if (choice < 0) return;
+            removeFonts = choice == 1;
+        }
+
+        _db.DeleteSet(setId);
+        if (removeFonts)
+        {
+            if (links.Count > 0) _db.UnlinkFaces(links, libraryId);
+            var ids = own.Select(f => f.Id).ToList();
+            int? removed = ids.Count == 0 ? 0 : await Run<int?>(() => _engine.Library.Remove(ids), "Removing…");
+            ShowStatus($"Deleted the set \"{node.Title}\" and removed {removed ?? 0:N0} font file(s) from WBFonts" +
+                       (links.Count > 0 ? $"; unlinked {links.Count:N0} Windows, Adobe or Google font(s)" : "") +
+                       (kept.Count > 0 ? $". Kept {kept.Count:N0} font(s) that are in other sets." : "."));
+        }
+        else ShowStatus($"Deleted the set \"{node.Title}\". Its fonts are still in {library}.");
+        if (_node?.Key == node.Key) _node = null;
+        AfterChange();
     }
 
     private void OnNavKeyDown(object sender, KeyEventArgs e)

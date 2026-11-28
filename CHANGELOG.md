@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026.11.28.4 — 2026-11-28
+
+### Added
+
+- **Move columns by dragging their headings,** in the font list (Name and Preview included) and in the Google Fonts catalogue. The order is remembered.
+- **The Google Fonts catalogue sorts, resizes and chooses its columns** like the font list: click a heading to sort by it (again to reverse), drag its edge to resize, and right-click the headings to show or hide columns or go back to most popular first.
+- **A folder dropped on a library or set becomes a set** named after the folder, inside the library or set it was dropped on, holding the folder's fonts. Fonts already in the library still go into the set, and a set of that name already there is used instead of making another. This works when dropping on a library or set in the sidebar, or on its font list.
+
+### Changed
+
+- **Deleting a set asks what happens to its fonts:** keep them in the library (only the set goes), or remove them from WBFonts as well. Fonts that are also in another set are always kept, in the library and in that set. Windows, Adobe and Google fonts are only unlinked from the library.
+- **Permanent is the highlighted activation button,** instead of Temporary, above the font list and in the details panel.
+
 ## 2026.11.28.3 — 2026-11-28
 
 ### Changed

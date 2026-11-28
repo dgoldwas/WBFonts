@@ -92,6 +92,9 @@ public class LibraryTests
         File.Copy(source, Path.Combine(t.Fonts, "copy of example.ttf"));
         var again = t.Engine.Library.Import(lib.Id, new[] { t.Fonts }, copyToVault: true);
         Assert.Equal((0, 2), (again.FilesAdded, again.AlreadyPresent));
+        // ...and named, so a folder dropped again can still be put in a set.
+        Assert.Equal(new[] { face.Id }, again.ExistingFaceIds);
+        Assert.Empty(again.FaceIds);
     }
 
     [Fact]

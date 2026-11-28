@@ -120,6 +120,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             _detailsWidth = Math.Max(detailsWidth, DetailsColumn.MinWidth);
         ShowDetailsPanel(_db.GetSetting("ui.detailsHidden") != "1", remember: false);
         LoadColumnSettings();
+        LoadGoogleColumns();
         if (Enum.TryParse(_db.GetSetting("ui.searchIn"), out SearchField searchIn) && Enum.IsDefined(searchIn)) _searchIn = searchIn;
         ApplySearchField();
 
@@ -310,6 +311,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         if (e.NewValue is not NavNode node || node.Kind == NavKind.Header || ReferenceEquals(node, _node) && FaceList.ItemsSource is not null) return;
         _node = node;
         _similarTo = null;
+        ApplySearchField(); // the search hint names what is being searched
         HideFamilyPage(); // choosing another library or set leaves the family page
         ReloadCurrent();
     }
@@ -618,7 +620,10 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     {
         var f = SearchFields.First(x => x.Field == _searchIn);
         SearchScopeText.Text = f.Short;
-        SearchHint.Text = f.Field == SearchField.All ? "Search all fonts" : "Search by " + f.Label.ToLowerInvariant();
+        // Search narrows whatever is chosen on the left, so the hint names it.
+        string where = _node is null || _node.Key == "all" ? "Search all fonts" : $"Search in {_node.Title}";
+        SearchHint.Text = _node?.Kind == NavKind.GoogleCatalogue ? "Search Google Fonts"
+            : f.Field == SearchField.All ? where : $"{where} by {f.Label.ToLowerInvariant()}";
         System.Windows.Automation.AutomationProperties.SetName(SearchScopeButton, "Search in: " + f.Label);
     }
 
@@ -1062,22 +1067,61 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         if (dialog.ShowDialog(this) == true) ImportPaths(TargetLibraryId(), dialog.FolderNames);
     }
 
-    private async void ImportPaths(long libraryId, IEnumerable<string> paths, long? setId = null)
+    /// <summary>
+    /// Adds font files and folders to a library, and to a set when one is given. With <paramref name="foldersAsSets"/>
+    /// (a drop on a library or set), each folder becomes a set of its own, named after the folder, inside the set or
+    /// library it was dropped on; a set of that name already there is used instead of making another.
+    /// </summary>
+    private async void ImportPaths(long libraryId, IEnumerable<string> paths, long? setId = null, bool foldersAsSets = false)
     {
         var list = paths.ToList();
+        var folders = foldersAsSets ? list.Where(Directory.Exists).ToList() : new List<string>();
+        var loose = list.Except(folders).ToList();
         bool copy = SettingsWindow.CopiesToVault(_db);
         var progress = ProgressReporter("Adding");
-        var result = await Run(() => _engine.Library.Import(libraryId, list, copy, progress), "Adding fonts…");
-        if (result is null) return;
-        if (setId is long set && result.FaceIds.Count > 0) _db.AddFacesToSet(set, result.FaceIds.ToList());
-        ShowStatus($"Added {result.FacesAdded:N0} fonts from {result.FilesAdded:N0} files to {_libraryNames.GetValueOrDefault(libraryId, "the library")}." +
-                   (result.AlreadyPresent > 0 ? $" {result.AlreadyPresent:N0} were already there." : "") +
-                   (result.Skipped.Count > 0 ? $" {result.Skipped.Count:N0} could not be read." : ""));
-        if (result.Skipped.Count > 0)
-            Msg.Show(this, string.Join("\n", result.Skipped.Take(12).Select(s => $"• {Path.GetFileName(s.Path)} — {s.Reason}")) +
-                                  (result.Skipped.Count > 12 ? $"\n…and {result.Skipped.Count - 12} more" : ""),
+        var results = await Run(() =>
+        {
+            var done = new List<(string? Folder, ImportResult Result)>();
+            if (loose.Count > 0) done.Add((null, _engine.Library.Import(libraryId, loose, copy, progress)));
+            foreach (string folder in folders) done.Add((folder, _engine.Library.Import(libraryId, new[] { folder }, copy, progress)));
+            return done;
+        }, "Adding fonts…");
+        if (results is null) return;
+
+        var sets = new List<string>();
+        foreach (var (folder, r) in results)
+        {
+            var ids = r.FaceIds.Concat(r.ExistingFaceIds).Distinct().ToList();
+            long? target = setId;
+            if (folder is not null && ids.Count > 0)
+            {
+                string name = FolderSetName(folder);
+                var set = _db.GetSets(libraryId).FirstOrDefault(s => s.ParentId == setId && string.Equals(s.Name, name, StringComparison.CurrentCultureIgnoreCase))
+                          ?? _db.CreateSet(libraryId, name, setId);
+                target = set.Id;
+                sets.Add(set.Name);
+            }
+            if (target is long t && ids.Count > 0) _db.AddFacesToSet(t, folder is null ? r.FaceIds.ToList() : ids);
+        }
+
+        int faces = results.Sum(x => x.Result.FacesAdded), files = results.Sum(x => x.Result.FilesAdded), present = results.Sum(x => x.Result.AlreadyPresent);
+        var skipped = results.SelectMany(x => x.Result.Skipped).ToList();
+        ShowStatus($"Added {faces:N0} fonts from {files:N0} files to {_libraryNames.GetValueOrDefault(libraryId, "the library")}." +
+                   (present > 0 ? $" {present:N0} were already there." : "") +
+                   (sets.Count == 1 ? $" They are in the set “{sets[0]}”." : sets.Count > 1 ? $" They are in {sets.Count:N0} sets named after their folders." : "") +
+                   (skipped.Count > 0 ? $" {skipped.Count:N0} could not be read." : ""));
+        if (skipped.Count > 0)
+            Msg.Show(this, string.Join("\n", skipped.Take(12).Select(s => $"• {Path.GetFileName(s.Path)} — {s.Reason}")) +
+                                  (skipped.Count > 12 ? $"\n…and {skipped.Count - 12} more" : ""),
                 "Some files were not added", MessageBoxButton.OK, MessageBoxImage.Information);
         AfterChange();
+    }
+
+    /// <summary>A folder's name for the set made from it ("D" for the root of drive D:).</summary>
+    private static string FolderSetName(string folder)
+    {
+        string name = Path.GetFileName(Path.TrimEndingDirectorySeparator(folder));
+        return name.Length > 0 ? name : folder.TrimEnd('\\', '/', ':');
     }
 
     private void OnDragOver(object sender, DragEventArgs e)
@@ -1094,7 +1138,10 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         var documents = files.Where(f => File.Exists(f) && WBFonts.Core.Fonts.DocumentFonts.IsDocument(f)).ToList();
         foreach (string document in documents) ActivateForDocument(document);
         var rest = files.Except(documents).ToList();
-        if (rest.Count > 0) ImportPaths(TargetLibraryId(), rest);
+        if (rest.Count == 0) return;
+        // Dropped on the list of a library or set, folders become sets there, as when dropped on its name.
+        if (_node is { LibraryId: long library, LibraryKind: LibraryKind.Local }) ImportPaths(library, rest, _node.SetId, foldersAsSets: true);
+        else ImportPaths(TargetLibraryId(), rest);
     }
 
     // ---- fonts for a document ---------------------------------------------------------
@@ -1175,7 +1222,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         else if (e.Data.GetData(DataFormats.FileDrop) is string[] files && node is { LibraryId: long libraryId, LibraryKind: LibraryKind.Local })
         {
             e.Handled = true;
-            ImportPaths(libraryId, files, node.SetId);
+            ImportPaths(libraryId, files, node.SetId, foldersAsSets: true);
         }
     }
 
@@ -1656,8 +1703,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         }
         string? category = GoogleCategory.SelectedIndex > 0 ? GoogleCategory.SelectedItem as string : null;
         var families = _db.GetGoogleCatalogue(SearchBox.Text, category, GoogleInstalledOnly.IsChecked == true);
-        GoogleList.ItemsSource = families.Select(f => new GoogleItem(f)).ToList();
-        ListSubtitle.Text = $"{families.Count:N0} families · {families.Count(f => f.Installed):N0} downloaded · most popular first";
+        ShowGoogleItems(families.Select(f => new GoogleItem(f)).ToList());
         ActivateButton.IsEnabled = ActivatePermanentButton.IsEnabled = DeactivateButton.IsEnabled = false;
     }
 

@@ -9,6 +9,8 @@ public sealed record ImportProgress(int Done, int Total, string CurrentFile);
 public sealed record ImportResult(int FilesAdded, int FacesAdded, int AlreadyPresent, IReadOnlyList<(string Path, string Reason)> Skipped)
 {
     public IReadOnlyList<long> FaceIds { get; init; } = Array.Empty<long>();
+    /// <summary>Faces that were already in the library, matched by the files that were offered again.</summary>
+    public IReadOnlyList<long> ExistingFaceIds { get; init; } = Array.Empty<long>();
 }
 
 /// <summary>Adds font files to libraries, either copying them into the vault or leaving them in place.</summary>
@@ -84,9 +86,11 @@ public sealed class LibraryService(Database db, string vaultRoot, ActivationServ
         var files = CollectFontFiles(paths);
         var skipped = new List<(string, string)>();
         var faceIds = new List<long>();
+        var existing = new List<long>();
         int added = 0, faces = 0, present = 0, done = 0;
-        var known = db.GetFaces(new FaceQuery { LibraryId = libraryId })
-            .Select(f => f.Fingerprint).Where(f => f.Length > 0).ToHashSet(StringComparer.Ordinal);
+        var known = new Dictionary<string, long>(StringComparer.Ordinal);
+        foreach (var f in db.GetFaces(new FaceQuery { LibraryId = libraryId }))
+            if (f.Fingerprint.Length > 0) known.TryAdd(f.Fingerprint, f.Id);
 
         foreach (var batch in files.Chunk(200))
         {
@@ -99,11 +103,16 @@ public sealed class LibraryService(Database db, string vaultRoot, ActivationServ
                     try
                     {
                         var parsed = FontReader.ReadFile(source);
-                        if (parsed.All(f => known.Contains(f.Fingerprint)) || db.FindFileId(source) is not null) { present++; continue; }
+                        if (parsed.All(f => known.ContainsKey(f.Fingerprint)) || db.FindFileId(source) is not null)
+                        {
+                            present++;
+                            existing.AddRange(parsed.Select(f => known.GetValueOrDefault(f.Fingerprint)).Where(id => id != 0));
+                            continue;
+                        }
                         var (stored, ids, isNew) = AddParsedFile(libraryId, source, parsed, copyToVault, storageOverride, sourceId);
                         if (!isNew) { present++; continue; }
                         faceIds.AddRange(ids);
-                        foreach (var f in stored) known.Add(f.Fingerprint);
+                        for (int i = 0; i < stored.Count; i++) known.TryAdd(stored[i].Fingerprint, i < ids.Count ? ids[i] : 0);
                         added++;
                         faces += stored.Count;
                     }
@@ -114,7 +123,7 @@ public sealed class LibraryService(Database db, string vaultRoot, ActivationServ
             });
         }
         progress?.Report(new ImportProgress(files.Count, files.Count, ""));
-        return new ImportResult(added, faces, present, skipped) { FaceIds = faceIds };
+        return new ImportResult(added, faces, present, skipped) { FaceIds = faceIds, ExistingFaceIds = existing.Distinct().ToList() };
     }
 
     /// <summary>

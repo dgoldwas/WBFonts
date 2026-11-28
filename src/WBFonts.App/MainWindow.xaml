@@ -115,6 +115,63 @@
         </DataTrigger>
       </DataTemplate.Triggers>
     </DataTemplate>
+    <!-- The font list's cells, one per shown column, in the order the columns are arranged. Each cell is given its
+         column; the row (a font, or a family heading) is the DataContext of the ItemsControl that holds the cells. -->
+    <DataTemplate x:Key="TextCell">
+      <TextBlock Width="{Binding Width}" Padding="0,0,12,0" TextAlignment="{Binding TextAlignment}" Foreground="{DynamicResource MutedBrush}"
+                 TextTrimming="CharacterEllipsis" VerticalAlignment="Center">
+        <TextBlock.Text>
+          <MultiBinding Converter="{StaticResource Cell}">
+            <Binding />
+            <Binding Path="DataContext" RelativeSource="{RelativeSource AncestorType=ItemsControl}" />
+          </MultiBinding>
+        </TextBlock.Text>
+      </TextBlock>
+    </DataTemplate>
+    <DataTemplate x:Key="FaceNameCell">
+      <Border Width="{Binding Width}" VerticalAlignment="Center">
+        <StackPanel DataContext="{Binding DataContext, RelativeSource={RelativeSource AncestorType=ItemsControl}}" Orientation="Horizontal" Margin="{Binding NameMargin}">
+          <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"
+                     MaxWidth="{Binding DataContext.NameTextMaxWidth, RelativeSource={RelativeSource AncestorType=Window}}" />
+          <TextBlock Text="&#xE735;" FontFamily="{StaticResource Icons}" FontSize="11" Margin="6,0,0,0" VerticalAlignment="Center"
+                     Foreground="{DynamicResource AccentInkBrush}" Visibility="{Binding FavoriteVisibility}" ToolTip="Favourite" />
+          <TextBlock Text="&#xE71B;" FontFamily="{StaticResource Icons}" FontSize="11" Margin="6,0,0,0" VerticalAlignment="Center"
+                     Foreground="{DynamicResource MutedBrush}" Visibility="{Binding LinkVisibility}" ToolTip="{Binding LinkTip}" />
+        </StackPanel>
+      </Border>
+    </DataTemplate>
+    <LinearGradientBrush x:Key="PreviewFade" StartPoint="0,0" EndPoint="1,0">
+      <GradientStop Offset="0" Color="Black" /><GradientStop Offset="0.88" Color="Black" /><GradientStop Offset="1" Color="Transparent" />
+    </LinearGradientBrush>
+    <DataTemplate x:Key="FacePreviewCell">
+      <Border Width="{Binding Width}" VerticalAlignment="Center">
+        <local:FontPreview DataContext="{Binding DataContext, RelativeSource={RelativeSource AncestorType=ItemsControl}}" FilePath="{Binding FilePath}" FaceIndex="{Binding FaceIndex}"
+                           FallbackText="{Binding PreviewFallback}" GdiSource="{Binding GdiSource}" GdiFamily="{Binding GdiFamily}" GdiWeight="{Binding GdiWeight}" GdiItalic="{Binding GdiItalic}"
+                           Text="{Binding DataContext.PreviewText, RelativeSource={RelativeSource AncestorType=Window}}"
+                           Size="{Binding DataContext.PreviewSize, RelativeSource={RelativeSource AncestorType=Window}}"
+                           Foreground="{DynamicResource TextBrush}" ClipToBounds="True" Margin="0,2,12,2" OpacityMask="{StaticResource PreviewFade}" />
+      </Border>
+    </DataTemplate>
+    <DataTemplate x:Key="FamilyNameCell">
+      <Border Width="{Binding Width}" VerticalAlignment="Center">
+        <StackPanel DataContext="{Binding DataContext, RelativeSource={RelativeSource AncestorType=ItemsControl}}" Margin="2,0,12,0">
+          <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+          <TextBlock Text="{Binding Meta}" Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="0,2,0,0" TextTrimming="CharacterEllipsis" />
+        </StackPanel>
+      </Border>
+    </DataTemplate>
+    <DataTemplate x:Key="FamilyPreviewCell">
+      <Border Width="{Binding Width}" VerticalAlignment="Center">
+        <local:FontPreview DataContext="{Binding DataContext.Representative, RelativeSource={RelativeSource AncestorType=ItemsControl}}" FilePath="{Binding FilePath}" FaceIndex="{Binding FaceIndex}"
+                           FallbackText="{Binding PreviewFallback}" GdiSource="{Binding GdiSource}" GdiFamily="{Binding GdiFamily}" GdiWeight="{Binding GdiWeight}" GdiItalic="{Binding GdiItalic}"
+                           Text="{Binding DataContext.PreviewText, RelativeSource={RelativeSource AncestorType=Window}}"
+                           Size="{Binding DataContext.PreviewSize, RelativeSource={RelativeSource AncestorType=Window}}"
+                           Foreground="{DynamicResource TextBrush}" ClipToBounds="True" Margin="0,0,12,0" OpacityMask="{StaticResource PreviewFade}" />
+      </Border>
+    </DataTemplate>
+    <local:ColumnCellSelector x:Key="FaceCells" NameCell="{StaticResource FaceNameCell}" PreviewCell="{StaticResource FacePreviewCell}" TextCell="{StaticResource TextCell}" />
+    <local:ColumnCellSelector x:Key="FamilyCells" NameCell="{StaticResource FamilyNameCell}" PreviewCell="{StaticResource FamilyPreviewCell}" TextCell="{StaticResource TextCell}" />
+    <ItemsPanelTemplate x:Key="CellsPanel"><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
   </Window.Resources>
   <Grid x:Name="Root" Background="{DynamicResource BaseBrush}">
     <Grid.RowDefinitions>
@@ -417,10 +474,10 @@
                 <Border x:Name="SelectionPill" Height="30" CornerRadius="15" Background="{DynamicResource ControlBrush}" Padding="12,0" Margin="0,0,10,0">
                   <TextBlock x:Name="SelectionText" Text="Nothing selected" FontWeight="SemiBold" VerticalAlignment="Center" />
                 </Border>
-                <Button x:Name="ActivateButton" Style="{StaticResource PrimaryButton}" Height="30" Padding="12,0" Click="OnActivateTemporary" ToolTip="Temporary: active until you sign out or restart (Ctrl+O)">
+                <Button x:Name="ActivateButton" Height="30" Padding="12,0" Click="OnActivateTemporary" ToolTip="Temporary: active until you sign out or restart (Ctrl+O)">
                   <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" FontSize="12" Text="&#xE768;" /><TextBlock Text="Temporary" /></StackPanel>
                 </Button>
-                <Button x:Name="ActivatePermanentButton" Height="30" Padding="12,0" Click="OnActivatePermanent" Margin="8,0,0,0" ToolTip="Permanent: stays active after restart (Ctrl+Shift+O)">
+                <Button x:Name="ActivatePermanentButton" Style="{StaticResource PrimaryButton}" Height="30" Padding="12,0" Click="OnActivatePermanent" Margin="8,0,0,0" ToolTip="Permanent: stays active after restart (Ctrl+Shift+O)">
                   <StackPanel Orientation="Horizontal"><TextBlock x:Name="KeepActiveGlyph" Style="{StaticResource Glyph}" FontSize="12" Text="&#xE718;" /><TextBlock x:Name="KeepActiveLabel" Text="Permanent" /></StackPanel>
                 </Button>
                 <Button x:Name="DeactivateButton" Height="30" Padding="12,0" Click="OnDeactivate" Margin="8,0,0,0" ToolTip="Deactivate (Ctrl+K)">
@@ -456,56 +513,47 @@
             </Grid>
           </DockPanel>
 
-          <!-- Column headings: the preview takes the room that is left, so nothing scrolls sideways. -->
+          <!-- Column headings: the preview takes the room the other columns leave; the list scrolls sideways when they do not fit. -->
           <Border x:Name="ColumnHeader" Grid.Row="1" BorderBrush="{DynamicResource HairlineBrush}" BorderThickness="0,1" Height="30" Padding="1,0,12,0"
                   Background="Transparent" MouseRightButtonUp="OnColumnHeaderRightClick" ClipToBounds="True">
             <Grid x:Name="ColumnHeaderGrid" HorizontalAlignment="Left">
               <Grid.RenderTransform><TranslateTransform x:Name="ColumnHeaderShift" /></Grid.RenderTransform>
-                            <Grid.ColumnDefinitions>
+              <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="26" />
                 <ColumnDefinition Width="22" />
-                <ColumnDefinition Width="{Binding DataContext.NameColumnWidth, RelativeSource={RelativeSource AncestorType=Window}}" />
-                <ColumnDefinition Width="{Binding DataContext.PreviewColumnWidth, RelativeSource={RelativeSource AncestorType=Window}}" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="40" />
               </Grid.ColumnDefinitions>
-              <!-- Click a heading to sort by it (again to reverse); drag a heading's right edge to resize it. -->
-              <Grid Grid.Column="2">
-                <Button Style="{StaticResource HeaderCellButton}" Tag="name" Click="OnColumnHeaderClick" ToolTip="Sort by name">
-                  <TextBlock Style="{StaticResource SectionLabel}">
-                    <Run Text="NAME" /><Run Text="{Binding DataContext.NameSortMark, RelativeSource={RelativeSource AncestorType=Window}, Mode=OneWay}" />
-                  </TextBlock>
-                </Button>
-                <Thumb Style="{StaticResource ColumnGripper}" HorizontalAlignment="Right" Margin="0,0,-4,0" DragStarted="OnColumnResizeStarted" DragDelta="OnNameColumnResize"
-                       DragCompleted="OnColumnResized" ToolTip="Drag to resize" />
-              </Grid>
-              <Grid Grid.Column="3" Visibility="{Binding DataContext.PreviewVisibility, RelativeSource={RelativeSource AncestorType=Window}}">
-                <TextBlock Text="PREVIEW" Style="{StaticResource SectionLabel}" VerticalAlignment="Center" />
-                <Thumb Style="{StaticResource ColumnGripper}" HorizontalAlignment="Right" Margin="0,0,-4,0" DragStarted="OnColumnResizeStarted"
-                       DragDelta="OnPreviewColumnResize" DragCompleted="OnColumnResized" ToolTip="Drag to resize" />
-              </Grid>
-              <ItemsControl Grid.Column="4" ItemsSource="{Binding DataContext.ShownColumns, RelativeSource={RelativeSource AncestorType=Window}}"
-                            Focusable="False" IsTabStop="False">
-                <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+              <!-- Click a heading to sort by it (again to reverse); drag a heading's right edge to resize it, or the heading itself to move it. -->
+              <ItemsControl x:Name="ColumnHeaderItems" Grid.Column="2" ItemsSource="{Binding DataContext.ShownColumns, RelativeSource={RelativeSource AncestorType=Window}}"
+                            ItemsPanel="{StaticResource CellsPanel}" Focusable="False" IsTabStop="False" PreviewMouseLeftButtonDown="OnHeaderMouseDown"
+                            PreviewMouseMove="OnHeaderMouseMove" PreviewMouseLeftButtonUp="OnHeaderMouseUp" LostMouseCapture="OnHeaderLostCapture">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate>
-                    <Grid Width="{Binding Width}" Height="28">
-                      <Button Style="{StaticResource HeaderCellButton}" Tag="{Binding Key}" Click="OnColumnHeaderClick" Margin="0,0,12,0"
-                              HorizontalContentAlignment="{Binding AlignRight, Converter={StaticResource AlignRightConverter}}">
-                        <!-- The sort arrow keeps its place; a narrow column trims the heading instead. -->
-                        <DockPanel>
-                          <TextBlock DockPanel.Dock="Right" Style="{StaticResource SectionLabel}" Text="{Binding SortMark}" />
-                          <TextBlock Style="{StaticResource SectionLabel}" Text="{Binding Header}" TextTrimming="CharacterEllipsis" />
-                        </DockPanel>
-                      </Button>
-                      <Thumb Style="{StaticResource ColumnGripper}" HorizontalAlignment="Right" Margin="0,0,-4,0" Tag="{Binding}"
-                             DragStarted="OnColumnResizeStarted" DragDelta="OnColumnResize" DragCompleted="OnColumnResized" ToolTip="Drag to resize" />
-                    </Grid>
+                    <Border x:Name="Cell" Width="{Binding Width}" Height="28" CornerRadius="6" Background="Transparent">
+                      <Grid>
+                        <Button Style="{StaticResource HeaderCellButton}" Tag="{Binding Key}" Click="OnColumnHeaderClick" Margin="2,0,12,0" ToolTip="{Binding HeaderTip}"
+                                HorizontalContentAlignment="{Binding AlignRight, Converter={StaticResource AlignRightConverter}}">
+                          <!-- The sort arrow keeps its place; a narrow column trims the heading instead. -->
+                          <DockPanel>
+                            <TextBlock DockPanel.Dock="Right" Style="{StaticResource SectionLabel}" Text="{Binding SortMark}" />
+                            <TextBlock Style="{StaticResource SectionLabel}" Text="{Binding Header}" TextTrimming="CharacterEllipsis" />
+                          </DockPanel>
+                        </Button>
+                        <Thumb Style="{StaticResource ColumnGripper}" HorizontalAlignment="Right" Margin="0,0,-4,0" Tag="{Binding}"
+                               DragStarted="OnColumnResizeStarted" DragDelta="OnColumnResize" DragCompleted="OnColumnResized" ToolTip="Drag to resize" />
+                      </Grid>
+                    </Border>
+                    <DataTemplate.Triggers>
+                      <DataTrigger Binding="{Binding IsDragging}" Value="True">
+                        <Setter TargetName="Cell" Property="Background" Value="{DynamicResource ControlBrush}" />
+                      </DataTrigger>
+                    </DataTemplate.Triggers>
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
-              <Button Grid.Column="6" Style="{StaticResource IconButton}" Width="26" Height="24" Click="OnChooseColumns"
+              <Button Grid.Column="4" Style="{StaticResource IconButton}" Width="26" Height="24" Click="OnChooseColumns"
                       ToolTip="Choose columns" AutomationProperties.Name="Choose columns">
                 <TextBlock FontFamily="{StaticResource Icons}" FontSize="12" Text="&#xE9E9;" />
               </Button>
@@ -582,11 +630,9 @@
                                     Padding="0,6" Margin="0,0,0,1" MinHeight="52" MouseLeftButtonDown="OnFamilyHeaderMouseDown" MouseRightButtonDown="OnFamilyHeaderRightClick"
                                     ToolTip="Click to select the family; double-click or use the arrow to show its styles">
                               <Grid>
-                                                                <Grid.ColumnDefinitions>
+                                <Grid.ColumnDefinitions>
                                   <ColumnDefinition Width="26" />
                                   <ColumnDefinition Width="22" />
-                                  <ColumnDefinition Width="{Binding DataContext.NameColumnWidth, RelativeSource={RelativeSource AncestorType=Window}}" />
-                                  <ColumnDefinition Width="{Binding DataContext.PreviewColumnWidth, RelativeSource={RelativeSource AncestorType=Window}}" />
                                   <ColumnDefinition Width="Auto" />
                                   <ColumnDefinition Width="*" />
                                   <ColumnDefinition Width="40" />
@@ -595,40 +641,10 @@
                                               HorizontalAlignment="Center" VerticalAlignment="Center" AutomationProperties.Name="Show styles" />
                                 <Button Grid.Column="1" Style="{StaticResource StateDotButton}" Click="OnStateDotClick" ToolTip="{Binding StateText}"
                                         AutomationProperties.Name="{Binding StateText}" />
-                                <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="2,0,12,0">
-                                  <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                                  <TextBlock Text="{Binding Meta}" Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="0,2,0,0" TextTrimming="CharacterEllipsis" />
-                                </StackPanel>
-                                <local:FontPreview Grid.Column="3" Visibility="{Binding DataContext.PreviewVisibility, RelativeSource={RelativeSource AncestorType=Window}}" FilePath="{Binding Representative.FilePath}" FaceIndex="{Binding Representative.FaceIndex}"
-                                                   FallbackText="{Binding Representative.PreviewFallback}" GdiSource="{Binding Representative.GdiSource}"
-                                                   GdiFamily="{Binding Representative.GdiFamily}" GdiWeight="{Binding Representative.GdiWeight}" GdiItalic="{Binding Representative.GdiItalic}"
-                                                   Text="{Binding DataContext.PreviewText, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                   Size="{Binding DataContext.PreviewSize, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                   Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" ClipToBounds="True" Margin="0,0,12,0">
-                                  <local:FontPreview.OpacityMask>
-                                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
-                                      <GradientStop Offset="0" Color="Black" /><GradientStop Offset="0.88" Color="Black" /><GradientStop Offset="1" Color="Transparent" />
-                                    </LinearGradientBrush>
-                                  </local:FontPreview.OpacityMask>
-                                </local:FontPreview>
-                                <ItemsControl Grid.Column="4" ItemsSource="{Binding DataContext.ShownColumns, RelativeSource={RelativeSource AncestorType=Window}}"
-                                            Focusable="False" VerticalAlignment="Center" IsTabStop="False">
-                                <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-                                <ItemsControl.ItemTemplate>
-                                  <DataTemplate>
-                                    <TextBlock Width="{Binding Width}" Padding="0,0,12,0" TextAlignment="{Binding TextAlignment}" Foreground="{DynamicResource MutedBrush}"
-                                               TextTrimming="CharacterEllipsis" VerticalAlignment="Center">
-                                      <TextBlock.Text>
-                                        <MultiBinding Converter="{StaticResource Cell}">
-                                          <Binding />
-                                          <Binding Path="DataContext" RelativeSource="{RelativeSource AncestorType=ItemsControl}" />
-                                        </MultiBinding>
-                                      </TextBlock.Text>
-                                    </TextBlock>
-                                  </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                </ItemsControl>
-                                <Button x:Name="Open" Grid.Column="6" Style="{StaticResource RowArrowButton}" Click="OnFamilyHeaderOpen" Visibility="Hidden"
+                                <ItemsControl Grid.Column="2" ItemsSource="{Binding DataContext.ShownColumns, RelativeSource={RelativeSource AncestorType=Window}}"
+                                              ItemTemplateSelector="{StaticResource FamilyCells}" ItemsPanel="{StaticResource CellsPanel}"
+                                              Focusable="False" VerticalAlignment="Center" IsTabStop="False" />
+                                <Button x:Name="Open" Grid.Column="4" Style="{StaticResource RowArrowButton}" Click="OnFamilyHeaderOpen" Visibility="Hidden"
                                         ToolTip="Open the family page: every style, its details and glyphs" AutomationProperties.Name="Open family page" />
                               </Grid>
                             </Border>
@@ -658,54 +674,19 @@
             <ListView.ItemTemplate>
               <DataTemplate>
                 <Grid MinHeight="30">
-                                    <Grid.ColumnDefinitions>
+                  <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="26" />
                     <ColumnDefinition Width="22" />
-                    <ColumnDefinition Width="{Binding DataContext.NameColumnWidth, RelativeSource={RelativeSource AncestorType=Window}}" />
-                    <ColumnDefinition Width="{Binding DataContext.PreviewColumnWidth, RelativeSource={RelativeSource AncestorType=Window}}" />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="40" />
                   </Grid.ColumnDefinitions>
                   <Button Grid.Column="1" Style="{StaticResource StateDotButton}" Click="OnStateDotClick" ToolTip="{Binding StatusText}"
                           AutomationProperties.Name="{Binding StatusText}" />
-                  <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="{Binding NameMargin}" VerticalAlignment="Center">
-                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"
-                               MaxWidth="{Binding DataContext.NameTextMaxWidth, RelativeSource={RelativeSource AncestorType=Window}}" />
-                    <TextBlock Text="&#xE735;" FontFamily="{StaticResource Icons}" FontSize="11" Margin="6,0,0,0" VerticalAlignment="Center"
-                               Foreground="{DynamicResource AccentInkBrush}" Visibility="{Binding FavoriteVisibility}" ToolTip="Favourite" />
-                    <TextBlock Text="&#xE71B;" FontFamily="{StaticResource Icons}" FontSize="11" Margin="6,0,0,0" VerticalAlignment="Center"
-                               Foreground="{DynamicResource MutedBrush}" Visibility="{Binding LinkVisibility}" ToolTip="{Binding LinkTip}" />
-                  </StackPanel>
-                  <local:FontPreview Grid.Column="3" Visibility="{Binding DataContext.PreviewVisibility, RelativeSource={RelativeSource AncestorType=Window}}" FilePath="{Binding FilePath}" FaceIndex="{Binding FaceIndex}" FallbackText="{Binding PreviewFallback}"
-                                     GdiSource="{Binding GdiSource}" GdiFamily="{Binding GdiFamily}" GdiWeight="{Binding GdiWeight}" GdiItalic="{Binding GdiItalic}"
-                                     Text="{Binding DataContext.PreviewText, RelativeSource={RelativeSource AncestorType=Window}}"
-                                     Size="{Binding DataContext.PreviewSize, RelativeSource={RelativeSource AncestorType=Window}}"
-                                     Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" ClipToBounds="True" Margin="0,2,12,2">
-                    <local:FontPreview.OpacityMask>
-                      <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
-                        <GradientStop Offset="0" Color="Black" /><GradientStop Offset="0.88" Color="Black" /><GradientStop Offset="1" Color="Transparent" />
-                      </LinearGradientBrush>
-                    </local:FontPreview.OpacityMask>
-                  </local:FontPreview>
-                  <ItemsControl Grid.Column="4" ItemsSource="{Binding DataContext.ShownColumns, RelativeSource={RelativeSource AncestorType=Window}}"
-                              Focusable="False" VerticalAlignment="Center" IsTabStop="False">
-                  <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-                  <ItemsControl.ItemTemplate>
-                    <DataTemplate>
-                      <TextBlock Width="{Binding Width}" Padding="0,0,12,0" TextAlignment="{Binding TextAlignment}" Foreground="{DynamicResource MutedBrush}"
-                                 TextTrimming="CharacterEllipsis" VerticalAlignment="Center">
-                        <TextBlock.Text>
-                          <MultiBinding Converter="{StaticResource Cell}">
-                            <Binding />
-                            <Binding Path="DataContext" RelativeSource="{RelativeSource AncestorType=ItemsControl}" />
-                          </MultiBinding>
-                        </TextBlock.Text>
-                      </TextBlock>
-                    </DataTemplate>
-                  </ItemsControl.ItemTemplate>
-                </ItemsControl>
-                  <Button x:Name="Open" Grid.Column="6" Style="{StaticResource RowArrowButton}" Click="OnRowOpenFamily" Visibility="Hidden"
+                  <ItemsControl Grid.Column="2" ItemsSource="{Binding DataContext.ShownColumns, RelativeSource={RelativeSource AncestorType=Window}}"
+                                ItemTemplateSelector="{StaticResource FaceCells}" ItemsPanel="{StaticResource CellsPanel}"
+                                Focusable="False" VerticalAlignment="Center" IsTabStop="False" />
+                  <Button x:Name="Open" Grid.Column="4" Style="{StaticResource RowArrowButton}" Click="OnRowOpenFamily" Visibility="Hidden"
                           ToolTip="Open this font's family page" AutomationProperties.Name="Open family page" />
                 </Grid>
                 <DataTemplate.Triggers>
@@ -719,19 +700,12 @@
 
           <ListView x:Name="GoogleList" Grid.Row="1" Grid.RowSpan="2" Visibility="Collapsed" SelectionMode="Extended" MouseDoubleClick="OnGoogleDownload"
                     VirtualizingPanel.IsVirtualizing="True" AutomationProperties.Name="Google Fonts families">
+            <ListView.Resources>
+              <DataTemplate x:Key="GoogleStatusCell"><TextBlock Text="{Binding Status}" Foreground="{DynamicResource GoodBrush}" /></DataTemplate>
+            </ListView.Resources>
+            <!-- Columns are built in code (MainWindow.Columns.cs) from the saved order, widths and choice. -->
             <ListView.View>
-              <GridView AllowsColumnReorder="False">
-                <GridViewColumn Header="FAMILY" Width="240" DisplayMemberBinding="{Binding Name}" />
-                <GridViewColumn Header="CATEGORY" Width="120" DisplayMemberBinding="{Binding Category}" />
-                <GridViewColumn Header="STYLES" Width="110" DisplayMemberBinding="{Binding Styles}" />
-                <GridViewColumn Header="STATUS" Width="110">
-                  <GridViewColumn.CellTemplate>
-                    <DataTemplate><TextBlock Text="{Binding Status}" Foreground="{DynamicResource GoodBrush}" /></DataTemplate>
-                  </GridViewColumn.CellTemplate>
-                </GridViewColumn>
-                <GridViewColumn Header="UPDATED" Width="100" DisplayMemberBinding="{Binding Updated}" />
-                <GridViewColumn Header="LANGUAGES" Width="380" DisplayMemberBinding="{Binding Subsets}" />
-              </GridView>
+              <GridView x:Name="GoogleGrid" AllowsColumnReorder="True" />
             </ListView.View>
           </ListView>
 
@@ -780,9 +754,9 @@
                 <Grid.ColumnDefinitions>
                   <ColumnDefinition Width="*" /><ColumnDefinition Width="6" /><ColumnDefinition Width="*" /><ColumnDefinition Width="6" /><ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
-                <Button x:Name="DetailActivate" Style="{StaticResource PrimaryButton}" Height="34" Padding="6,0" Content="Temporary" Click="OnActivateTemporary"
+                <Button x:Name="DetailActivate" Height="34" Padding="6,0" Content="Temporary" Click="OnActivateTemporary"
                         ToolTip="Active until you sign out or restart (Ctrl+O)" />
-                <Button x:Name="DetailPermanent" Grid.Column="2" Height="34" Padding="6,0" Content="Permanent" Click="OnActivatePermanent"
+                <Button x:Name="DetailPermanent" Grid.Column="2" Style="{StaticResource PrimaryButton}" Height="34" Padding="6,0" Content="Permanent" Click="OnActivatePermanent"
                         ToolTip="Stays active after restart (Ctrl+Shift+O)" />
                 <Button x:Name="DetailDeactivate" Grid.Column="4" Height="34" Padding="6,0" Content="Deactivate" Click="OnDeactivate" />
               </Grid>

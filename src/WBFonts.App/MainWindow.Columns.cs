@@ -17,59 +17,58 @@ public partial class MainWindow
     // ---- columns -------------------------------------------------------------------
 
     private readonly List<ColumnSpec> _allColumns = ColumnSpec.All();
+    private ColumnSpec NameColumn => _allColumns[0];
+    private ColumnSpec PreviewColumn => _allColumns[1];
+    /// <summary>The shown columns, left to right, as the user arranged them. Name is always among them.</summary>
     private List<ColumnSpec> _chosenColumns = new();
-    /// <summary>The chosen columns that fit beside a readable preview; the last ones drop out as the list narrows.</summary>
     public ObservableCollection<ColumnSpec> ShownColumns { get; } = new();
 
-    private double _nameWidth = 240;
     private const double FixedColumns = 26 + 22 + 40 + 14; // expander, state dot, family arrow, scroll bar
     private const double PreviewMinimum = 220;
 
     // The preview fills the room the other columns leave (with a readable minimum) until it is given a width by
-    // dragging its edge; it can also be hidden. Columns run left to right, and the list scrolls sideways when they
-    // are wider than the panel.
+    // dragging its edge; it can also be hidden. The list scrolls sideways when the columns are wider than the panel.
     private double? _previewFixed;
-    private bool _previewShown = true;
-    private double _previewWidth = 400;
     private bool _resizing; // while an edge is dragged, the other widths hold still so the edge stays under the mouse
 
-    public GridLength NameColumnWidth => new(_nameWidth);
-    public GridLength PreviewColumnWidth => new(_previewShown ? _previewWidth : 0);
-    public Visibility PreviewVisibility => _previewShown ? Visibility.Visible : Visibility.Collapsed;
+    private bool PreviewShown => _chosenColumns.Contains(PreviewColumn);
     /// <summary>Room for a name in its column, leaving space for the indent under a family and the favourite star.</summary>
-    public double NameTextMaxWidth => Math.Max(60, _nameWidth - 48);
+    public double NameTextMaxWidth => Math.Max(60, NameColumn.Width - 48);
 
     private void LoadColumnSettings()
     {
-        // "type:110,foundry:140,library:110": the chosen columns in order, each with its width.
-        string? saved = _db.GetSetting("ui.columns");
+        // "name:240,preview,type:110,foundry:140": the shown columns in order, each with its width (the preview's is
+        // ui.previewWidth). Older versions saved only the optional columns, in ui.columns, with Name and Preview first.
+        string? saved = _db.GetSetting("ui.columnLayout");
+        if (saved is null)
+        {
+            string legacy = _db.GetSetting("ui.columns") ?? "type,foundry,library";
+            string name = "name" + (_db.GetSetting("ui.nameWidth") is { } nw ? ":" + nw : "");
+            saved = name + (_db.GetSetting("ui.previewShown") == "0" ? "" : ",preview") + "," + legacy;
+        }
         _chosenColumns = new List<ColumnSpec>();
-        foreach (string part in (saved ?? string.Join(",", ColumnSpec.DefaultKeys)).Split(',', StringSplitOptions.RemoveEmptyEntries))
+        foreach (string part in saved.Split(',', StringSplitOptions.RemoveEmptyEntries))
         {
             var bits = part.Split(':');
             if (_allColumns.FirstOrDefault(c => c.Key == bits[0]) is not { } column || _chosenColumns.Contains(column)) continue;
             if (bits.Length > 1 && double.TryParse(bits[1], NumberStyles.Float, CultureInfo.InvariantCulture, out double w)) column.Width = w;
             _chosenColumns.Add(column);
         }
-        if (double.TryParse(_db.GetSetting("ui.nameWidth"), NumberStyles.Float, CultureInfo.InvariantCulture, out double nw)) _nameWidth = Math.Clamp(nw, 120, 600);
-        _previewShown = _db.GetSetting("ui.previewShown") != "0";
+        if (!_chosenColumns.Contains(NameColumn)) _chosenColumns.Insert(0, NameColumn);
         _previewFixed = double.TryParse(_db.GetSetting("ui.previewWidth"), NumberStyles.Float, CultureInfo.InvariantCulture, out double pw) ? Math.Clamp(pw, 80, 3000) : null;
         foreach (var c in _allColumns) { c.PropertyChanged -= OnColumnChanged; c.PropertyChanged += OnColumnChanged; }
-        Notify(nameof(PreviewVisibility));
         string[] sort = (_db.GetSetting("ui.sort") ?? "").Split(':');
         _sortKey = sort[0];
         _sortDescending = sort.Length > 1 && sort[1] == "desc";
         UpdateSortMarks();
-        Notify(nameof(NameColumnWidth));
         Notify(nameof(NameTextMaxWidth));
         LayoutColumns();
     }
 
     private void SaveColumnSettings()
     {
-        _db.SetSetting("ui.columns", string.Join(",", _chosenColumns.Select(c => $"{c.Key}:{c.Width.ToString(CultureInfo.InvariantCulture)}")));
-        _db.SetSetting("ui.nameWidth", _nameWidth.ToString(CultureInfo.InvariantCulture));
-        _db.SetSetting("ui.previewShown", _previewShown ? "1" : "0");
+        _db.SetSetting("ui.columnLayout", string.Join(",", _chosenColumns.Select(c =>
+            c.Kind == ColumnKind.Preview ? c.Key : $"{c.Key}:{c.Width.ToString(CultureInfo.InvariantCulture)}")));
         _db.SetSetting("ui.previewWidth", _previewFixed is double f ? f.ToString(CultureInfo.InvariantCulture) : "auto");
         _db.SetSetting("ui.sort", _sortKey + (_sortDescending ? ":desc" : ":asc"));
     }
@@ -82,7 +81,9 @@ public partial class MainWindow
 
     private void OnColumnChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(ColumnSpec.Width)) LayoutColumns();
+        if (e.PropertyName != nameof(ColumnSpec.Width) || ReferenceEquals(sender, PreviewColumn)) return;
+        if (ReferenceEquals(sender, NameColumn)) Notify(nameof(NameTextMaxWidth));
+        LayoutColumns();
     }
 
     /// <summary>
@@ -93,26 +94,25 @@ public partial class MainWindow
     {
         if (!_chosenColumns.SequenceEqual(ShownColumns))
         {
-            ShownColumns.Clear();
-            foreach (var c in _chosenColumns) ShownColumns.Add(c);
+            // Moves keep the cells that are already there; only added or removed columns build new ones.
+            for (int i = ShownColumns.Count - 1; i >= 0; i--)
+                if (!_chosenColumns.Contains(ShownColumns[i])) ShownColumns.RemoveAt(i);
+            for (int i = 0; i < _chosenColumns.Count; i++)
+            {
+                int at = ShownColumns.IndexOf(_chosenColumns[i]);
+                if (at < 0) ShownColumns.Insert(i, _chosenColumns[i]);
+                else if (at != i) ShownColumns.Move(at, i);
+            }
         }
-        double others = _nameWidth + _chosenColumns.Sum(c => c.Width);
-        if (!_resizing)
-            _previewWidth = _previewFixed ?? Math.Max(PreviewMinimum, FaceList.ActualWidth - FixedColumns - others);
-        Notify(nameof(PreviewColumnWidth));
+        double others = _chosenColumns.Where(c => c.Kind != ColumnKind.Preview).Sum(c => c.Width);
+        if (!_resizing && PreviewShown)
+            PreviewColumn.Width = _previewFixed ?? Math.Max(PreviewMinimum, FaceList.ActualWidth - FixedColumns - others);
         // The header is as wide as a row, so its columns line up when the list scrolls sideways.
-        double rowWidth = FixedColumns - 14 + others + (_previewShown ? _previewWidth : 0);
+        double rowWidth = FixedColumns - 14 + others + (PreviewShown ? PreviewColumn.Width : 0);
         ColumnHeaderGrid.Width = Math.Max(rowWidth, Math.Max(0, ColumnHeader.ActualWidth - ColumnHeader.Padding.Left - ColumnHeader.Padding.Right));
     }
 
     private void OnColumnResizeStarted(object sender, DragStartedEventArgs e) => _resizing = true;
-
-    private void OnPreviewColumnResize(object sender, DragDeltaEventArgs e)
-    {
-        _previewFixed = Math.Clamp(Math.Round((_previewFixed ?? _previewWidth) + e.HorizontalChange), 80, 3000);
-        _previewWidth = _previewFixed.Value;
-        LayoutColumns();
-    }
 
     /// <summary>Keeps the column headings over their columns when the list scrolls sideways.</summary>
     private void OnFaceListScrolled(object sender, ScrollChangedEventArgs e)
@@ -122,15 +122,14 @@ public partial class MainWindow
 
     private void OnColumnResize(object sender, DragDeltaEventArgs e)
     {
-        if (sender is Thumb { Tag: ColumnSpec column }) column.Width += e.HorizontalChange;
-    }
-
-    private void OnNameColumnResize(object sender, DragDeltaEventArgs e)
-    {
-        _nameWidth = Math.Clamp(Math.Round(_nameWidth + e.HorizontalChange), 120, 600);
-        Notify(nameof(NameColumnWidth));
-        Notify(nameof(NameTextMaxWidth));
-        LayoutColumns();
+        if (sender is not Thumb { Tag: ColumnSpec column }) return;
+        if (column.Kind == ColumnKind.Preview)
+        {
+            _previewFixed = Math.Clamp(Math.Round((_previewFixed ?? column.Width) + e.HorizontalChange), 80, 3000);
+            column.Width = _previewFixed.Value;
+            LayoutColumns();
+        }
+        else column.Width += e.HorizontalChange;
     }
 
     private void OnColumnResized(object sender, DragCompletedEventArgs e)
@@ -138,6 +137,77 @@ public partial class MainWindow
         _resizing = false;
         SaveColumnSettings();
         LayoutColumns(); // a filling preview takes up the slack again
+    }
+
+    // ---- moving columns by dragging their headings ---------------------------------------
+
+    private ColumnSpec? _pressedColumn;
+    private Point _pressedAt;
+    private bool _movingColumn;
+
+    private void OnHeaderMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        _pressedColumn = null;
+        if (e.OriginalSource is not DependencyObject source || FindAncestor<Thumb>(source) is not null) return; // a resize edge
+        if ((source as FrameworkElement ?? FindAncestor<FrameworkElement>(source))?.DataContext is ColumnSpec column)
+        {
+            _pressedColumn = column;
+            _pressedAt = e.GetPosition(ColumnHeaderItems);
+        }
+    }
+
+    private void OnHeaderMouseMove(object sender, MouseEventArgs e)
+    {
+        if (_pressedColumn is not { } column || e.LeftButton != MouseButtonState.Pressed) return;
+        double x = e.GetPosition(ColumnHeaderItems).X;
+        if (!_movingColumn)
+        {
+            if (Math.Abs(x - _pressedAt.X) < SystemParameters.MinimumHorizontalDragDistance) return;
+            _movingColumn = true;
+            column.IsDragging = true;
+            ColumnHeaderItems.CaptureMouse(); // takes the press away from the heading, so it does not sort
+            Mouse.OverrideCursor = Cursors.SizeAll;
+        }
+        // The heading goes to the place where it would sit under the mouse, so it does not flip back and forth
+        // between neighbours of different widths.
+        var others = _chosenColumns.Where(c => c != column).ToList();
+        int current = _chosenColumns.IndexOf(column), target = current;
+        double left = 0;
+        for (int i = 0; i <= others.Count; i++)
+        {
+            if (x >= left && x < left + column.Width) { target = i; if (i == current) break; }
+            if (i < others.Count) left += others[i].Width;
+        }
+        if (x < 0) target = 0;
+        else if (x >= left + column.Width) target = others.Count;
+        if (target == current) return;
+        _chosenColumns.Remove(column);
+        _chosenColumns.Insert(target, column);
+        LayoutColumns();
+    }
+
+    private void OnHeaderMouseUp(object sender, MouseButtonEventArgs e)
+    {
+        if (_movingColumn)
+        {
+            e.Handled = true;
+            ColumnHeaderItems.ReleaseMouseCapture();
+            SaveColumnSettings();
+        }
+        EndHeaderDrag();
+    }
+
+    private void OnHeaderLostCapture(object sender, MouseEventArgs e)
+    {
+        if (_movingColumn) { SaveColumnSettings(); EndHeaderDrag(); }
+    }
+
+    private void EndHeaderDrag()
+    {
+        if (_pressedColumn is not null) _pressedColumn.IsDragging = false;
+        if (_movingColumn) Mouse.OverrideCursor = null;
+        _pressedColumn = null;
+        _movingColumn = false;
     }
 
     private void OnChooseColumns(object sender, RoutedEventArgs e) => ShowColumnMenu(sender as UIElement);
@@ -149,38 +219,26 @@ public partial class MainWindow
         var menu = new ContextMenu();
         if (target is not null) { menu.PlacementTarget = target; menu.Placement = PlacementMode.Bottom; }
         menu.Items.Add(new MenuItem { Header = "Columns", IsEnabled = false });
-        var preview = new MenuItem { Header = "Preview", IsCheckable = true, IsChecked = _previewShown, StaysOpenOnClick = true };
-        preview.Click += (_, _) =>
-        {
-            _previewShown = preview.IsChecked;
-            Notify(nameof(PreviewVisibility));
-            SaveColumnSettings();
-            LayoutColumns();
-        };
-        menu.Items.Add(preview);
-        foreach (var column in _allColumns)
+        foreach (var column in _allColumns.Where(c => c.Kind != ColumnKind.Name))
         {
             var item = new MenuItem { Header = ColumnTitle(column.Header), IsCheckable = true, IsChecked = _chosenColumns.Contains(column), StaysOpenOnClick = true };
             item.Click += (_, _) =>
             {
-                if (item.IsChecked) _chosenColumns.Add(column); else _chosenColumns.Remove(column);
+                if (!item.IsChecked) _chosenColumns.Remove(column);
+                else if (column.Kind == ColumnKind.Preview) _chosenColumns.Insert(_chosenColumns.IndexOf(NameColumn) + 1, column); // where it usually sits
+                else _chosenColumns.Add(column);
                 SaveColumnSettings();
                 LayoutColumns();
             };
             menu.Items.Add(item);
         }
         menu.Items.Add(new Separator());
-        var reset = new MenuItem { Header = "Reset columns" };
+        var reset = new MenuItem { Header = "Reset columns", ToolTip = "Show the usual columns, in their usual order and widths" };
         reset.Click += (_, _) =>
         {
             foreach (var c in _allColumns) c.Width = c.DefaultWidth;
             _chosenColumns = ColumnSpec.DefaultKeys.Select(k => _allColumns.First(c => c.Key == k)).ToList();
-            _nameWidth = 240;
             _previewFixed = null;
-            _previewShown = true;
-            Notify(nameof(PreviewVisibility));
-            Notify(nameof(NameColumnWidth));
-            Notify(nameof(NameTextMaxWidth));
             SaveColumnSettings();
             LayoutColumns();
         };
@@ -197,12 +255,10 @@ public partial class MainWindow
 
     private string _sortKey = "";
     private bool _sortDescending;
-    private string _nameSortMark = "";
-    public string NameSortMark { get => _nameSortMark; private set { _nameSortMark = value; Notify(nameof(NameSortMark)); } }
 
     private void OnColumnHeaderClick(object sender, RoutedEventArgs e)
     {
-        if (sender is FrameworkElement { Tag: string key }) SortBy(key, toggle: true);
+        if (sender is FrameworkElement { Tag: string key } && _allColumns.FirstOrDefault(c => c.Key == key) is { Sortable: true }) SortBy(key, toggle: true);
     }
 
     /// <summary>Sorts by a column; clicking the same column again reverses it. An empty key goes back to WBFonts' own order.</summary>
@@ -218,7 +274,6 @@ public partial class MainWindow
     private void UpdateSortMarks()
     {
         string mark = _sortDescending ? " ▼" : " ▲";
-        NameSortMark = _sortKey == "name" ? mark : "";
         foreach (var c in _allColumns) c.SortMark = c.Key == _sortKey ? mark : "";
     }
 
@@ -244,6 +299,151 @@ public partial class MainWindow
             .Select(g => (Faces: g.ToList(), Key: key(new FamilyGroup(g.Key, g.ToList()).Representative)))
             .OrderBy(g => g.Key, comparer)
             .SelectMany(g => g.Faces).ToList();
+    }
+
+    // ---- Google Fonts columns ------------------------------------------------------------
+    // The catalogue is a GridView: headings drag to move and their edges to resize. Clicking one sorts by it (again to
+    // reverse); right-clicking the headings chooses the columns. Family is always shown.
+
+    private sealed record GoogleColumnSpec(string Key, string Header, double Width, string? Path, Func<GoogleItem, IComparable?> SortKey);
+
+    private static readonly GoogleColumnSpec[] GoogleColumnSpecs =
+    {
+        new("family", "FAMILY", 240, "Name", g => g.Name),
+        new("category", "CATEGORY", 120, "Category", g => NullIfEmpty(g.Category)),
+        new("styles", "STYLES", 110, "Styles", g => g.Family.StyleCount),
+        new("status", "STATUS", 110, null, g => g.Family.Installed ? 0 : 1), // downloaded first
+        new("updated", "UPDATED", 100, "Updated", g => NullIfEmpty(g.Updated)),
+        new("languages", "LANGUAGES", 380, "Subsets", g => NullIfEmpty(g.Subsets)),
+    };
+    private const string GoogleDefaultColumns = "family,category,styles,status,updated,languages";
+
+    private readonly Dictionary<GridViewColumn, GoogleColumnSpec> _googleColumns = new();
+    private string _googleSortKey = "";
+    private bool _googleSortDescending;
+    private bool _buildingGoogleColumns;
+
+    private static IComparable? NullIfEmpty(string? s) => string.IsNullOrEmpty(s) ? null : s;
+
+    private void LoadGoogleColumns()
+    {
+        if (_googleColumns.Count == 0)
+        {
+            GoogleGrid.Columns.CollectionChanged += (_, _) => { if (!_buildingGoogleColumns) SaveGoogleColumns(); };
+            GoogleList.AddHandler(GridViewColumnHeader.ClickEvent, new RoutedEventHandler(OnGoogleHeaderClick));
+            GoogleList.AddHandler(Thumb.DragCompletedEvent, new DragCompletedEventHandler((_, _) => SaveGoogleColumns()));
+            GoogleGrid.ColumnHeaderContextMenu = new ContextMenu();
+            GoogleGrid.ColumnHeaderContextMenu.Opened += (_, _) => FillGoogleColumnMenu(GoogleGrid.ColumnHeaderContextMenu);
+            GoogleGrid.ColumnHeaderToolTip = "Click to sort; drag to move; right-click to choose columns";
+        }
+        string[] sort = (_db.GetSetting("ui.google.sort") ?? "").Split(':');
+        _googleSortKey = sort[0];
+        _googleSortDescending = sort.Length > 1 && sort[1] == "desc";
+        BuildGoogleColumns(_db.GetSetting("ui.google.columns") ?? GoogleDefaultColumns);
+    }
+
+    /// <summary>Shows the columns a layout names ("family:240,category,..."), in its order and at its widths.</summary>
+    private void BuildGoogleColumns(string layout)
+    {
+        _buildingGoogleColumns = true;
+        GoogleGrid.Columns.Clear();
+        _googleColumns.Clear();
+        foreach (string part in layout.Split(',', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var bits = part.Split(':');
+            if (GoogleColumnSpecs.FirstOrDefault(c => c.Key == bits[0]) is not { } spec || _googleColumns.ContainsValue(spec)) continue;
+            double width = bits.Length > 1 && double.TryParse(bits[1], NumberStyles.Float, CultureInfo.InvariantCulture, out double w) ? Math.Clamp(w, 40, 1200) : spec.Width;
+            AddGoogleColumn(spec, width);
+        }
+        if (!_googleColumns.ContainsValue(GoogleColumnSpecs[0])) AddGoogleColumn(GoogleColumnSpecs[0], GoogleColumnSpecs[0].Width, at: 0);
+        _buildingGoogleColumns = false;
+        UpdateGoogleSortMarks();
+    }
+
+    private void AddGoogleColumn(GoogleColumnSpec spec, double width, int? at = null)
+    {
+        var column = new GridViewColumn { Width = width };
+        if (spec.Path is null) column.CellTemplate = (DataTemplate)GoogleList.Resources["GoogleStatusCell"];
+        else column.DisplayMemberBinding = new System.Windows.Data.Binding(spec.Path);
+        _googleColumns[column] = spec;
+        GoogleGrid.Columns.Insert(at ?? GoogleGrid.Columns.Count, column);
+    }
+
+    private void SaveGoogleColumns()
+    {
+        _db.SetSetting("ui.google.columns", string.Join(",", GoogleGrid.Columns.Where(_googleColumns.ContainsKey)
+            .Select(c => $"{_googleColumns[c].Key}:{Math.Round(c.ActualWidth > 0 ? c.ActualWidth : c.Width).ToString(CultureInfo.InvariantCulture)}")));
+        _db.SetSetting("ui.google.sort", _googleSortKey + (_googleSortDescending ? ":desc" : ":asc"));
+    }
+
+    private void FillGoogleColumnMenu(ContextMenu menu)
+    {
+        menu.Items.Clear();
+        menu.Items.Add(new MenuItem { Header = "Columns", IsEnabled = false });
+        foreach (var spec in GoogleColumnSpecs.Skip(1))
+        {
+            var shown = _googleColumns.FirstOrDefault(p => p.Value == spec).Key;
+            var item = new MenuItem { Header = ColumnTitle(spec.Header), IsCheckable = true, IsChecked = shown is not null, StaysOpenOnClick = true };
+            item.Click += (_, _) =>
+            {
+                var current = _googleColumns.FirstOrDefault(p => p.Value == spec).Key;
+                if (item.IsChecked && current is null) AddGoogleColumn(spec, spec.Width);
+                else if (!item.IsChecked && current is not null) { GoogleGrid.Columns.Remove(current); _googleColumns.Remove(current); }
+                UpdateGoogleSortMarks();
+                SaveGoogleColumns();
+            };
+            menu.Items.Add(item);
+        }
+        menu.Items.Add(new Separator());
+        var reset = new MenuItem { Header = "Reset columns", ToolTip = "Show every column, in the usual order and widths" };
+        reset.Click += (_, _) => { BuildGoogleColumns(GoogleDefaultColumns); SaveGoogleColumns(); };
+        menu.Items.Add(reset);
+        var popular = new MenuItem { Header = "Most popular first", IsEnabled = _googleSortKey.Length > 0, ToolTip = "Google's own order" };
+        popular.Click += (_, _) => SortGoogleBy("");
+        menu.Items.Add(popular);
+    }
+
+    private void OnGoogleHeaderClick(object sender, RoutedEventArgs e)
+    {
+        if (e.OriginalSource is GridViewColumnHeader { Role: not GridViewColumnHeaderRole.Padding, Column: { } column } && _googleColumns.TryGetValue(column, out var spec))
+            SortGoogleBy(spec.Key, toggle: true);
+    }
+
+    /// <summary>Sorts the catalogue by a column; the same column again reverses it. An empty key goes back to most popular first.</summary>
+    private void SortGoogleBy(string key, bool toggle = false)
+    {
+        if (toggle && key == _googleSortKey) _googleSortDescending = !_googleSortDescending;
+        else { _googleSortKey = key; _googleSortDescending = false; }
+        UpdateGoogleSortMarks();
+        SaveGoogleColumns();
+        if (GoogleList.ItemsSource is List<GoogleItem> items) ShowGoogleItems(items);
+    }
+
+    private void UpdateGoogleSortMarks()
+    {
+        foreach (var (column, spec) in _googleColumns)
+            column.Header = spec.Header + (spec.Key == _googleSortKey ? (_googleSortDescending ? " ▼" : " ▲") : "");
+    }
+
+    /// <summary>Lists the catalogue in the chosen order (Google's popularity order when none); empty values go last.</summary>
+    private void ShowGoogleItems(List<GoogleItem> items)
+    {
+        var popular = items.OrderBy(i => i.Family.Popularity).ThenBy(i => i.Name, StringComparer.CurrentCultureIgnoreCase).ToList(); // ties keep the most popular first
+        var spec = GoogleColumnSpecs.FirstOrDefault(c => c.Key == _googleSortKey);
+        if (spec is not null)
+        {
+            int Compare(IComparable? a, IComparable? b)
+            {
+                if (a is null || b is null) return a is null ? (b is null ? 0 : 1) : -1;
+                int c = a is string sa && b is string sb ? string.Compare(sa, sb, StringComparison.CurrentCultureIgnoreCase) : a.CompareTo(b);
+                return _googleSortDescending ? -c : c;
+            }
+            popular = popular.OrderBy(spec.SortKey, Comparer<IComparable?>.Create(Compare)).ToList();
+        }
+        GoogleList.ItemsSource = popular;
+        int downloaded = items.Count(i => i.Family.Installed);
+        ListSubtitle.Text = $"{items.Count:N0} families · {downloaded:N0} downloaded · " +
+                            (spec is null ? "most popular first" : $"by {ColumnTitle(spec.Header).ToLowerInvariant()}{(_googleSortDescending ? ", reversed" : "")}");
     }
 
     // ---- source filter (your libraries, Windows, Adobe, Google) --------------------------------
