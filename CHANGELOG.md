@@ -1,5 +1,26 @@
 # Changelog
 
+## 2026.11.27.10 — 2026-11-27
+
+### Fixed
+
+- **Opening another library database** (File > Open recent, Open, New or Save as) while fonts were active showed "WBFonts ran into a problem: ExecuteScalar can only be called when the connection is open." Switching unloads the old database's fonts. The old window then tried to update its font counts from the database that had just closed. It now stops listening as it closes, and a list still loading during the switch is dropped quietly.
+
+### Added
+
+- **Columns you choose, resize and sort by.**
+  - **Choosing:** the button at the right end of the column headings, or a right-click on them, lists the columns: Style, Family, Type, Foundry, Designer, Classification, Weight, Width, Glyphs, Version, Library, Status, Added, PostScript name and File.
+  - **Resizing:** drag a heading's right edge, the Name column's included.
+  - **Sorting:** click a heading to sort by it, and click again to reverse. In the Families view, whole families sort together and each keeps its styles in order. Empty values go last. **Original order** in the column menu goes back to WBFonts' own order.
+  - Your choices, widths and sort are remembered. When the list is too narrow for every chosen column, the last ones step aside so the preview stays readable.
+- **Shift-click selects a range** from the last font or family you clicked to the one you Shift-click, across font rows and family headings alike. Add **Ctrl** to add the range to what's already selected.
+- **Choose which sources to show in All fonts and smart sets** such as **Active fonts**. Switches under the title turn **Your libraries**, **Windows**, **Adobe** and **Google** on and off, each with how many of the view's fonts it holds. Each view remembers its own choice.
+- **Clean up PostScript fonts…** is in the font list's right-click menu when the selection includes PostScript fonts.
+
+### Changed
+
+- **Rename libraries, sets and smart sets in place.** The name turns into a text box right in the sidebar, with the whole name selected. **Enter** or clicking elsewhere keeps the new name, and **Esc** puts the old one back. It starts from **F2**, from **Rename** in the row's right-click menu, or from the **Library** menu. The Library menu says what it will rename ("Rename library", "Rename set") and is greyed out when the selection can't be renamed.
+
 ## 2026.11.27.9 — 2026-11-27
 
 ### Added

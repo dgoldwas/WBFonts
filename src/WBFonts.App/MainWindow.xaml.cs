@@ -51,15 +51,6 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     /// <summary>The family page's large preview follows the preview size, bigger.</summary>
     public double HeroSize => Math.Clamp(Math.Round(_previewSize * 1.75), 36, 110);
 
-    // Font list columns. The preview takes what is left; the fact columns drop out, last first, as the list narrows.
-    private GridLength _nameColumn = new(240), _typeColumn = new(110), _foundryColumn = new(140), _libraryColumn = new(110);
-    public GridLength NameColumnWidth { get => _nameColumn; private set { _nameColumn = value; Notify(nameof(NameColumnWidth)); Notify(nameof(NameTextMaxWidth)); } }
-    /// <summary>Room for a name in its column, leaving space for the indent under a family and the favourite star.</summary>
-    public double NameTextMaxWidth => Math.Max(60, _nameColumn.Value - 48);
-    public GridLength TypeColumnWidth { get => _typeColumn; private set { _typeColumn = value; Notify(nameof(TypeColumnWidth)); } }
-    public GridLength FoundryColumnWidth { get => _foundryColumn; private set { _foundryColumn = value; Notify(nameof(FoundryColumnWidth)); } }
-    public GridLength LibraryColumnWidth { get => _libraryColumn; private set { _libraryColumn = value; Notify(nameof(LibraryColumnWidth)); } }
-
     private bool _compactActions;
     private double _fullActionsWidth;
 
@@ -91,20 +82,6 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         PreviewBox.MaxWidth = wrap ? double.PositiveInfinity : 280; // on its own line it takes the width the slider leaves
     }
 
-    private void OnFaceListSizeChanged(object sender, SizeChangedEventArgs e)
-    {
-        double w = e.NewSize.Width;
-        LayoutActionBar(w - 24); // the header is inset 14 + 10 px from the list's edges
-        // Keep at least ~260 px for the preview.
-        var name = new GridLength(w < 640 ? 180 : 240);
-        var library = new GridLength(w >= 940 ? 110 : 0);
-        var foundry = new GridLength(w >= 800 ? 140 : 0);
-        var type = new GridLength(w >= 680 ? 110 : 0);
-        if (name != _nameColumn) NameColumnWidth = name;
-        if (library != _libraryColumn) LibraryColumnWidth = library;
-        if (foundry != _foundryColumn) FoundryColumnWidth = foundry;
-        if (type != _typeColumn) TypeColumnWidth = type;
-    }
     public event PropertyChangedEventHandler? PropertyChanged;
     private void Notify(string name) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
 
@@ -141,12 +118,13 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         if (double.TryParse(_db.GetSetting("ui.detailsWidth"), NumberStyles.Float, CultureInfo.InvariantCulture, out double detailsWidth))
             _detailsWidth = Math.Max(detailsWidth, DetailsColumn.MinWidth);
         ShowDetailsPanel(_db.GetSetting("ui.detailsHidden") != "1", remember: false);
+        LoadColumnSettings();
         if (Enum.TryParse(_db.GetSetting("ui.searchIn"), out SearchField searchIn) && Enum.IsDefined(searchIn)) _searchIn = searchIn;
         ApplySearchField();
 
         _searchTimer.Tick += (_, _) => { _searchTimer.Stop(); ReloadCurrent(); };
-        _engine.Activation.Changed += () => Dispatcher.BeginInvoke(UpdateCounts);
-        _engine.AdobeFontsChanged += () => Dispatcher.BeginInvoke(() => { BuildNavigation(); ReloadCurrent(); ShowStatus("Adobe Fonts changed; the Adobe library was updated."); });
+        _engine.Activation.Changed += OnActivationChanged;
+        _engine.AdobeFontsChanged += OnAdobeFontsChanged;
 
         BuildNavigation();
         UpdateCounts();
@@ -161,9 +139,24 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         base.OnClosing(e);
     }
 
+    // Engine events arrive on other threads and are handled on this window's. When another library database is opened,
+    // the old one's fonts are unloaded (which raises Changed) and then it is closed; work queued from those events must
+    // not reach the closed database, so this window stops listening and ignores anything already queued.
+    private void OnActivationChanged() => Dispatcher.BeginInvoke(() => { if (!_exiting) UpdateCounts(); });
+
+    private void OnAdobeFontsChanged() => Dispatcher.BeginInvoke(() =>
+    {
+        if (_exiting) return;
+        BuildNavigation();
+        ReloadCurrent();
+        ShowStatus("Adobe Fonts changed; the Adobe library was updated.");
+    });
+
     public void CloseForExit()
     {
         _exiting = true;
+        _engine.Activation.Changed -= OnActivationChanged;
+        _engine.AdobeFontsChanged -= OnAdobeFontsChanged;
         Theme.Changed -= OnThemeChanged;
         _searchTimer.Stop();
         _updateTimer.Stop();
@@ -214,6 +207,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         var libraries = _db.GetLibraries();
         _libraryNames = libraries.ToDictionary(l => l.Id, l => l.Name);
         _localLibraryIds = libraries.Where(l => l.Kind == LibraryKind.Local).Select(l => l.Id).ToHashSet();
+        _libraryKinds = libraries.ToDictionary(l => l.Id, l => l.Kind);
         var counts = _db.GetCounts(managedOnly: false);
         var roots = new List<NavNode>
         {
@@ -329,7 +323,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         if (node.SetId is long setId)
         {
             Add("New set inside…", () => NewSet(node.LibraryId!.Value, setId));
-            Add("Rename…", () => RenameNode(node));
+            Add("Rename", () => RenameNode(node));
             menu.Items.Add(MoveSetMenu(node));
             menu.Items.Add(new Separator());
             Add("Activate set", () => ActivateIds(_db.GetFaces(node.Query).Select(f => f.Id).ToList(), ActivationMode.Temporary));
@@ -343,12 +337,12 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             Add("Add fonts to this library…", () => AddFontsInto(libraryId));
             Add("Relink to a folder…", () => RelinkFaces(_db.GetFaces(new FaceQuery { LibraryId = libraryId }), node.Title));
             menu.Items.Add(new Separator());
-            Add("Rename…", () => RenameNode(node));
+            Add("Rename", () => RenameNode(node));
             Add("Delete library…", () => DeleteNode(node));
         }
         else if (node.SmartSetId is long && !node.BuiltIn)
         {
-            Add("Rename…", () => RenameNode(node));
+            Add("Rename", () => RenameNode(node));
             Add("Delete smart set", () => DeleteNode(node));
         }
         else if (node.Key == "h:libraries")
@@ -435,10 +429,18 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             });
         }
         catch (ObjectDisposedException) { return; }
-        if (version != _loadVersion) return; // a newer search has replaced this one
+        // The library database was closed (another one opened) while the list was being read.
+        catch (Exception ex) when (_exiting && ex is InvalidOperationException or Microsoft.Data.Sqlite.SqliteException) { return; }
+        if (_exiting || version != _loadVersion) return; // closing, or a newer search has replaced this one
 
         // A ranked "similar fonts" list keeps its order, so it is never grouped.
         bool grouped = _groupByFamily && similarTo is null;
+        if (similarTo is null)
+        {
+            items = ApplySourceFilter(node, items);
+            items = ApplySort(items, grouped);
+        }
+        else SourceFilterBar.Visibility = Visibility.Collapsed;
         ViewModeBar.Visibility = Visibility.Visible;
         ViewModeBar.IsEnabled = similarTo is null;
         foreach (var g in _groups) if (g.IsExpanded) _expandedFamilies.Add(g.Name); else _expandedFamilies.Remove(g.Name);
@@ -526,6 +528,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         e.Handled = true;
         if (e.ClickCount == 2) { group.IsExpanded = !group.IsExpanded; return; }
         bool ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
+        if ((Keyboard.Modifiers & ModifierKeys.Shift) != 0 && SelectRangeTo(null, group)) { FaceList.Focus(); return; }
+        SetAnchor(null, group);
         // Pressing a family that is already selected may be the start of a drag of the whole selection.
         if (group.IsSelected && (ctrl || FaceList.SelectedItems.Count > group.Faces.Count))
             _pendingSelection = () => SelectFamily(group, !ctrl, keepOthers: ctrl);
@@ -1189,8 +1193,18 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         // Buttons in a row (the family arrow, the expander) keep their clicks.
         _dragArmed = FindAncestor<System.Windows.Controls.Primitives.ButtonBase>(source) is null
                      && (ItemsControl.ContainerFromElement(FaceList, source) is ListViewItem || FindFamilyGroup(source) is not null);
+        bool shiftHeld = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
+        if (_dragArmed && ItemsControl.ContainerFromElement(FaceList, source) is ListViewItem { DataContext: FaceItem clicked })
+        {
+            if (shiftHeld)
+            {
+                if (SelectRangeTo(clicked, null)) { FaceList.Focus(); _dragArmed = false; e.Handled = true; }
+                return;
+            }
+            SetAnchor(clicked, null);
+        }
         if (!_dragArmed || ItemsControl.ContainerFromElement(FaceList, source) is not ListViewItem { IsSelected: true, DataContext: FaceItem pressed }) return;
-        bool ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0, shift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
+        bool ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0, shift = shiftHeld;
         if (shift) return;
         if (ctrl) _pendingSelection = () => FaceList.SelectedItems.Remove(pressed);
         else if (FaceList.SelectedItems.Count > 1) _pendingSelection = () => { FaceList.SelectedItems.Clear(); FaceList.SelectedItem = pressed; };
@@ -1296,6 +1310,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         }
         AddToSetMenu.IsEnabled = AddToSetMenu.Items.Count > 0;
         RemoveFromSetItem.Visibility = _node?.SetId is null ? Visibility.Collapsed : Visibility.Visible;
+        CleanUpPostScriptItem.Visibility = Selected.Any(f => f.Row.Format == WBFonts.Core.Fonts.FontFormat.PostScriptType1 && !f.Row.IsReadOnly)
+            ? Visibility.Visible : Visibility.Collapsed;
         var windowsFonts = Selected.Where(f => f.Row.Storage == StorageKind.System).ToList();
         WindowsOffItem.Visibility = windowsFonts.Any(f => f.Row.IsActive) ? Visibility.Visible : Visibility.Collapsed;
         WindowsOnItem.Visibility = windowsFonts.Any(f => !f.Row.IsActive) ? Visibility.Visible : Visibility.Collapsed;
@@ -1526,7 +1542,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         HideFamilyPage();
         GoogleList.Visibility = Visibility.Visible;
         GoogleBar.Visibility = Visibility.Visible;
-        ActionBar.Visibility = ColumnHeader.Visibility = Visibility.Collapsed;
+        ActionBar.Visibility = ColumnHeader.Visibility = SourceFilterBar.Visibility = Visibility.Collapsed;
         ListTitle.Text = "Google Fonts";
         if (_db.GoogleCatalogueCount() == 0)
         {

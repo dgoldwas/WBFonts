@@ -20,26 +20,79 @@ public partial class MainWindow
     private void OnRenameNode(object sender, RoutedEventArgs e) { if (_node is { } n) RenameNode(n); }
     private void OnDeleteNode(object sender, RoutedEventArgs e) { if (_node is { } n) DeleteNode(n); }
 
+    private static string? RenameKind(NavNode node) => node switch
+    {
+        { SetId: not null } => "set",
+        { LibraryId: not null, LibraryKind: LibraryKind.Local, SetId: null } => "library",
+        { SmartSetId: not null, BuiltIn: false } => "smart set",
+        _ => null,
+    };
+
+    /// <summary>Starts renaming a library, set or smart set in place, in its sidebar row.</summary>
     private void RenameNode(NavNode node)
     {
-        string? kind = node switch
+        if (RenameKind(node) is null) { ShowStatus($"\"{node.Title}\" cannot be renamed."); return; }
+        node.EditText = node.Title;
+        _renameStarted = Environment.TickCount64;
+        node.IsEditing = true;
+    }
+
+    private long _renameStarted;
+
+    private void OnRenameBoxShown(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (sender is not TextBox box || e.NewValue is not true) return;
+        // Focus once the box is laid out, so the whole name is selected and typing replaces it.
+        Dispatcher.BeginInvoke(() => { box.Focus(); Keyboard.Focus(box); box.SelectAll(); }, System.Windows.Threading.DispatcherPriority.Input);
+    }
+
+    private void OnRenameKeyDown(object sender, KeyEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: NavNode node }) return;
+        if (e.Key == Key.Enter) { CommitRename(node); e.Handled = true; }
+        else if (e.Key == Key.Escape) { node.IsEditing = false; Nav.Focus(); e.Handled = true; }
+    }
+
+    private void OnRenameLostFocus(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        if (sender is not TextBox { DataContext: NavNode node } box || !node.IsEditing) return;
+        // A menu that has just closed hands focus back to where it was (the sidebar row). That is not the user leaving
+        // the box, so take focus back; after the first moments, leaving the box keeps the new name.
+        if (Environment.TickCount64 - _renameStarted < 600)
         {
-            { SetId: not null } => "set",
-            { LibraryId: not null, LibraryKind: LibraryKind.Local, SetId: null } => "library",
-            { SmartSetId: not null, BuiltIn: false } => "smart set",
-            _ => null,
-        };
-        if (kind is null) { ShowStatus($"\"{node.Title}\" cannot be renamed."); return; }
-        if (Dialogs.Ask(this, "Rename " + kind, "Name", node.Title) is not { } name || name == node.Title) return;
+            Dispatcher.BeginInvoke(() => { if (node.IsEditing) { box.Focus(); Keyboard.Focus(box); box.SelectAll(); } },
+                System.Windows.Threading.DispatcherPriority.Input);
+            return;
+        }
+        CommitRename(node);
+    }
+
+    private void CommitRename(NavNode node)
+    {
+        if (!node.IsEditing) return; // Enter and the loss of focus that follows both arrive here
+        node.IsEditing = false;
+        string name = node.EditText.Trim();
+        if (name.Length == 0 || name == node.Title) return;
         try
         {
             if (node.SetId is long setId) _db.RenameSet(setId, name);
             else if (node.SmartSetId is long smartId) _db.RenameSmartSet(smartId, name);
             else _db.RenameLibrary(node.LibraryId!.Value, name);
         }
-        catch (ArgumentException ex) { Msg.Show(this, ex.Message, "Rename " + kind); return; }
+        catch (ArgumentException ex) { ShowStatus(ex.Message); return; }
+        ShowStatus($"Renamed \"{node.Title}\" to \"{name}\".");
+        bool current = ReferenceEquals(_node, node) || _node?.Key == node.Key;
         BuildNavigation();
-        if (ReferenceEquals(_node, node) || _node?.Key == node.Key) ListTitle.Text = name;
+        if (current) ListTitle.Text = name;
+        Nav.Focus();
+    }
+
+    /// <summary>Rename and Delete in the Library menu name what they act on, and are off when the sidebar selection cannot be renamed.</summary>
+    private void OnLibraryMenuOpened(object sender, RoutedEventArgs e)
+    {
+        string? kind = _node is null ? null : RenameKind(_node);
+        RenameMenu.IsEnabled = kind is not null;
+        RenameMenu.Header = kind is null ? "Re_name" : $"Re_name {kind}";
     }
 
     private void DeleteNode(NavNode node)
@@ -72,7 +125,7 @@ public partial class MainWindow
 
     private void OnNavKeyDown(object sender, KeyEventArgs e)
     {
-        if (_node is null || _node.IsHeader) return;
+        if (_node is null || _node.IsHeader || e.OriginalSource is TextBox) return;
         if (e.Key == Key.F2) { RenameNode(_node); e.Handled = true; }
         else if (e.Key == Key.Delete) { DeleteNode(_node); e.Handled = true; }
     }
@@ -126,7 +179,8 @@ public partial class MainWindow
     private void OnNavMouseDown(object sender, MouseButtonEventArgs e)
     {
         _navDragStart = e.GetPosition(null);
-        _navDragNode = (e.OriginalSource as DependencyObject) is { } source && FindAncestorItem(source) is { DataContext: NavNode { SetId: not null } n } ? n : null;
+        _navDragNode = (e.OriginalSource as DependencyObject) is { } source && FindAncestor<TextBox>(source) is null
+                       && FindAncestorItem(source) is { DataContext: NavNode { SetId: not null } n } ? n : null;
     }
 
     private void OnNavMouseMove(object sender, MouseEventArgs e)

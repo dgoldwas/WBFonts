@@ -33,6 +33,12 @@ public sealed class NavNode : INotifyPropertyChanged
 
     private bool _expanded = true, _selected, _dropTarget;
     public bool IsExpanded { get => _expanded; set { _expanded = value; Notify(nameof(IsExpanded)); } }
+    private bool _editing;
+    private string _editText = "";
+    /// <summary>True while the row's name is being edited in place.</summary>
+    public bool IsEditing { get => _editing; set { if (_editing == value) return; _editing = value; Notify(nameof(IsEditing)); } }
+    public string EditText { get => _editText; set { _editText = value; Notify(nameof(EditText)); } }
+
     /// <summary>True while fonts are dragged over this row and dropping them here would do something.</summary>
     public bool IsDropTarget { get => _dropTarget; set { if (_dropTarget == value) return; _dropTarget = value; Notify(nameof(IsDropTarget)); } }
     public bool IsSelected { get => _selected; set { _selected = value; Notify(nameof(IsSelected)); } }
