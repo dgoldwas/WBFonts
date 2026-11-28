@@ -1,5 +1,20 @@
 # Changelog
 
+## 2026.11.27.8 — 2026-11-27
+
+### Added
+
+- **Link Windows, Adobe and Google fonts into your libraries.**
+  - **How:** drag them onto a library or set, or use **Add to set** or **Move to library**. The library then refers to them, like a shortcut. The font stays in Windows, Adobe Fonts or Google Fonts, and nothing is copied or moved.
+  - **How links look:** a linked font shows a link icon after its name, and a linked family's heading says where it's linked from.
+  - **Removing:** removing a linked font from a library (Delete, or **Remove from WBFonts**) only removes the link and its place in that library's sets. The font itself is untouched.
+  - **Your own fonts:** fonts already in your libraries still move to the library or set you drop them on.
+
+### Changed
+
+- The sidebar keeps libraries and sets open or closed as you left them when it refreshes, for example after a drop. Before, it folded them up.
+- Family headings in the font list are announced by name to screen readers and other assistive tools.
+
 ## 2026.11.27.7 — 2026-11-27
 
 ### Added

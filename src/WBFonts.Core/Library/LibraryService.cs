@@ -12,8 +12,11 @@ public sealed record ImportResult(int FilesAdded, int FacesAdded, int AlreadyPre
 }
 
 /// <summary>Adds font files to libraries, either copying them into the vault or leaving them in place.</summary>
-/// <summary>What <see cref="LibraryService.Place"/> did: fonts placed, how many moved library, how many were not the user's to move.</summary>
-public sealed record PlaceResult(int Placed, int Moved, int LeftOut);
+/// <summary>What <see cref="LibraryService.Place"/> did: fonts moved from another library, service fonts newly linked, fonts newly added to the set.</summary>
+public sealed record PlaceResult(int Moved, int Linked, int AddedToSet)
+{
+    public bool Changed => Moved + Linked + AddedToSet > 0;
+}
 
 public sealed class LibraryService(Database db, string vaultRoot, ActivationService activation)
 {
@@ -43,22 +46,33 @@ public sealed class LibraryService(Database db, string vaultRoot, ActivationServ
     /// A font whose exact content is already in the library is counted as already present, not added twice.
     /// </summary>
     /// <summary>
-    /// Puts fonts in one of the user's libraries, or in a set of it. Fonts from another library move to it first,
-    /// since a set holds only its own library's fonts. Fonts of Windows, Adobe or Google are left where they are.
+    /// Puts fonts in one of the user's libraries, or in a set of it. The user's own fonts move to that library (a set
+    /// holds only its own library's fonts). Windows, Adobe and Google fonts are linked instead: they stay where they
+    /// are, nothing is copied, and the library and set refer to them.
     /// </summary>
     public PlaceResult Place(IReadOnlyCollection<long> faceIds, long libraryId, long? setId = null)
     {
         var local = db.GetLibraries().Where(l => l.Kind == LibraryKind.Local).Select(l => l.Id).ToHashSet();
         if (!local.Contains(libraryId)) throw new ArgumentException("Fonts can only be placed in one of your own libraries.", nameof(libraryId));
         if (setId is long set && db.GetSets(libraryId).All(s => s.Id != set)) throw new ArgumentException("The set is not in that library.", nameof(setId));
-        var faces = db.GetFacesByIds(faceIds).Where(f => local.Contains(f.LibraryId)).ToList();
-        var moving = faces.Where(f => f.LibraryId != libraryId).Select(f => f.Id).ToList();
+        var faces = db.GetFacesByIds(faceIds);
+        var moving = faces.Where(f => local.Contains(f.LibraryId) && f.LibraryId != libraryId).Select(f => f.Id).ToList();
+        var service = faces.Where(f => !local.Contains(f.LibraryId)).Select(f => f.Id).ToList();
+        var linking = service.Except(db.GetLinkedFaces(libraryId, service)).ToList();
+        int joined = 0;
         db.InTransaction(() =>
         {
             if (moving.Count > 0) db.MoveFacesToLibrary(moving, libraryId);
-            if (setId is long s) db.AddFacesToSet(s, faces.Select(f => f.Id).ToList());
+            if (linking.Count > 0) db.LinkFaces(linking, libraryId);
+            if (setId is long s)
+            {
+                var already = db.GetFaces(new FaceQuery { SetId = s, IncludeChildSets = false }).Select(f => f.Id).ToHashSet();
+                var adding = faces.Select(f => f.Id).Where(id => !already.Contains(id)).ToList();
+                db.AddFacesToSet(s, adding);
+                joined = adding.Count;
+            }
         });
-        return new PlaceResult(faces.Count, moving.Count, faceIds.Count - faces.Count);
+        return new PlaceResult(moving.Count, linking.Count, joined);
     }
 
     public ImportResult Import(long libraryId, IEnumerable<string> paths, bool copyToVault,

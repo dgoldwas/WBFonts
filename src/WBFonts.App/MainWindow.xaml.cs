@@ -207,6 +207,10 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private void BuildNavigation()
     {
         string? selectedKey = _node?.Key;
+        // Rows keep whatever open or closed state they had, so a rebuild after a change does not fold the sidebar up.
+        var wasExpanded = new Dictionary<string, bool>();
+        void Remember(IEnumerable<NavNode> nodes) { foreach (var n in nodes) { wasExpanded[n.Key] = n.IsExpanded; Remember(n.Children); } }
+        if (Nav.ItemsSource is IEnumerable<NavNode> old) Remember(old);
         var libraries = _db.GetLibraries();
         _libraryNames = libraries.ToDictionary(l => l.Id, l => l.Name);
         _localLibraryIds = libraries.Where(l => l.Kind == LibraryKind.Local).Select(l => l.Id).ToHashSet();
@@ -232,7 +236,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             var node = new NavNode
             {
                 Key = "lib:" + lib.Id, Title = lib.Name, Glyph = "", LibraryId = lib.Id, LibraryKind = lib.Kind,
-                Query = new FaceQuery { LibraryId = lib.Id }, CountText = lib.FaceCount.ToString("N0"), IsExpanded = false,
+                Query = new FaceQuery { LibraryId = lib.Id, IncludeLinks = true }, CountText = lib.FaceCount.ToString("N0"), IsExpanded = false,
                 AddTip = $"New set inside {lib.Name}", AddOnHover = true,
             };
             AddSets(node, _db.GetSets(lib.Id), null, lib.Id);
@@ -271,6 +275,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         });
         roots.Add(services);
 
+        void Restore(IEnumerable<NavNode> nodes) { foreach (var n in nodes) { if (wasExpanded.TryGetValue(n.Key, out bool open)) n.IsExpanded = open; Restore(n.Children); } }
+        Restore(roots);
         Nav.ItemsSource = roots;
         var target = Find(roots, selectedKey) ?? roots[0];
         target.IsSelected = true;
@@ -397,6 +403,10 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         bool searchEverything = node.Key == "all" && text.Length > 0;
         bool searchGoogle = searchEverything && _searchIn is SearchField.All or SearchField.Name or SearchField.Family;
         var names = _libraryNames;
+        // In one of your libraries or its sets, Windows, Adobe and Google fonts are there by a link.
+        var local = _localLibraryIds;
+        bool linkView = node is { LibraryId: not null, LibraryKind: LibraryKind.Local };
+        FaceItem Item(FaceRow f) => new(f, names.GetValueOrDefault(f.LibraryId, "")) { IsLink = linkView && !local.Contains(f.LibraryId) };
         List<FaceItem> items;
         var similarTo = _similarTo;
         int googleToDownload = 0;
@@ -414,7 +424,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
                         var keep = _db.GetFaces(narrow).Select(f => f.Id).ToHashSet();
                         found = found.Where(f => keep.Contains(f.Id));
                     }
-                    return found.Select(f => new FaceItem(f, names.GetValueOrDefault(f.LibraryId, ""))).ToList();
+                    return found.Select(Item).ToList();
                 }
                 // Closest first; the font being compared leads the list.
                 var ranked = _similarity.Similar(similarTo.Id, 200) ?? Array.Empty<(long FaceId, double Distance)>();
@@ -1063,33 +1073,40 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         }
     }
 
-    // The libraries of the fonts being dragged, looked up once per drag rather than on every mouse move.
-    private long[]? _draggedIds;
-    private List<long> _draggedLibraries = new();
+    // What a drop on each row would do, worked out once per row for the drag in progress.
+    private readonly Dictionary<string, DragDropEffects> _dropPreview = new();
 
-    /// <summary>What dropping these fonts on a sidebar row does, or None when it would do nothing.</summary>
+    /// <summary>What dropping these fonts on a sidebar row does, or None when it would change nothing.</summary>
     private DragDropEffects FaceDropEffect(long[] ids, NavNode node)
     {
         if (node is not { LibraryId: long library, LibraryKind: LibraryKind.Local }) return DragDropEffects.None;
-        if (!ReferenceEquals(ids, _draggedIds))
-        {
-            _draggedIds = ids;
-            _draggedLibraries = _db.GetFacesByIds(ids).Select(f => f.LibraryId).ToList();
-        }
-        if (node.SetId is not null) return _draggedLibraries.All(l => l == library) ? DragDropEffects.Link : DragDropEffects.Move;
-        return _draggedLibraries.Any(l => l != library) ? DragDropEffects.Move : DragDropEffects.None; // already all in this library
+        if (_dropPreview.TryGetValue(node.Key, out var known)) return known;
+        var faces = _db.GetFacesByIds(ids);
+        bool moves = faces.Any(f => _localLibraryIds.Contains(f.LibraryId) && f.LibraryId != library);
+        var service = faces.Where(f => !_localLibraryIds.Contains(f.LibraryId)).Select(f => f.Id).ToList();
+        bool links = service.Count > _db.GetLinkedFaces(library, service).Count;
+        bool joins = node.SetId is long set
+                     && faces.Count > _db.GetFaces(new FaceQuery { SetId = set, IncludeChildSets = false }).Count(f => ids.Contains(f.Id));
+        var effect = moves ? DragDropEffects.Move : links || joins ? DragDropEffects.Link : DragDropEffects.None;
+        _dropPreview[node.Key] = effect;
+        return effect;
     }
 
-    /// <summary>Drops fonts on a library (they move to it) or a set (they join it). Returns what happened, or null.</summary>
+    /// <summary>Drops fonts on a library or set (see <see cref="LibraryService.Place"/>). Returns what happened, or null.</summary>
     private string? DropFaces(long[] ids, NavNode node)
     {
         if (node is not { LibraryId: long library, LibraryKind: LibraryKind.Local }) return null;
         var result = _engine.Library.Place(ids, library, node.SetId);
-        string libraryName = _libraryNames.GetValueOrDefault(library, "the library");
-        if (node.SetId is null)
-            return result.Moved == 0 ? null : $"Moved {result.Moved:N0} font(s) to {libraryName}.";
-        return result.Placed == 0 ? null
-            : $"Added {result.Placed:N0} font(s) to {node.Title}." + (result.Moved > 0 ? $" {result.Moved:N0} of them moved to {libraryName} first." : "");
+        return result.Changed ? PlacedText(result, node.Title, node.SetId is not null) : null;
+    }
+
+    private static string PlacedText(PlaceResult r, string target, bool isSet)
+    {
+        var parts = new List<string>();
+        if (isSet && r.AddedToSet > 0) parts.Add($"Added {r.AddedToSet:N0} font(s) to {target}.");
+        if (r.Moved > 0) parts.Add(isSet ? $"{r.Moved:N0} moved from another library into this set's library." : $"Moved {r.Moved:N0} font(s) to {target}.");
+        if (r.Linked > 0) parts.Add($"{r.Linked:N0} Windows, Adobe or Google font(s) linked{(isSet ? "" : " into " + target)}; they stay where they are.");
+        return parts.Count > 0 ? string.Join(" ", parts) : $"Those fonts are already in {target}.";
     }
 
     // ---- drop target highlight and opening rows while dragging -------------------
@@ -1189,19 +1206,13 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         if (Math.Abs(delta.X) < SystemParameters.MinimumHorizontalDragDistance && Math.Abs(delta.Y) < SystemParameters.MinimumVerticalDragDistance) return;
         _dragArmed = false;
         _collapseTo = null;
-        // Only fonts held in your libraries move; Windows, Adobe and Google fonts stay with their services.
         var sel = Selected;
-        var ids = sel.Where(f => _localLibraryIds.Contains(f.Row.LibraryId)).Select(f => f.Id).ToArray();
-        if (ids.Length == 0)
-        {
-            if (sel.Count > 0) ShowStatus("Only fonts in your libraries can be dragged. Windows, Adobe and Google fonts stay with their services.");
-            return;
-        }
+        var ids = sel.Select(f => f.Id).ToArray();
+        if (ids.Length == 0) return;
         string before = StatusText.Text;
-        int left = sel.Count - ids.Length;
-        ShowStatus($"Drop {ids.Length:N0} font(s) on a library to move them there, or on a set to add them to it." +
-                   (left > 0 ? $" {left:N0} Windows, Adobe or Google font(s) stay where they are." : ""));
+        ShowStatus($"Drop {ids.Length:N0} font(s) on a library or set. Your library fonts move there; Windows, Adobe and Google fonts are linked and stay where they are.");
         _dropped = false;
+        _dropPreview.Clear();
         try { DragDrop.DoDragDrop(FaceList, new DataObject(FaceDragFormat, ids), DragDropEffects.Move | DragDropEffects.Link); }
         finally
         {
@@ -1212,7 +1223,16 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
     private async void OnRemoveFaces(object sender, RoutedEventArgs e)
     {
-        var sel = Selected.Where(f => !f.Row.IsReadOnly).ToList();
+        // Linked Windows, Adobe and Google fonts leave this library (and its sets); the fonts themselves stay.
+        var chosen = Selected;
+        var links = chosen.Where(f => f.IsLink).Select(f => f.Id).ToList();
+        var sel = chosen.Where(f => !f.Row.IsReadOnly && !f.IsLink).ToList();
+        if (links.Count > 0 && _node is { LibraryId: long linkLibrary })
+        {
+            int unlinked = _db.UnlinkFaces(links, linkLibrary);
+            ShowStatus($"Removed {unlinked:N0} link(s) from {_libraryNames.GetValueOrDefault(linkLibrary, "the library")}. The fonts are still in Windows, Adobe or Google Fonts.");
+            AfterChange();
+        }
         if (sel.Count == 0) return;
         int vault = sel.Count(f => f.Row.Storage == StorageKind.Vault);
         string detail = vault > 0
@@ -1237,11 +1257,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     /// <summary>"Add to set" and "Move to library": the same rules as dragging the selection there.</summary>
     private void PlaceSelection(long libraryId, long? setId, string name)
     {
-        var result = _engine.Library.Place(SelectedIds, libraryId, setId);
-        string libraryName = _libraryNames.GetValueOrDefault(libraryId, "the library");
-        ShowStatus((setId is null ? $"Moved {result.Moved:N0} font(s) to {name}." : $"Added {result.Placed:N0} font(s) to {name}." +
-                    (result.Moved > 0 ? $" {result.Moved:N0} of them moved to {libraryName} first." : ""))
-                   + (result.LeftOut > 0 ? $" {result.LeftOut:N0} Windows, Adobe or Google font(s) stay with their services." : ""));
+        ShowStatus(PlacedText(_engine.Library.Place(SelectedIds, libraryId, setId), name, setId is not null));
         AfterChange();
     }
 

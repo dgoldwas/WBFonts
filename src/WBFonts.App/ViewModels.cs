@@ -104,6 +104,10 @@ public sealed class FaceItem(FaceRow row, string libraryName)
 
     public string StarGlyph => Row.Favorite ? "" : "";
     /// <summary>A small star shows after the name of a favourite.</summary>
+    /// <summary>True when the row is a Windows, Adobe or Google font shown in one of the user's libraries by a link.</summary>
+    public bool IsLink { get; init; }
+    public System.Windows.Visibility LinkVisibility => IsLink ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
+    public string LinkTip => $"Linked from {Library}. The font stays there; this library only refers to it.";
     public System.Windows.Visibility FavoriteVisibility => Row.Favorite ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
     /// <summary>Styles listed under a family heading are indented.</summary>
     public System.Windows.Thickness NameMargin => new(Group is null ? 2 : 16, 0, 12, 0);
@@ -173,6 +177,9 @@ public sealed class FamilyGroup(string name, IReadOnlyList<FaceItem> faces) : IN
     public string Name { get; } = name;
     public IReadOnlyList<FaceItem> Faces { get; } = faces;
 
+    /// <summary>The family's name, which is also what screen readers announce for its heading.</summary>
+    public override string ToString() => Name;
+
     /// <summary>The style shown in the heading's preview: the upright face closest to Regular.</summary>
     public FaceItem Representative { get; } = faces
         .OrderBy(f => f.Row.IsItalic ? 1 : 0).ThenBy(f => Math.Abs(f.Row.Weight - 400)).ThenBy(f => Math.Abs(f.Row.Width - 5)).First();
@@ -196,7 +203,8 @@ public sealed class FamilyGroup(string name, IReadOnlyList<FaceItem> faces) : IN
         {
             int active = Faces.Count(f => f.Row.IsActive);
             return $"{Faces.Count:N0} {(Faces.Count == 1 ? "style" : "styles")}"
-                   + (active == 0 ? "" : active == Faces.Count ? " · all active" : $" · {active:N0} active");
+                   + (active == 0 ? "" : active == Faces.Count ? " · all active" : $" · {active:N0} active")
+                   + (Faces.All(f => f.IsLink) ? $" · linked from {Faces[0].Library}" : "");
         }
     }
 

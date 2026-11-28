@@ -87,6 +87,8 @@ public sealed record FaceQuery
     public long? LibraryId { get; init; }
     public long? SetId { get; init; }
     public bool IncludeChildSets { get; init; } = true;
+    /// <summary>With <see cref="LibraryId"/>: also the Windows, Adobe and Google fonts the library links to.</summary>
+    public bool IncludeLinks { get; init; }
     public string? Text { get; init; }
     /// <summary>Where <see cref="Text"/> is looked for; every field by default.</summary>
     public SearchField SearchIn { get; init; }

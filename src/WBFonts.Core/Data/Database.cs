@@ -12,7 +12,7 @@ namespace WBFonts.Core.Data;
 /// </summary>
 public sealed class Database : IDisposable
 {
-    public const int SchemaVersion = 3;
+    public const int SchemaVersion = 4;
     private readonly SqliteConnection _db;
     private readonly object _gate = new();
 
@@ -96,6 +96,11 @@ public sealed class Database : IDisposable
             CREATE TABLE IF NOT EXISTS smart_set(
                 id INTEGER PRIMARY KEY, name TEXT NOT NULL, query TEXT NOT NULL, builtin INTEGER NOT NULL DEFAULT 0);
             CREATE TABLE IF NOT EXISTS setting(key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
+            CREATE TABLE IF NOT EXISTS library_link(
+                library_id INTEGER NOT NULL REFERENCES library(id) ON DELETE CASCADE,
+                face_id INTEGER NOT NULL REFERENCES face(id) ON DELETE CASCADE,
+                PRIMARY KEY(library_id, face_id)) WITHOUT ROWID;
+            CREATE INDEX IF NOT EXISTS library_link_face_idx ON library_link(face_id);
             CREATE TABLE IF NOT EXISTS face_shape(
                 face_id INTEGER PRIMARY KEY REFERENCES face(id) ON DELETE CASCADE, features BLOB NOT NULL) WITHOUT ROWID;
             CREATE TABLE IF NOT EXISTS google_family(
@@ -224,7 +229,8 @@ public sealed class Database : IDisposable
     // ---- libraries ----------------------------------------------------------
 
     public IReadOnlyList<Library> GetLibraries() => Query("""
-        SELECT l.id, l.name, l.kind, (SELECT COUNT(*) FROM face f WHERE f.library_id = l.id)
+        SELECT l.id, l.name, l.kind,
+               (SELECT COUNT(*) FROM face f WHERE f.library_id = l.id) + (SELECT COUNT(*) FROM library_link k WHERE k.library_id = l.id)
         FROM library l ORDER BY CASE l.kind WHEN 'Local' THEN 0 WHEN 'Google' THEN 1 WHEN 'Adobe' THEN 2 ELSE 3 END, l.name COLLATE NOCASE
         """, r => new Library(r.GetInt64(0), r.GetString(1), Enum.Parse<LibraryKind>(r.GetString(2)), r.GetInt32(3)));
 
@@ -433,7 +439,8 @@ public sealed class Database : IDisposable
         var args = new List<object?>();
         string P(object? v) { args.Add(v); return "@p" + (args.Count - 1); }
 
-        if (q.LibraryId is long lib) where.Add($"f.library_id={P(lib)}");
+        if (q.LibraryId is long lib)
+            where.Add(q.IncludeLinks ? $"(f.library_id={P(lib)} OR f.id IN (SELECT face_id FROM library_link WHERE library_id={P(lib)}))" : $"f.library_id={P(lib)}");
         if (q.LibraryKind is LibraryKind kind) where.Add($"f.library_id IN (SELECT id FROM library WHERE kind={P(kind.ToString())})");
         if (q.ManagedOnly) where.Add("ff.storage IN ('Vault','InPlace')");
         if (q.SetId is long set)
@@ -577,6 +584,34 @@ public sealed class Database : IDisposable
     }
     public void SetSetApp(long id, string? appPath) => Exec("UPDATE font_set SET app_path=@p1 WHERE id=@p0", id, appPath);
     public void DeleteSet(long id) => Exec("DELETE FROM font_set WHERE id=@p0", id);
+
+    // ---- links ----------------------------------------------------------------
+
+    /// <summary>
+    /// Shows Windows, Adobe or Google fonts in one of the user's libraries without moving or copying them: the font
+    /// stays in its service, and the library (and its sets) refer to it.
+    /// </summary>
+    public void LinkFaces(IReadOnlyCollection<long> faceIds, long libraryId) => InTransaction(() =>
+    {
+        foreach (long id in faceIds) Exec("INSERT OR IGNORE INTO library_link(library_id, face_id) VALUES(@p0,@p1)", libraryId, id);
+    });
+
+    /// <summary>Takes links out of a library, and out of its sets with them. The fonts themselves are untouched.</summary>
+    public int UnlinkFaces(IReadOnlyCollection<long> faceIds, long libraryId)
+    {
+        if (faceIds.Count == 0) return 0;
+        int removed = 0;
+        InTransaction(() =>
+        {
+            Exec($"DELETE FROM set_face WHERE face_id IN ({In(faceIds)}) AND set_id IN (SELECT id FROM font_set WHERE library_id=@p0)", libraryId);
+            removed = Exec($"DELETE FROM library_link WHERE library_id=@p0 AND face_id IN ({In(faceIds)})", libraryId);
+        });
+        return removed;
+    }
+
+    /// <summary>Which of these fonts a library links to, rather than holds.</summary>
+    public HashSet<long> GetLinkedFaces(long libraryId, IReadOnlyCollection<long> faceIds) => faceIds.Count == 0 ? new() :
+        Query($"SELECT face_id FROM library_link WHERE library_id=@p0 AND face_id IN ({In(faceIds)})", r => r.GetInt64(0), libraryId).ToHashSet();
 
     public void AddFacesToSet(long setId, IReadOnlyCollection<long> faceIds) => InTransaction(() =>
     {

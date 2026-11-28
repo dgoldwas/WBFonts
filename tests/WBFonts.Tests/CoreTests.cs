@@ -365,27 +365,42 @@ public class PlaceTests
 
         var result = t.Engine.Library.Place(faces.Select(f => f.Id).ToList(), to.Id, set.Id);
 
-        Assert.Equal(new PlaceResult(2, 2, 0), result);
+        Assert.Equal(new PlaceResult(Moved: 2, Linked: 0, AddedToSet: 2), result);
         Assert.Equal(2, db.GetFaces(new FaceQuery { LibraryId = to.Id }).Count);
         Assert.Equal(2, db.GetFaces(new FaceQuery { SetId = set.Id }).Count);
         Assert.Empty(db.GetFaces(new FaceQuery { SetId = oldSet.Id })); // a set holds only its own library's fonts
 
         // Dropping them on the library they are already in changes nothing.
-        Assert.Equal(new PlaceResult(2, 0, 0), t.Engine.Library.Place(faces.Select(f => f.Id).ToList(), to.Id));
+        Assert.False(t.Engine.Library.Place(faces.Select(f => f.Id).ToList(), to.Id).Changed);
     }
 
     [Fact]
-    public void Windows_fonts_are_never_placed_in_a_library()
+    public void Windows_fonts_are_linked_into_a_library_and_its_sets_and_never_moved()
     {
         using var t = new TestEngine();
         var db = t.Engine.Database;
         var lib = t.Engine.EnsureDefaultLibrary();
         var system = db.GetOrCreateServiceLibrary(LibraryKind.System, "Windows Fonts");
         string path = TestFont.Write(t.Fonts, "win.ttf", "Window Sans");
-        var ids = db.AddFile(system.Id, FontReader.ReadFile(path), StorageKind.System, ActivationMode.External);
+        var ids = db.AddFile(system.Id, FontReader.ReadFile(path), StorageKind.System, ActivationMode.External).ToList();
+        var set = db.CreateSet(lib.Id, "Picks");
 
-        Assert.Equal(new PlaceResult(0, 0, 1), t.Engine.Library.Place(ids.ToList(), lib.Id));
-        Assert.Equal(system.Id, db.GetFace(ids[0])!.LibraryId);
-        Assert.Throws<ArgumentException>(() => t.Engine.Library.Place(ids.ToList(), system.Id));
+        Assert.Equal(new PlaceResult(Moved: 0, Linked: 1, AddedToSet: 1), t.Engine.Library.Place(ids, lib.Id, set.Id));
+        var face = db.GetFace(ids[0])!;
+        Assert.Equal(system.Id, face.LibraryId);                   // still a Windows font
+        Assert.Equal(path, face.FilePath);                         // nothing copied
+        Assert.Single(db.GetFaces(new FaceQuery { LibraryId = lib.Id, IncludeLinks = true }));
+        Assert.Empty(db.GetFaces(new FaceQuery { LibraryId = lib.Id })); // not held by the library itself
+        Assert.Single(db.GetFaces(new FaceQuery { SetId = set.Id }));
+        Assert.Equal(1, db.GetLibraries().Single(l => l.Id == lib.Id).FaceCount);
+        Assert.Single(db.GetFaces(new FaceQuery { LibraryId = system.Id }));
+
+        // Linking again changes nothing; removing the link leaves the Windows font in place and takes it out of the set.
+        Assert.False(t.Engine.Library.Place(ids, lib.Id).Changed);
+        Assert.Equal(1, db.UnlinkFaces(ids, lib.Id));
+        Assert.Empty(db.GetFaces(new FaceQuery { SetId = set.Id }));
+        Assert.Single(db.GetFaces(new FaceQuery { LibraryId = system.Id }));
+
+        Assert.Throws<ArgumentException>(() => t.Engine.Library.Place(ids, system.Id));
     }
 }

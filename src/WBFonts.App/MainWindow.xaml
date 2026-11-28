@@ -529,6 +529,8 @@
                                MaxWidth="{Binding DataContext.NameTextMaxWidth, RelativeSource={RelativeSource AncestorType=Window}}" />
                     <TextBlock Text="&#xE735;" FontFamily="{StaticResource Icons}" FontSize="11" Margin="6,0,0,0" VerticalAlignment="Center"
                                Foreground="{DynamicResource AccentInkBrush}" Visibility="{Binding FavoriteVisibility}" ToolTip="Favourite" />
+                    <TextBlock Text="&#xE71B;" FontFamily="{StaticResource Icons}" FontSize="11" Margin="6,0,0,0" VerticalAlignment="Center"
+                               Foreground="{DynamicResource MutedBrush}" Visibility="{Binding LinkVisibility}" ToolTip="{Binding LinkTip}" />
                   </StackPanel>
                   <local:FontPreview Grid.Column="3" FilePath="{Binding FilePath}" FaceIndex="{Binding FaceIndex}" FallbackText="{Binding PreviewFallback}"
                                      GdiSource="{Binding GdiSource}" GdiFamily="{Binding GdiFamily}" GdiWeight="{Binding GdiWeight}" GdiItalic="{Binding GdiItalic}"
