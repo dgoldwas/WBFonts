@@ -12,6 +12,25 @@ public partial class MainWindow
 {
     private bool _adobeOfferChecked;
 
+    /// <summary>
+    /// A plug-in had fonts activated for a document: say so in the status bar and with a Windows notification, since
+    /// the person is looking at Photoshop or InDesign, not at WBFonts.
+    /// </summary>
+    public void OnBridgeActivated(BridgeActivation activation)
+    {
+        if (_exiting) return;
+        string app = activation.Client switch { "photoshop" => "Photoshop", "indesign" => "InDesign", _ => "" };
+        string document = activation.Document.Length > 0 ? activation.Document : "a document";
+        string fonts = activation.Fonts.Count <= 4
+            ? string.Join(", ", activation.Fonts)
+            : string.Join(", ", activation.Fonts.Take(3)) + $" and {activation.Fonts.Count - 3} more";
+        ShowStatus($"Activated {fonts} for {document}{(app.Length > 0 ? " in " + app : "")}.");
+        ((App)Application.Current).Notify(
+            $"{activation.Fonts.Count} font{(activation.Fonts.Count == 1 ? "" : "s")} activated for {document}",
+            fonts + (app.Length > 0 ? $" — from your WBFonts libraries, for {app}." : " — from your WBFonts libraries."));
+        AfterChange();
+    }
+
     private void StartAdobePluginOffer()
     {
         // ContentRendered comes when the window is first shown, so a sign-in start in the notification area waits until

@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using Microsoft.Win32;
 
 namespace WBFonts.App;
@@ -53,6 +53,10 @@ public sealed class TrayIcon : IDisposable
     }
 
     public void SetStatus(string text) => _icon.Text = text.Length > 60 ? text[..60] : text;
+
+    /// <summary>Shows a Windows notification from the WBFonts icon.</summary>
+    public void Notify(string title, string text) =>
+        _icon.ShowBalloonTip(5000, title, text.Length > 250 ? text[..247] + "…" : text, System.Windows.Forms.ToolTipIcon.None);
 
     public void Dispose()
     {

@@ -43,8 +43,11 @@ public sealed class FontBridge : IDisposable
 
     public int Port { get; private set; }
     public string Token { get; }
-    /// <summary>Raised (on a worker thread) after a client has activated fonts, with the document name it gave.</summary>
-    public event Action<string, int>? Activated;
+    /// <summary>
+    /// Raised (on a worker thread) after a client asked to activate fonts and WBFonts activated at least one: the
+    /// document name the client gave, the client ("photoshop", "indesign"), and the names of the fonts activated.
+    /// </summary>
+    public event Action<BridgeActivation>? Activated;
 
     public FontBridge(FontFinder finder, string dataFolder, string? token = null)
     {
@@ -161,6 +164,7 @@ public sealed class FontBridge : IDisposable
     private async Task Talk(WebSocket socket)
     {
         bool greeted = false;
+        string client = "";
         var buffer = new byte[64 * 1024];
         while (socket.State == WebSocketState.Open && !_stop.IsCancellationRequested)
         {
@@ -194,8 +198,9 @@ public sealed class FontBridge : IDisposable
                         return;
                     }
                     greeted = true;
+                    client = Text(request, "client") ?? "";
                 }
-                reply = await Handle(op, request);
+                reply = await Handle(op, request, client);
             }
             catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException)
             {
@@ -209,7 +214,7 @@ public sealed class FontBridge : IDisposable
     private static Task Send(WebSocket socket, JsonObject message) =>
         socket.SendAsync(Encoding.UTF8.GetBytes(message.ToJsonString()), WebSocketMessageType.Text, true, CancellationToken.None);
 
-    private async Task<JsonObject> Handle(string op, JsonObject request)
+    private async Task<JsonObject> Handle(string op, JsonObject request, string client)
     {
         switch (op)
         {
@@ -229,7 +234,9 @@ public sealed class FontBridge : IDisposable
                     var result = _finder.ActivateFor(fonts);
                     var reply = Results(result.Matches, result.Activated);
                     if (result.Problems.Count > 0) reply["problems"] = new JsonArray(result.Problems.Select(p => (JsonNode?)p).ToArray());
-                    Activated?.Invoke(Text(request, "document") ?? "", result.Activated);
+                    var names = result.Matches.Where(m => m.Status == FindStatus.Found && m.Face is not null)
+                        .Select(m => m.Face!.FullName).Distinct().ToList();
+                    if (names.Count > 0) Activated?.Invoke(new BridgeActivation(Text(request, "document") ?? "", client, names));
                     return reply;
                 }
                 finally { _work.Release(); }
@@ -270,3 +277,6 @@ public sealed class FontBridge : IDisposable
         try { _listener6?.Stop(); } catch (SocketException) { }
     }
 }
+
+/// <summary>Fonts a plug-in had WBFonts activate for a document.</summary>
+public sealed record BridgeActivation(string Document, string Client, IReadOnlyList<string> Fonts);

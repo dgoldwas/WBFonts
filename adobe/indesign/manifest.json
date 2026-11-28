@@ -2,7 +2,7 @@
   "manifestVersion": 5,
   "id": "com.warmbutter.wbfonts.indesign",
   "name": "WBFonts for InDesign",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "main": "index.html",
   "host": {
     "app": "ID",
@@ -54,8 +54,8 @@
         "default": "WBFonts"
       },
       "minimumSize": {
-        "width": 230,
-        "height": 200
+        "width": 200,
+        "height": 160
       },
       "preferredDockedSize": {
         "width": 280,
@@ -69,14 +69,37 @@
         {
           "width": 23,
           "height": 23,
-          "path": "icons/panel-23.png",
+          "path": "icons/panel-dark-23.png",
           "scale": [
             1
           ],
           "theme": [
             "darkest",
             "dark",
-            "medium",
+            "medium"
+          ]
+        },
+        {
+          "width": 23,
+          "height": 23,
+          "path": "icons/panel-dark-46.png",
+          "scale": [
+            2
+          ],
+          "theme": [
+            "darkest",
+            "dark",
+            "medium"
+          ]
+        },
+        {
+          "width": 23,
+          "height": 23,
+          "path": "icons/panel-light-23.png",
+          "scale": [
+            1
+          ],
+          "theme": [
             "light",
             "lightest"
           ]
@@ -84,25 +107,26 @@
         {
           "width": 23,
           "height": 23,
-          "path": "icons/panel-46.png",
+          "path": "icons/panel-light-46.png",
           "scale": [
             2
           ],
           "theme": [
-            "darkest",
-            "dark",
-            "medium",
             "light",
             "lightest"
           ]
         }
-      ]
+      ],
+      "maximumSize": {
+        "width": 2000,
+        "height": 4000
+      }
     },
     {
       "type": "command",
       "id": "check",
       "label": {
-        "default": "Activate fonts for this document"
+        "default": "Activate document fonts"
       }
     }
   ],

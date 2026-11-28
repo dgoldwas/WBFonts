@@ -11,6 +11,7 @@
   .status[data-kind="ok"] .dot { background-color: #5cc489; }
   .status[data-kind="warn"] .dot { background-color: #e8a64a; }
   .status[data-kind="error"] .dot { background-color: #e5615a; }
+  #list { margin-top: 8px; }
   #status { flex-grow: 1; line-height: 16px; white-space: pre-wrap; }
   sp-button { width: 100%; margin-bottom: 8px; }
   .document { font-weight: bold; margin: 6px 0 4px; }
@@ -18,14 +19,15 @@
           border-bottom: 1px solid rgba(128, 128, 128, 0.18); }
   .font .name { flex-grow: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-right: 8px; }
   .font .state { flex-shrink: 0; color: #9a9a9a; }
-  .font .state[data-status="activated"], .font .state[data-status="available"] { color: #5cc489; }
-  .font .state[data-status="notFound"], .font .state[data-status="fileMissing"] { color: #e5615a; }
+  .font .state[data-status="activated"] { color: #5cc489; }
+  .font .state[data-status="notFound"], .font .state[data-status="fileMissing"], .font .state[data-status="missing"],
+  .font .state[data-status="turnedOffInWindows"] { color: #e5615a; }
   .hint { color: #9a9a9a; font-size: 11px; line-height: 15px; margin-top: 10px; }
 </style>
 </head>
 <body>
   <div class="status" id="statusBox" data-kind="idle"><div class="dot"></div><div id="status" role="status">Ready</div></div>
-  <sp-button id="check" variant="cta">Activate fonts for this document</sp-button>
+  <sp-button id="check" variant="cta">Activate document fonts</sp-button>
   <sp-checkbox id="auto" checked>Activate fonts as documents open</sp-checkbox>
   <div id="list"></div>
   <div class="hint">Fonts come from your WBFonts libraries and are activated Temporary. WBFonts must be running.</div>

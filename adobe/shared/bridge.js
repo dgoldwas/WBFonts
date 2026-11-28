@@ -139,21 +139,6 @@ function uniqueFonts(fonts) {
   });
 }
 
-/** A short sentence for an activate reply: what was done and what is still missing. */
-function summary(reply) {
-  const results = reply.results || [];
-  const count = status => results.filter(r => r.status === status).length;
-  const parts = [];
-  const activated = count("activated");
-  if (activated) parts.push(`${activated} activated`);
-  if (count("available")) parts.push(`${count("available")} already active`);
-  const notFound = count("notFound");
-  if (notFound) parts.push(`${notFound} not in WBFonts`);
-  const other = count("fileMissing") + count("turnedOffInWindows");
-  if (other) parts.push(`${other} can't be activated`);
-  return parts.length ? parts.join(", ") : "Nothing to do";
-}
-
 const statusLabels = {
   found: "In WBFonts",
   available: "Already active",
@@ -161,6 +146,8 @@ const statusLabels = {
   turnedOffInWindows: "Turned off in Windows",
   fileMissing: "Font file missing",
   notFound: "Not in WBFonts",
+  inApp: "Comes with the app",
+  missing: "Missing",
 };
 
-module.exports = { Bridge, uniqueFonts, summary, statusLabels, log, delay, errorText };
+module.exports = { Bridge, uniqueFonts, statusLabels, log, delay, errorText };

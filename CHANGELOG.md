@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026.11.28.2 — 2026-11-28
+
+### Fixed
+
+- **"Selected font failed during last operation" in Photoshop, and fonts drawn blank in its font menu.** Photoshop keeps listing a font that was turned off while it was running, so the plug-in thought the font was there and did nothing. The plug-ins now ask WBFonts about every font a document uses, and activate any that are in your libraries but not active, whatever Photoshop or InDesign believes.
+- **The panel's icon was a blank square** in Photoshop's panel dock. It now has a line icon that suits light and dark themes.
+- **The panel can be resized**, and its button is shorter ("Activate document fonts").
+
+### Added
+
+- **A notification when a plug-in activates fonts.** WBFonts shows a Windows notification naming the fonts and the document they were activated for, and says so in its status bar.
+- **The panel lists every font the document uses** with what happened to it, problems first. Fonts that come with Photoshop or InDesign are marked as such instead of "Not in WBFonts".
+
 ## 2026.11.28.1 — 2026-11-28
 
 ### Added

@@ -4,7 +4,7 @@
 // Photoshop has, asks WBFonts to activate the missing ones, waits until Photoshop sees them, then updates the text
 // layers (Type > Update All Text Layers).
 const { app, action, core } = require("photoshop");
-const { Bridge, uniqueFonts, summary, delay } = require("./bridge.js");
+const { Bridge, uniqueFonts, delay, errorText } = require("./bridge.js");
 const panel = require("./panel.js");
 
 const bridge = new Bridge("photoshop");
@@ -65,34 +65,46 @@ async function check() {
   if (!used.length) return { document: name, text: "This document has no text layers.", kind: "ok", fonts: [] };
 
   const installed = await installedFonts();
-  // A font Photoshop lacks may still be named by family only; those are always asked about.
-  const missing = used.filter(f => !f.ps || !installed.has(f.ps));
-  if (!missing.length) return { document: name, text: `All ${used.length} font(s) are available.`, kind: "ok", fonts: [] };
-
-  const reply = await bridge.activate(name, missing);
+  // Every font goes to WBFonts, not only the ones Photoshop lacks: Photoshop keeps listing a font that was turned off
+  // while it ran, then fails to draw it ("Selected font failed…"). WBFonts knows whether the font is really active.
+  let reply;
+  try { reply = await bridge.activate(name, used); }
+  catch (error) {
+    const missing = used.filter(f => !f.ps || !installed.has(f.ps));
+    return {
+      document: name,
+      text: errorText(error) + (missing.length ? ` Photoshop is missing ${missing.length} of this document's ${used.length} font(s).` : ""),
+      kind: missing.length ? "error" : "idle",
+      fonts: used.map(f => ({ label: label(f), status: f.ps && installed.has(f.ps) ? "inApp" : "missing" })),
+    };
+  }
   const results = reply.results || [];
-  const fonts = results.map(r => ({ label: label(r), status: r.status }));
-  const wanted = results.filter(r => (r.status === "activated" || r.status === "available") && r.ps).map(r => r.ps);
+  // A font WBFonts doesn't have may still come with Photoshop or another Adobe app; then nothing is wrong.
+  const status = r => (r.status === "notFound" && r.ps && installed.has(r.ps)) ? "inApp" : r.status;
+  const fonts = results.map(r => ({ label: label(r), status: status(r) }));
+  const activated = results.filter(r => r.status === "activated" && r.ps).map(r => r.ps);
 
-  // Photoshop picks up new fonts a moment after Windows announces them.
-  let seen = installed;
-  for (let i = 0; i < 40 && wanted.some(ps => !seen.has(ps)); i++) {
+  if (activated.length) {
+    // Photoshop picks up new fonts a moment after Windows announces them; one it listed already (stale) needs the
+    // same moment to load its file again.
+    let seen = installed;
+    for (let i = 0; i < 40 && activated.some(ps => !seen.has(ps)); i++) {
+      await delay(500);
+      seen = await installedFonts();
+    }
     await delay(500);
-    seen = await installedFonts();
+    if (app.activeDocument && app.activeDocument.id === doc.id) {
+      try {
+        await core.executeAsModal(() => action.batchPlay([{ _obj: "updateLayouts", _options: quiet }], {}),
+          { commandName: "Update text layers for activated fonts" });
+      } catch (_) { /* another modal operation is running; the layers update when they are next edited */ }
+    }
   }
-  const ready = wanted.filter(ps => seen.has(ps));
-
-  if (ready.length && app.activeDocument && app.activeDocument.id === doc.id) {
-    try {
-      await core.executeAsModal(() => action.batchPlay([{ _obj: "updateLayouts", _options: quiet }], {}),
-        { commandName: "Update text layers for activated fonts" });
-    } catch (_) { /* another modal operation is running; the layers update when they are next edited */ }
-  }
-  const stillMissing = wanted.length - ready.length;
-  const notFound = results.filter(r => r.status !== "activated" && r.status !== "available").length;
-  let text = summary(reply) + ".";
-  if (stillMissing) text += ` Photoshop doesn't list ${stillMissing} of them yet; try again in a moment.`;
-  return { document: name, text, kind: notFound || stillMissing ? "warn" : "ok", fonts };
+  const problems = fonts.filter(f => f.status !== "activated" && f.status !== "available" && f.status !== "inApp").length;
+  const text = activated.length
+    ? `Activated ${activated.length} font(s)` + (problems ? `; ${problems} can't be found.` : ".")
+    : problems ? `${problems} of ${fonts.length} font(s) can't be found in WBFonts or Photoshop.` : `All ${fonts.length} font(s) are available.`;
+  return { document: name, text, kind: problems ? "warn" : "ok", fonts };
 }
 
 function setup(onOpened) {

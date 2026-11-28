@@ -31,7 +31,11 @@ function start(host) {
     heading.className = "document";
     heading.textContent = last.document;
     list.appendChild(heading);
-    for (const font of last.fonts) {
+    // Fonts that need attention first, then what was activated, then the rest; each group by name.
+    const ranks = { notFound: 0, missing: 0, fileMissing: 0, turnedOffInWindows: 0, activated: 1 };
+    const rank = status => (status in ranks ? ranks[status] : 2);
+    const sorted = last.fonts.slice().sort((a, b) => rank(a.status) - rank(b.status) || a.label.localeCompare(b.label));
+    for (const font of sorted) {
       const row = document.createElement("div");
       row.className = "font";
       const name = document.createElement("span");

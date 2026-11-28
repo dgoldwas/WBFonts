@@ -85,7 +85,7 @@ public partial class App : Application
         {
             // bridge.json always goes in the main data folder, wherever the open library database is, so plug-ins can find it.
             _bridge = new WBFonts.Core.Bridge.FontBridge(Engine.Finder, WBFonts.Core.Engine.DefaultDataFolder);
-            _bridge.Activated += (document, count) => Dispatcher.BeginInvoke(() => _window?.OnBridgeActivated(document, count));
+            _bridge.Activated += activation => Dispatcher.BeginInvoke(() => _window?.OnBridgeActivated(activation));
             _bridge.Start();
         }
         catch (Exception ex) when (ex is System.Net.Sockets.SocketException or System.IO.IOException or UnauthorizedAccessException)
@@ -217,6 +217,8 @@ public partial class App : Application
     }
 
     public void SetTrayStatus(string text) => _tray?.SetStatus(text);
+
+    public void Notify(string title, string text) => _tray?.Notify(title, text);
 
     public void ExitApplication()
     {

@@ -132,13 +132,15 @@ public class FontBridgeTests
         TestFont.Write(t.Fonts, "a.ttf", "Alpha Sans", "Bold", psName: "AlphaSans-Bold");
         t.Engine.Library.Import(lib.Id, new[] { t.Fonts }, copyToVault: false);
         using var bridge = new FontBridge(t.Engine.Finder, t.Root);
+        BridgeActivation? raised = null;
+        bridge.Activated += a => raised = a;
         bridge.Start(0);
         var file = JsonNode.Parse(File.ReadAllText(Path.Combine(t.Root, FontBridge.FileName)))!;
         Assert.Equal(bridge.Port, file["port"]!.GetValue<int>());
 
         using var ws = new ClientWebSocket();
         await ws.ConnectAsync(new Uri($"ws://127.0.0.1:{bridge.Port}/"), CancellationToken.None);
-        var hello = await Ask(ws, new JsonObject { ["id"] = 1, ["op"] = "hello", ["token"] = file["token"]!.GetValue<string>() });
+        var hello = await Ask(ws, new JsonObject { ["id"] = 1, ["op"] = "hello", ["token"] = file["token"]!.GetValue<string>(), ["client"] = "photoshop" });
         Assert.True(hello["ok"]!.GetValue<bool>());
 
         var fonts = new JsonArray(new JsonObject { ["ps"] = "AlphaSans-Bold" }, new JsonObject { ["ps"] = "Missing-Font" });
@@ -151,6 +153,9 @@ public class FontBridgeTests
         Assert.Equal(1, activate["activated"]!.GetValue<int>());
         Assert.Equal("activated", activate["results"]![0]!["status"]!.GetValue<string>());
         Assert.Equal(ActivationMode.Temporary, t.Engine.Database.GetFaces(new FaceQuery()).Single().Activation);
+        Assert.NotNull(raised); // the event names what was activated, for the notification
+        Assert.Equal(("poster.indd", "photoshop"), (raised!.Document, raised.Client));
+        Assert.Equal(new[] { "Alpha Sans Bold" }, raised.Fonts);
     }
 
     [Fact]
@@ -197,7 +202,7 @@ public class AdobePluginTests
         Assert.EndsWith(".ccx", package);
         using var zip = ZipFile.OpenRead(package);
         var names = zip.Entries.Select(e => e.FullName).ToHashSet();
-        foreach (string name in new[] { "manifest.json", "index.html", "main.js", "bridge.js", "panel.js", "wbfonts.json", "icons/plugin-48.png", "icons/panel-23.png" })
+        foreach (string name in new[] { "manifest.json", "index.html", "main.js", "bridge.js", "panel.js", "wbfonts.json", "icons/plugin-48.png", "icons/panel-dark-23.png", "icons/panel-light-46.png" })
             Assert.Contains(name, names);
 
         JsonNode Read(string name)

@@ -1099,17 +1099,6 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
     // ---- fonts for a document ---------------------------------------------------------
 
-    /// <summary>A plug-in activated fonts for a document through the local connection.</summary>
-    public void OnBridgeActivated(string document, int files)
-    {
-        if (_exiting) return;
-        if (files > 0)
-        {
-            ShowStatus($"Activated {files:N0} font file(s){(document.Length > 0 ? " for " + document : "")}.");
-            AfterChange();
-        }
-    }
-
     private void OnActivateForDocument(object sender, RoutedEventArgs e)
     {
         var dialog = new OpenFileDialog

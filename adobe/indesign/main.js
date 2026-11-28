@@ -5,7 +5,7 @@
 // again until they are found.
 const indesign = require("indesign");
 const { app } = indesign;
-const { Bridge, uniqueFonts, summary, delay } = require("./bridge.js");
+const { Bridge, uniqueFonts, delay, errorText } = require("./bridge.js");
 const panel = require("./panel.js");
 
 const bridge = new Bridge("indesign");
@@ -37,28 +37,48 @@ async function check() {
   if (!app.documents.length) return { text: "Open a document to check its fonts.", kind: "idle", fonts: [] };
   const doc = app.activeDocument;
   const name = doc.name;
-  const missing = missingFonts(doc);
-  if (!missing.length) return { document: name, text: "All fonts are available.", kind: "ok", fonts: [] };
+  const all = items(doc.fonts);
+  const missing = uniqueFonts(all.filter(isMissing).map(describe));
+  const used = uniqueFonts(all.map(describe));
+  if (!used.length) return { document: name, text: "This document uses no fonts.", kind: "ok", fonts: [] };
+  const missingKeys = new Set(missing.map(f => label(f).toLowerCase()));
 
-  const reply = await bridge.activate(name, missing);
+  // Every font goes to WBFonts, not only the ones InDesign reports missing: a font turned off while InDesign ran can
+  // still be listed as installed. WBFonts knows whether it is really active.
+  let reply;
+  try { reply = await bridge.activate(name, used); }
+  catch (error) {
+    return {
+      document: name,
+      text: errorText(error) + (missing.length ? ` InDesign reports ${missing.length} font(s) missing.` : ""),
+      kind: missing.length ? "error" : "idle",
+      fonts: used.map(f => ({ label: label(f), status: missingKeys.has(label(f).toLowerCase()) ? "missing" : "inApp" })),
+    };
+  }
   const results = reply.results || [];
-  const fonts = results.map(r => ({ label: label(r), status: r.status }));
-  const expected = results.filter(r => r.status === "activated" || r.status === "available").length;
+  // A font WBFonts doesn't have may come with InDesign or Adobe Fonts; it is fine while InDesign doesn't call it missing.
+  const status = r => (r.status === "notFound" && !missingKeys.has(label(r).toLowerCase())) ? "inApp" : r.status;
+  const fonts = results.map(r => ({ label: label(r), status: status(r) }));
+  const activated = results.filter(r => r.status === "activated").length;
 
   // InDesign can be slow to notice new fonts; ask it to look, then check again for a while.
   let left = missing.length;
-  if (expected) {
+  if (activated) {
+    const cannot = fonts.filter(f => missingKeys.has(f.label.toLowerCase()) && f.status !== "activated" && f.status !== "available").length;
     for (let i = 0; i < 20; i++) {
       try { if (typeof app.updateFonts === "function") app.updateFonts(); } catch (_) { }
       await delay(i === 0 ? 300 : 1000);
       left = missingFonts(doc).length;
-      if (left <= missing.length - expected) break;
+      if (left <= cannot) break;
     }
     try { if (typeof doc.recompose === "function") doc.recompose(); } catch (_) { }
   }
-  let text = summary(reply) + ".";
-  if (left) text += ` InDesign still reports ${left} font(s) missing.`;
-  return { document: name, text, kind: left ? "warn" : "ok", fonts };
+  const problems = fonts.filter(f => f.status !== "activated" && f.status !== "available" && f.status !== "inApp").length;
+  let text = activated
+    ? `Activated ${activated} font(s)` + (problems ? `; ${problems} can't be found.` : ".")
+    : problems ? `${problems} of ${fonts.length} font(s) can't be found in WBFonts or InDesign.` : `All ${fonts.length} font(s) are available.`;
+  if (left > problems) text += ` InDesign still reports ${left} font(s) missing; try again in a moment.`;
+  return { document: name, text, kind: problems || left ? "warn" : "ok", fonts };
 }
 
 function setup(onOpened) {

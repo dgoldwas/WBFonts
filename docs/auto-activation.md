@@ -47,17 +47,26 @@ Adobe UXP plug-ins (manifest v5) in `adobe/`, using only Adobe's public APIs and
   Photoshop load it at launch (otherwise UXP plug-ins load only when their panel or command is first used). Each
   document is checked once, the first time it is active: on the `open` notification, and by looking at the active
   document every 1.5 s, because opens made by scripts send no notification. It reads `textKey.textStyleRange[].textStyle`
-  (`fontPostScriptName`, `fontName`, `fontStyleName`) of every text layer with one `batchPlay` `get`, compares with the
-  application's `fontList.fontPostScriptName`, sends the missing ones to `activate`, waits (up to 20 s) until they
-  appear in `fontList`, then plays `updateLayouts` (Type › Update All Text Layers) inside `core.executeAsModal`.
+  (`fontPostScriptName`, `fontName`, `fontStyleName`) of every text layer with one `batchPlay` `get` and sends all of
+  them to `activate`. If any were activated, it waits (up to 20 s) until they appear in the application's
+  `fontList.fontPostScriptName`, then plays `updateLayouts` (Type › Update All Text Layers) inside
+  `core.executeAsModal`. A font WBFonts doesn't have but `fontList` names counts as fine (it comes with Photoshop).
 - **InDesign** (`com.warmbutter.wbfonts.indesign`, 18.5 or later): InDesign loads it at launch. On `afterOpen`
-  (debounced 0.8 s, since it fires for the document and its window) it takes `doc.fonts` whose `status` is
-  `NOT_AVAILABLE` or `SUBSTITUTED`, using `postscriptName` or, when that is empty, the family and style from `name`,
-  sends them to `activate`, then calls `app.updateFonts()` and re-checks every second for up to 20 s, then
-  `doc.recompose()`.
-- **Both:** a panel (Plugins › WBFonts for Photoshop / InDesign) with "Activate fonts for this document", a switch
-  for checking on open (kept in the plug-in's `localStorage`), and the last result per font. The command of the same
-  name is in the Plugins menu. Events go to `adobe-plugins.log` in the data folder.
+  (debounced 0.8 s, since it fires for the document and its window) it sends all of `doc.fonts` to `activate`, using
+  `postscriptName` or, when that is empty, the family and style from `name`. If any were activated, it calls
+  `app.updateFonts()`, re-checks the fonts whose `status` is `NOT_AVAILABLE` or `SUBSTITUTED` every second for up to
+  20 s, then calls `doc.recompose()`.
+- **Why all fonts, not only the missing ones:** Photoshop keeps listing a font that was turned off while it ran, then
+  fails to draw it ("Selected font failed during last operation") and shows it blank in the font menu. Only WBFonts
+  knows whether the font is really active, so it is asked about every font; it activates the inactive ones and
+  answers `available` for the rest.
+- **Both:** a panel (Plugins › WBFonts for Photoshop / InDesign) with "Activate document fonts", a switch for
+  checking on open (kept in the plug-in's `localStorage`), and the last result for each font, problems first. It
+  can be resized. Panel icons are line drawings on transparent (light for dark themes, dark for light themes),
+  because the host draws a solid icon as a blank square. The command of the same name is in the Plugins menu.
+  Events go to `adobe-plugins.log` in the data folder.
+- **Telling the person:** when a plug-in has WBFonts activate fonts, WBFonts shows a Windows notification naming the
+  fonts and the document, and says so in its status bar.
 - **Finding WBFonts:** the package's `wbfonts.json` holds the data folder WBFonts had when it built it; else
   `%WBFONTS_DATA%`, else `%LOCALAPPDATA%\WBFonts`. The plug-in reads `bridge.json` there (`localFileSystem:
   fullAccess`) and connects to `ws://localhost:<port>`, then `ws://127.0.0.1:<port>`. The manifest lists both hosts
