@@ -89,7 +89,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     {
         _engine = engine;
         _db = engine.Database;
-        _similarity = new SimilarityIndex(engine.Database);
+        _similarity = new SimilarityIndex(engine.Database, Path.Combine(WBFonts.Core.Engine.DefaultDataFolder, "similarity.log"));
         InitializeComponent();
         DataContext = this;
         WindowFrame.Attach(this, Root, MinimizeButton, MaximizeButton, CloseButton, 48);
@@ -132,6 +132,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         BuildNavigation();
         UpdateCounts();
         StartUpdateChecks();
+        _studyTimer.Tick += OnStudyTick;
         StartAdobePluginOffer();
     }
 
@@ -1027,7 +1028,38 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         if (_exiting) return;
         try { _similarity.StudyInBackground(_lifetime.Token); }
         catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException or Microsoft.Data.Sqlite.SqliteException) { }
+        _studyTimer.Start();
     }
+
+    // While fonts are being studied, the status bar says how far it has got (for more than a handful); every minute the
+    // study is checked again, which also gets past a font that made it hang.
+    private readonly DispatcherTimer _studyTimer = new() { Interval = TimeSpan.FromSeconds(1) };
+    private int _studyTicks, _studyShownTotal;
+
+    private void OnStudyTick(object? sender, EventArgs e)
+    {
+        if (_exiting) { _studyTimer.Stop(); return; }
+        if (++_studyTicks % 60 == 0) StudyNewFonts();
+        if (_similarity.IsStudying)
+        {
+            int total = _similarity.Total;
+            if (total >= 10)
+            {
+                StudyText.Text = $"Studying fonts for Find similar: {_similarity.Done:N0} of {total:N0}";
+                StudyText.Visibility = Visibility.Visible;
+                _studyShownTotal = total;
+                _studyReadyTicks = 0;
+            }
+        }
+        else if (_studyShownTotal > 0)
+        {
+            StudyText.Text = $"Find similar is ready ({_studyShownTotal:N0} fonts studied)";
+            _studyShownTotal = 0;
+            _studyReadyTicks = 6; // shown for a few seconds
+        }
+        else if (_studyReadyTicks > 0 && --_studyReadyTicks == 0) StudyText.Visibility = Visibility.Collapsed;
+    }
+    private int _studyReadyTicks;
 
     private void UpdateCounts()
     {
@@ -1126,11 +1158,11 @@ public partial class MainWindow : Window, INotifyPropertyChanged
                    (present > 0 ? $" {present:N0} were already there." : "") +
                    (sets.Count == 1 ? $" They are in the set “{sets[0]}”." : sets.Count > 1 ? $" They are in {sets.Count:N0} sets named after their folders." : "") +
                    (skipped.Count > 0 ? $" {skipped.Count:N0} could not be read." : ""));
+        AfterChange(); // before the dialog: the list updates and the new fonts start being studied while it is open
         if (skipped.Count > 0)
             Msg.Show(this, string.Join("\n", skipped.Take(12).Select(s => $"• {Path.GetFileName(s.Path)} — {s.Reason}")) +
                                   (skipped.Count > 12 ? $"\n…and {skipped.Count - 12} more" : ""),
                 "Some files were not added", MessageBoxButton.OK, MessageBoxImage.Information);
-        AfterChange();
     }
 
     /// <summary>A folder's name for the set made from it ("D" for the root of drive D:).</summary>
@@ -1626,11 +1658,11 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         if (result.Converted > 0) parts.Add($"Converted {result.Converted:N0} to OpenType.");
         if (result.Failed.Count > 0) parts.Add($"{result.Failed.Count:N0} could not be changed.");
         ShowStatus(parts.Count > 0 ? string.Join(" ", parts) : "Nothing was changed.");
+        AfterChange(); // before the dialog, so the converted fonts start being studied while it is open
         if (result.Failed.Count > 0)
             Msg.Show(this, string.Join("\n", result.Failed.Take(12).Select(f => $"• {f.Font}: {f.Reason}")) +
                            (result.Failed.Count > 12 ? $"\n…and {result.Failed.Count - 12:N0} more" : "") +
                            "\n\nThese fonts were left exactly as they were.", "Some PostScript fonts were not changed", MessageBoxButton.OK, MessageBoxImage.Information);
-        AfterChange();
     }
 
     private void OnOpenRetiredPostScript(object sender, RoutedEventArgs e)
@@ -1829,10 +1861,10 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         if (result is null) return;
         ShowStatus($"Relinked {result.Relinked:N0} font files to {folder}." + (result.VaultCopiesDeleted > 0 ? $" {result.VaultCopiesDeleted:N0} vault copies removed." : "") +
                    (plan.NotFound.Count > 0 ? $" {plan.NotFound.Count:N0} were not found there." : ""));
+        AfterChange();
         if (result.Skipped.Count > 0)
             Msg.Show(this, string.Join("\n", result.Skipped.Take(10).Select(k => $"• {k.Name} — {k.Reason}")) +
                            (result.Skipped.Count > 10 ? $"\n…and {result.Skipped.Count - 10} more" : ""), "Some fonts were not relinked");
-        AfterChange();
     }
 
     // ---- similar fonts, glyphs ---------------------------------------------
@@ -1982,10 +2014,10 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         await Run(() => (object)_engine.SystemFonts.Refresh(), "Reading Windows fonts…");
         ShowStatus($"{changed:N0} Windows font file(s) turned {(off ? "off" : "back on")}." +
                    (cancelled ? $" {result.NeedElevation.Count:N0} need an administrator's approval, which was not given." : ""));
+        AfterChange();
         if (result.Protected.Count > 0)
             Msg.Show(this, "These are fonts Windows relies on, so they were left on:\n\n" +
                            string.Join("\n", result.Protected.Take(12).Select(p => "• " + Path.GetFileName(p))) +
                            (result.Protected.Count > 12 ? $"\n…and {result.Protected.Count - 12} more" : ""), "Windows fonts");
-        AfterChange();
     }
 }

@@ -1008,6 +1008,9 @@
     <DockPanel Grid.Row="3" Margin="18,0,18,0" VerticalAlignment="Center">
       <TextBlock DockPanel.Dock="Right" Text="Ctrl+F search · Ctrl+I details · Esc clear" Foreground="{DynamicResource FaintBrush}" FontSize="12" Margin="16,0,0,0" VerticalAlignment="Center" />
       <ProgressBar x:Name="Progress" DockPanel.Dock="Right" Width="160" Visibility="Collapsed" Margin="12,0,0,0" VerticalAlignment="Center" />
+      <!-- Studying fonts for Find similar, in the background: shown beside the hints so it doesn't replace the status. -->
+      <TextBlock x:Name="StudyText" DockPanel.Dock="Right" Foreground="{DynamicResource FaintBrush}" FontSize="12" Margin="16,0,0,0"
+                 VerticalAlignment="Center" Visibility="Collapsed" />
       <TextBlock x:Name="StatusText" Foreground="{DynamicResource MutedBrush}" FontSize="12" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
     </DockPanel>
   </Grid>

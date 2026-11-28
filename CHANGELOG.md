@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026.11.28.7 — 2026-11-28
+
+### Fixed
+
+- **Fonts weren't studied for Find similar after adding them** when some files couldn't be read. The "Some files were not added" message came first, and the list refresh and the studying waited until it was closed. They now start straight away, while the message is open. The same goes for converting PostScript fonts, relinking and switching Windows fonts.
+- **A font that made the drawing hang stopped all later fonts from being studied.** If studying makes no progress on one font for a minute, that font is set aside and the rest carry on. WBFonts also checks every minute for fonts still to study, and writes any font it couldn't draw to similarity.log in the data folder.
+
+### Changed
+
+- **The status bar shows the studying** on its right ("Studying fonts for Find similar: 120 of 250"), then "Find similar is ready" for a few seconds, without replacing the status on the left.
+
 ## 2026.11.28.6 — 2026-11-28
 
 ### Added

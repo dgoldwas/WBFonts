@@ -1,4 +1,5 @@
-﻿using System.Windows;
+﻿using System.IO;
+using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using WBFonts.Core.Data;
@@ -13,9 +14,11 @@ namespace WBFonts.App;
 /// background soon after they arrive. Drawing uses the
 /// same two routes as the previews: WPF for ordinary font files, GDI for Type 1 and Adobe's files.
 /// </summary>
-internal sealed class SimilarityIndex(Database db)
+internal sealed class SimilarityIndex(Database db, string? logPath = null)
 {
     private const double DrawSize = 72;
+    /// <summary>A pass that hasn't finished a font in this long is taken to be stuck on it.</summary>
+    private static readonly TimeSpan StallAfter = TimeSpan.FromSeconds(60);
 
     public int Pending => db.GetFaceIdsWithoutShape().Count;
 
@@ -23,19 +26,36 @@ internal sealed class SimilarityIndex(Database db)
     private Task<int>? _running;
     private Thread? _thread;
     private IProgress<ImportProgress>? _progress;
+    private int _generation;              // a newer pass makes an older (stuck) one stop at its next font
+    private long _currentFace;            // the font being drawn now
+    private string _currentName = "";
+    private DateTime _lastStep = DateTime.UtcNow;
+    private volatile int _done, _total;
+
+    /// <summary>True while a pass is running; <see cref="Done"/> of <see cref="Total"/> fonts studied so far.</summary>
+    public bool IsStudying => _running is { IsCompleted: false };
+    public int Done => _done;
+    public int Total => _total;
 
     /// <summary>
-    /// Studies, quietly and at low priority, every face not examined yet: called after fonts are added and at start-up,
-    /// so Find similar rarely has to wait. Does nothing while a pass is running; that pass picks up new faces too.
+    /// Studies, quietly and at low priority, every face not examined yet: called after fonts are added, at start-up and
+    /// every minute, so Find similar rarely has to wait. While a pass runs it picks up new faces itself, unless it has
+    /// been stuck on one font for a minute: then that font is set aside (logged, studied as having no letters) and a new
+    /// pass carries on. Without that, one font that made the drawing hang stopped every font after it being studied.
     /// </summary>
     public void StudyInBackground(CancellationToken cancel)
     {
         lock (_gate)
         {
-            if (_running is { IsCompleted: false }) return;
+            if (_running is { IsCompleted: false })
+            {
+                if (DateTime.UtcNow - _lastStep < StallAfter) return;
+                Log($"Stuck for {StallAfter.TotalSeconds:N0} s on {_currentName} (face {_currentFace}); set aside, carrying on without it.");
+                try { db.SaveShapes(new[] { (_currentFace, Array.Empty<byte>()) }); } catch (Exception ex) { Log("Couldn't set it aside: " + ex.Message); }
+            }
             if (db.GetFaceIdsWithoutShape().Count == 0) return;
             _running = Start(null, ThreadPriority.BelowNormal, cancel);
-            _running.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted); // a closed database ends it; nothing to report
+            _running.ContinueWith(t => Log("The pass stopped: " + t.Exception?.GetBaseException().Message), TaskContinuationOptions.OnlyOnFaulted);
         }
     }
 
@@ -48,10 +68,15 @@ internal sealed class SimilarityIndex(Database db)
         lock (_gate)
         {
             _progress = progress;
-            if (_running is { IsCompleted: false } running)
+            if (_running is { IsCompleted: false } running && DateTime.UtcNow - _lastStep < StallAfter)
             {
                 try { if (_thread is { } thread) thread.Priority = ThreadPriority.Normal; } catch (ThreadStateException) { }
                 return running;
+            }
+            if (_running is { IsCompleted: false })
+            {
+                Log($"Stuck on {_currentName} (face {_currentFace}); set aside, carrying on without it.");
+                try { db.SaveShapes(new[] { (_currentFace, Array.Empty<byte>()) }); } catch (Exception ex) { Log("Couldn't set it aside: " + ex.Message); }
             }
             _running = Start(progress, ThreadPriority.Normal, cancel);
             return _running;
@@ -61,11 +86,13 @@ internal sealed class SimilarityIndex(Database db)
     private Task<int> Start(IProgress<ImportProgress>? progress, ThreadPriority priority, CancellationToken cancel)
     {
         _progress = progress;
+        int generation = ++_generation;
+        _lastStep = DateTime.UtcNow;
         var done = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
         // WPF drawing needs a single-threaded apartment; keep it off the window's own thread.
         var thread = new Thread(() =>
         {
-            try { done.SetResult(Index(cancel)); }
+            try { done.SetResult(Index(generation, cancel)); }
             catch (OperationCanceledException) { done.SetCanceled(cancel); }
             catch (Exception ex) { done.SetException(ex); }
             finally { System.Windows.Threading.Dispatcher.CurrentDispatcher.InvokeShutdown(); }
@@ -76,33 +103,50 @@ internal sealed class SimilarityIndex(Database db)
         return done.Task;
     }
 
-    private int Index(CancellationToken cancel)
+    private int Index(int generation, CancellationToken cancel)
     {
         int total = 0;
         // Fonts added while a pass runs are picked up by going round again until nothing is left.
         for (var todo = db.GetFaceIdsWithoutShape(); todo.Count > 0; todo = db.GetFaceIdsWithoutShape())
         {
             int done = 0;
-            foreach (var chunk in todo.Chunk(100))
+            _done = 0;
+            _total = todo.Count;
+            // Saved in small batches, so little is drawn twice if a pass is replaced.
+            foreach (var chunk in todo.Chunk(25))
             {
                 cancel.ThrowIfCancellationRequested();
                 var batch = new List<(long, byte[])>();
                 foreach (var face in db.GetFacesByIds(chunk))
                 {
                     cancel.ThrowIfCancellationRequested();
+                    if (generation != _generation) return total; // replaced by a newer pass
+                    _currentFace = face.Id;
+                    _currentName = face.DisplayName;
+                    _lastStep = DateTime.UtcNow;
                     _progress?.Report(new ImportProgress(done++, todo.Count, face.DisplayName));
                     byte[]? features = null;
                     try { features = Compute(face); }
-                    catch (Exception) { /* a font that cannot be drawn simply has no shape to compare */ }
+                    catch (Exception ex) { Log($"Couldn't draw {face.DisplayName} ({face.FilePath}): {ex.Message}"); }
                     batch.Add((face.Id, features ?? Array.Empty<byte>()));
+                    _done = done;
                 }
+                if (generation != _generation) return total;
                 db.SaveShapes(batch);
-                if (done % 1000 < 100) GC.Collect(); // render targets hold unmanaged memory; give it back as we go
+                _lastStep = DateTime.UtcNow;
+                if (done % 1000 < 25) GC.Collect(); // render targets hold unmanaged memory; give it back as we go
             }
             total += todo.Count;
             _progress?.Report(new ImportProgress(todo.Count, todo.Count, ""));
         }
         return total;
+    }
+
+    private void Log(string text)
+    {
+        if (logPath is null) return;
+        try { File.AppendAllText(logPath, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {text}{Environment.NewLine}"); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 
     /// <summary>The faces most like the given one, closest first; null when that face has no usable letters.</summary>
