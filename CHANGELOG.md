@@ -1,5 +1,21 @@
 # Changelog
 
+## 2026.11.28.1 — 2026-11-28
+
+### Added
+
+- **Photoshop and InDesign plug-ins** (File › Install Adobe plug-ins…). While WBFonts is running, they activate the fonts a document needs as it opens, from your libraries (Temporary).
+  - **Photoshop** (2024 or later) reads the fonts its text layers use, activates the ones Photoshop doesn't have, and updates the text layers once Photoshop sees them.
+  - **InDesign** (2023 or later) activates the fonts it reports missing or substituted, then asks InDesign to look for new fonts.
+  - Each adds a panel, **Plugins › WBFonts for Photoshop** (or InDesign), with a button to check the open document, a switch to stop checking documents as they open, and what happened to each font.
+  - WBFonts installs them through Creative Cloud for your account; no Adobe Exchange listing or developer tool is needed. The .ccx files are kept in the data folder's "Adobe plug-ins" folder, and `wbfonts-cli adobe-plugins [--install]` builds (and installs) them from the command line.
+  - **After installing or updating WBFonts,** it offers to install the plug-ins (or update them when this version has newer ones) if Photoshop 2024 or InDesign 2023 or later is installed. It asks once per version of the plug-ins; "Not now" leaves them to File › Install Adobe plug-ins….
+  - Illustrator has no plug-in. For Illustrator files, or to avoid the Missing Fonts dialog that appears before a plug-in can act, use File › Activate fonts for document.
+
+### Changed
+
+- **The local connection also answers on IPv6** ([::1]), because Adobe plug-ins connect to "localhost", which can resolve to IPv6.
+
 ## 2026.11.27.11 — 2026-11-27
 
 ### Added

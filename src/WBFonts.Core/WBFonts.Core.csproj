@@ -13,6 +13,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The Photoshop and InDesign plug-ins; AdobePlugins packs them into .ccx files. -->
+    <EmbeddedResource Include="..\..\adobe\**\*" Exclude="..\..\adobe\**\*.md" LogicalName="adobe/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="WBFonts.Tests" />
   </ItemGroup>
 

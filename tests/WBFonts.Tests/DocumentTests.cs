@@ -1,4 +1,4 @@
-using System.IO.Compression;
+﻿using System.IO.Compression;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -170,5 +170,73 @@ public class FontBridgeTests
         using var page = new ClientWebSocket();
         page.Options.SetRequestHeader("Origin", "https://example.com");
         await Assert.ThrowsAnyAsync<WebSocketException>(() => page.ConnectAsync(new Uri($"ws://127.0.0.1:{bridge.Port}/"), CancellationToken.None));
+    }
+}
+
+public class AdobePluginTests
+{
+    [Fact]
+    public async Task The_bridge_also_answers_on_IPv6_localhost()
+    {
+        if (!System.Net.Sockets.Socket.OSSupportsIPv6) return;
+        using var t = new TestEngine();
+        using var bridge = new FontBridge(t.Engine.Finder, t.Root);
+        bridge.Start(0);
+        using var ws = new ClientWebSocket();
+        await ws.ConnectAsync(new Uri($"ws://[::1]:{bridge.Port}/"), CancellationToken.None);
+        Assert.Equal(WebSocketState.Open, ws.State);
+    }
+
+    [Theory]
+    [InlineData(AdobeHost.Photoshop, "PS")]
+    [InlineData(AdobeHost.InDesign, "ID")]
+    public void Each_package_has_its_manifest_the_shared_files_and_the_data_folder(AdobeHost host, string app)
+    {
+        using var t = new TestEngine();
+        string package = AdobePlugins.BuildPackage(host, Path.Combine(t.Root, "out"), t.Root);
+        Assert.EndsWith(".ccx", package);
+        using var zip = ZipFile.OpenRead(package);
+        var names = zip.Entries.Select(e => e.FullName).ToHashSet();
+        foreach (string name in new[] { "manifest.json", "index.html", "main.js", "bridge.js", "panel.js", "wbfonts.json", "icons/plugin-48.png", "icons/panel-23.png" })
+            Assert.Contains(name, names);
+
+        JsonNode Read(string name)
+        {
+            using var reader = new StreamReader(zip.GetEntry(name)!.Open());
+            return JsonNode.Parse(reader.ReadToEnd())!;
+        }
+        var manifest = Read("manifest.json");
+        Assert.Equal(5, manifest["manifestVersion"]!.GetValue<int>());
+        Assert.Equal(app, manifest["host"]!["app"]!.GetValue<string>());
+        Assert.Matches(@"^\d{1,2}\.\d{1,2}\.\d{1,2}$", manifest["version"]!.GetValue<string>());
+        var domains = manifest["requiredPermissions"]!["network"]!["domains"]!.AsArray().Select(d => d!.GetValue<string>()).ToList();
+        Assert.Contains($"ws://localhost:{FontBridge.DefaultPort}", domains);
+        // Every file the manifest names is in the package.
+        foreach (var icon in manifest["icons"]!.AsArray().Concat(manifest["entrypoints"]![0]!["icons"]!.AsArray()))
+            Assert.Contains(icon!["path"]!.GetValue<string>(), names);
+        Assert.Equal(Path.GetFullPath(t.Root), Read("wbfonts.json")["dataFolder"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void The_plug_ins_are_offered_once_per_version_and_only_when_an_app_needs_them()
+    {
+        using var t = new TestEngine();
+        var photoshop = new[] { AdobeHost.Photoshop };
+        Assert.False(AdobePlugins.ShouldOffer(t.Root, Array.Empty<AdobeHost>())); // nothing to install
+        Assert.True(AdobePlugins.ShouldOffer(t.Root, photoshop));
+        AdobePlugins.MarkOffered(t.Root);
+        Assert.False(AdobePlugins.ShouldOffer(t.Root, photoshop)); // "Not now" is remembered
+        File.WriteAllText(Path.Combine(t.Root, "adobe-plugins-offered.txt"), "Photoshop 0.9.0;InDesign 0.9.0");
+        Assert.True(AdobePlugins.ShouldOffer(t.Root, photoshop)); // newer plug-ins are offered again
+    }
+
+    [Fact]
+    public void The_two_plug_ins_have_different_ids_and_names()
+    {
+        // Creative Cloud removes plug-ins by name, so the names must differ too.
+        var ps = AdobePlugins.Manifest(AdobeHost.Photoshop);
+        var id = AdobePlugins.Manifest(AdobeHost.InDesign);
+        Assert.NotEqual(ps.Id, id.Id);
+        Assert.NotEqual(ps.Name, id.Name);
     }
 }

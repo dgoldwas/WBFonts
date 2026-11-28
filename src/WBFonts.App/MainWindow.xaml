@@ -1,4 +1,4 @@
-<Window x:Class="WBFonts.App.MainWindow"
+﻿<Window x:Class="WBFonts.App.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
@@ -151,6 +151,8 @@
           <MenuItem Header="_Import from Monotype Connect…" Click="OnImportMonotype" />
           <MenuItem Header="Activate fonts for _document…" Click="OnActivateForDocument"
                     ToolTip="Activate the fonts an InDesign, Illustrator, Photoshop, PDF or EPS file uses, then open it" />
+          <MenuItem Header="Install Adobe _plug-ins…" Click="OnInstallAdobePlugins"
+                    ToolTip="Install the WBFonts plug-ins for Photoshop and InDesign, which activate a document's fonts as it opens" />
           <Separator />
           <MenuItem Header="_Export selected font files…" Click="OnExport" />
           <MenuItem Header="_Collect for output…" Click="OnCollect" />

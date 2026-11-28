@@ -1,0 +1,317 @@
+using System.IO;
+using System.Reflection;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using WBFonts.App;
+using WBFonts.Core;
+using WBFonts.Core.Activation;
+using WBFonts.Core.Data;
+
+namespace WBFonts.Screenshots;
+
+/// <summary>
+/// Builds a demo library of free Google Fonts and renders the README screenshots from the real WBFonts windows.
+/// The windows are drawn with RenderTargetBitmap, so this works with the screen locked and never takes the desktop.
+///
+///   Screenshots build-demo DATAFOLDER       download the demo fonts and make the libraries, sets, favourites and tags
+///   Screenshots shoot DATAFOLDER OUTFOLDER  render the screenshots
+/// </summary>
+public static class Program
+{
+    const double Scale = 1.5; // 144 dpi, as on a 150% display
+
+    [STAThread]
+    public static int Main(string[] args)
+    {
+        if (args.Length < 2) { Console.Error.WriteLine("Screenshots build-demo DATAFOLDER | shoot DATAFOLDER OUTFOLDER"); return 2; }
+        string data = Path.GetFullPath(args[1]);
+        Environment.SetEnvironmentVariable("WBFONTS_DATA", data);
+        if (args[0] == "build-demo") return BuildDemo(data).GetAwaiter().GetResult();
+        if (args[0] != "shoot" || args.Length < 3) return 2;
+
+        string output = Path.GetFullPath(args[2]);
+        Directory.CreateDirectory(output);
+        var app = new App.App();
+        app.InitializeComponent();
+        int exit = 0;
+        Dispatcher.CurrentDispatcher.BeginInvoke(async () =>
+        {
+            try { await Shoot(app, data, output); }
+            catch (Exception ex) { Console.Error.WriteLine(ex); exit = 1; }
+            finally
+            {
+                try { app.Engine?.Activation.UnloadAll(); } catch { }
+                app.ExitApplication();
+                Dispatcher.CurrentDispatcher.InvokeShutdown();
+            }
+        });
+        Dispatcher.Run();
+        return exit;
+    }
+
+    // ---- demo library --------------------------------------------------------
+
+    static readonly (string Library, string[] Families)[] DemoLibraries =
+    {
+        ("Studio", ["Figtree", "Plus Jakarta Sans", "Manrope", "Space Grotesk", "IBM Plex Sans", "IBM Plex Mono", "JetBrains Mono", "Work Sans",
+                    "Familjen Grotesk", "Sora", "Outfit", "Lexend", "Schibsted Grotesk", "Unbounded", "Syne"]),
+        ("Editorial", ["Crimson Pro", "Playfair Display", "EB Garamond", "Cormorant Garamond", "Lora", "Spectral", "Libre Baskerville",
+                       "Libre Caslon Text", "DM Serif Display", "Instrument Serif", "Young Serif", "Gloock", "Roboto Slab"]),
+        ("Display & Script", ["Bebas Neue", "Abril Fatface", "Anton", "Caveat", "Pacifico", "Oswald", "Archivo Black", "Rubik", "Barlow", "Josefin Sans", "Righteous"]),
+    };
+
+    static readonly (string Library, string Set, string? Parent, string[] Families)[] DemoSets =
+    {
+        ("Studio", "Product UI", null, ["Figtree", "Plus Jakarta Sans", "Manrope", "IBM Plex Sans", "Lexend"]),
+        ("Studio", "Code & data", null, ["IBM Plex Mono", "JetBrains Mono", "Space Grotesk"]),
+        ("Studio", "Northwind rebrand", null, ["Familjen Grotesk", "Schibsted Grotesk", "Unbounded"]),
+        ("Studio", "Headlines", "Northwind rebrand", ["Unbounded", "Syne"]),
+        ("Editorial", "Magazine", null, ["Playfair Display", "DM Serif Display", "Instrument Serif", "Gloock", "Young Serif"]),
+        ("Editorial", "Features", "Magazine", ["Instrument Serif", "Gloock"]),
+        ("Editorial", "Book interiors", null, ["Crimson Pro", "EB Garamond", "Libre Baskerville", "Libre Caslon Text", "Spectral", "Lora"]),
+        ("Display & Script", "Posters", null, ["Bebas Neue", "Abril Fatface", "Anton", "Archivo Black", "Oswald"]),
+        ("Display & Script", "Handwritten", null, ["Caveat", "Pacifico"]),
+    };
+
+    static async Task<int> BuildDemo(string data)
+    {
+        if (File.Exists(Path.Combine(data, CatalogueRegistry.DefaultFileName))) { Console.Error.WriteLine($"{data} already has a library database."); return 1; }
+        string stage = Path.Combine(Path.GetTempPath(), "WBFonts-demo-stage");
+        using (var staging = new Engine(dataFolder: stage))
+        {
+            var have = staging.Database.GetFaces(new FaceQuery { LibraryKind = LibraryKind.Google }).Select(f => f.Family).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var family in DemoLibraries.SelectMany(l => l.Families).Where(f => !have.Contains(f)))
+            {
+                Console.WriteLine($"Downloading {family}");
+                await staging.GoogleFonts.InstallFamilyAsync(family);
+            }
+        }
+
+        using var engine = new Engine(dataFolder: data);
+        var db = engine.Database;
+        var libraries = new Dictionary<string, long>();
+        foreach (var (name, families) in DemoLibraries)
+        {
+            var library = db.CreateLibrary(name);
+            libraries[name] = library.Id;
+            // Leave out optical-size and width variants, which Google ships as separate families ("Inter 18pt", "… Condensed").
+            var files = families.SelectMany(f => Directory.EnumerateFiles(Path.Combine(stage, "Vault", "Google Fonts", f)))
+                .Where(p => p.EndsWith(".ttf", StringComparison.OrdinalIgnoreCase) && !System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(p), @"Condensed|Expanded|\d+pt"));
+            var result = engine.Library.Import(library.Id, files, copyToVault: true);
+            Console.WriteLine($"{name}: {result.FacesAdded} faces");
+        }
+        await engine.GoogleFonts.RefreshCatalogueAsync();
+        foreach (var family in new[] { "Poppins", "Montserrat", "Raleway" }) await engine.GoogleFonts.InstallFamilyAsync(family);
+
+        List<long> Faces(string library, IEnumerable<string> families) => db.GetFaces(new FaceQuery { LibraryId = libraries[library] })
+            .Where(f => families.Contains(f.Family, StringComparer.OrdinalIgnoreCase)).Select(f => f.Id).ToList();
+        var sets = new Dictionary<string, long>();
+        foreach (var (library, name, parent, families) in DemoSets)
+        {
+            var set = db.CreateSet(libraries[library], name, parent is null ? null : sets[parent]);
+            sets[name] = set.Id;
+            db.AddFacesToSet(set.Id, Faces(library, families));
+        }
+
+        var all = db.GetFaces(new FaceQuery { ManagedOnly = true });
+        string[] favouriteFamilies = ["Crimson Pro", "Figtree", "Instrument Serif", "Gloock", "JetBrains Mono", "EB Garamond"];
+        db.SetFavorite(all.Where(f => favouriteFamilies.Contains(f.Family) && f.Style is "Regular" or "Italic" or "Bold").Select(f => f.Id).ToList(), true);
+        db.AddTag(all.Where(f => f.Family is "Familjen Grotesk" or "Schibsted Grotesk" or "Unbounded").Select(f => f.Id).ToList(), "client: Northwind");
+        db.AddTag(all.Where(f => f.Family is "Crimson Pro" or "Figtree" or "Plus Jakarta Sans").Select(f => f.Id).ToList(), "body text");
+        db.AddTag(all.Where(f => f.Family is "Crimson Pro" or "Instrument Serif" or "Playfair Display" or "Gloock").Select(f => f.Id).ToList(), "magazine");
+        if (all.FirstOrDefault(f => f.Family == "Crimson Pro" && f.Style == "Regular") is { } crimson)
+            db.SetComment(crimson.Id, "Body text for the spring issue. Pair with Instrument Serif for headlines and captions.");
+        engine.RefreshExternalSources();
+        Console.WriteLine($"Demo library ready in {data}");
+        return 0;
+    }
+
+    // ---- screenshots ---------------------------------------------------------
+
+    static async Task Shoot(App.App app, string data, string output)
+    {
+        string catalogue = Path.Combine(data, CatalogueRegistry.DefaultFileName);
+        var db0 = new Engine(dataFolder: data);
+        db0.Database.SetSetting(SettingsWindow.ThemeKey, "Dark");
+        db0.Database.SetSetting(SettingsWindow.AccentKey, "Butter");
+        db0.Database.SetSetting("ui.groupByFamily", "0");
+        db0.Database.SetSetting("ui.previewSize", "30");
+        db0.Database.SetSetting("ui.previewText", "Quiet mornings bring sharp, vivid ideas");
+        db0.Dispose();
+
+        if (!app.OpenCatalogue(catalogue)) throw new InvalidOperationException("Could not open " + catalogue);
+        var engine = app.Engine!;
+        var db = engine.Database;
+        var w = (MainWindow)Get(app, "_window")!;
+        w.Width = 1400; w.Height = 840;
+        w.Left = 40; w.Top = 40;
+        await Wait(4000); // background refresh of Windows and Adobe fonts
+
+        // A few families active, so the list shows both states.
+        var managed = db.GetFaces(new FaceQuery { ManagedOnly = true });
+        var active = managed.Where(f => f.Family is "Crimson Pro" or "Figtree" or "Instrument Serif" or "JetBrains Mono" or "Gloock"
+            || f.Family == "Plus Jakarta Sans" && f.Style is "Regular" or "Medium" or "Bold").Select(f => f.Id).ToList();
+        engine.Activation.Activate(active, ActivationMode.Temporary);
+
+        // 1. Hero: the Editorial library with Crimson Pro selected.
+        SelectNav(w, "Editorial");
+        await Wait(1500);
+        TopOfList(w, f => f.Family == "Crimson Pro");
+        SelectFace(w, f => f.Family == "Crimson Pro" && f.Style == "Regular");
+        w.ShowStatus("Activated 16 fonts from Crimson Pro.");
+        await Save(w, output, "hero.png");
+
+        // 2. Families view of the Studio library.
+        SelectNav(w, "Studio");
+        Field<RadioButton>(w, "ViewFamilies").IsChecked = true;
+        await Wait(1800);
+        SelectFace(w, f => f.Family == "Figtree" && f.Style == "Regular");
+        w.ShowStatus("");
+        await Save(w, output, "families.png");
+        Field<RadioButton>(w, "ViewFonts").IsChecked = true;
+        await Wait(1200);
+
+        // 3. The family page for Plus Jakarta Sans.
+        var family = Items(w).Where(f => f.Family == "Plus Jakarta Sans").ToList();
+        Call(w, "OpenFamily", family, family.FirstOrDefault(f => f.Row.Style == "Bold"), null);
+        await Wait(800);
+        var styles = Field<ListBox>(w, "StylesPane");
+        styles.ScrollIntoView(styles.Items[styles.Items.Count - 1]);
+        styles.UpdateLayout();
+        styles.ScrollIntoView(styles.Items[2]);
+        w.ShowStatus("");
+        await Save(w, output, "family.png", 2500);
+        Call(w, "CloseFamily");
+        await Wait(600);
+
+        // 4. Find similar fonts.
+        SelectNav(w, "Editorial");
+        await Wait(1500);
+        SelectFace(w, f => f.Family == "Playfair Display" && f.Style == "Bold");
+        Call(w, "OnFindSimilar", w, new RoutedEventArgs());
+        for (int i = 0; i < 1200 && (bool)Get(w, "_busy")!; i++) await Wait(500);
+        await Wait(1500);
+        var source = Items(w).First();
+        Field<ListView>(w, "FaceList").SelectedItem = source;
+        Field<ListView>(w, "FaceList").ScrollIntoView(source);
+        await Save(w, output, "similar.png", 2500);
+
+        // 5. Google Fonts catalogue.
+        SelectNav(w, "Browse all families");
+        await Wait(4000);
+        w.ShowStatus("1,961 families. Double-click one to download it.");
+        await Save(w, output, "google.png", 2500);
+
+        // 6. Light theme, Sky accent: the Posters set.
+        Theme.Apply("Light", "Sky");
+        SelectNav(w, "Posters");
+        await Wait(1500);
+        SelectFace(w, f => f.Family == "Abril Fatface");
+        w.ShowStatus("Posters: 5 families in Display & Script.");
+        await Save(w, output, "light.png");
+        Theme.Apply("Dark", "Butter");
+        await Wait(800);
+
+        // 7. Glyph browser.
+        SelectNav(w, "Editorial");
+        await Wait(1500);
+        var garamond = SelectFace(w, f => f.Family == "EB Garamond" && f.Style == "Italic");
+        var glyphs = new GlyphWindow(garamond) { Owner = w, Width = 1000, Height = 720 };
+        glyphs.Show();
+        await Wait(1500);
+        var rows = (List<GlyphCell[]>)Get(glyphs, "_rows")!;
+        if (rows.SelectMany(r => r).FirstOrDefault(c => c.Code == '&') is { } amp) Call(glyphs, "Select", amp);
+        await Save(glyphs, output, "glyphs.png");
+        glyphs.Close();
+
+        // 8. Settings.
+        var settings = new SettingsWindow(db) { Owner = w };
+        settings.Show();
+        await Save(settings, output, "settings.png");
+        settings.Close();
+
+        engine.Activation.Deactivate(active);
+    }
+
+    // ---- helpers --------------------------------------------------------------
+
+    static async Task Wait(int ms)
+    {
+        await Task.Delay(ms);
+        await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+    }
+
+    static async Task Save(Window window, string folder, string name, int settle = 1500)
+    {
+        await Wait(settle);
+        // The update check compares against this tool's version, not WBFonts', so it always finds an "update".
+        if (window is MainWindow main) Field<Button>(main, "UpdateButton").Visibility = Visibility.Collapsed;
+        window.UpdateLayout();
+        var bitmap = new RenderTargetBitmap((int)Math.Round(window.ActualWidth * Scale), (int)Math.Round(window.ActualHeight * Scale),
+            96 * Scale, 96 * Scale, PixelFormats.Pbgra32);
+        bitmap.Render(window);
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(bitmap));
+        using var file = File.Create(Path.Combine(folder, name));
+        encoder.Save(file);
+        Console.WriteLine($"saved {name} ({bitmap.PixelWidth} x {bitmap.PixelHeight})");
+    }
+
+    static void SelectNav(MainWindow w, string title)
+    {
+        var roots = (IEnumerable<NavNode>)Field<TreeView>(w, "Nav").ItemsSource;
+        var path = FindPath(roots, title) ?? throw new InvalidOperationException("No sidebar item " + title);
+        foreach (var node in path.SkipLast(1)) node.IsExpanded = true;
+        Field<TreeView>(w, "Nav").UpdateLayout();
+        path[^1].IsSelected = true;
+    }
+
+    static List<NavNode>? FindPath(IEnumerable<NavNode> nodes, string title)
+    {
+        foreach (var n in nodes)
+        {
+            if (n.Title == title) return [n];
+            if (FindPath(n.Children, title) is { } rest) { rest.Insert(0, n); return rest; }
+        }
+        return null;
+    }
+
+    static IEnumerable<FaceItem> Items(MainWindow w) => Field<ListView>(w, "FaceList").Items.OfType<FaceItem>();
+
+    /// <summary>Scrolls the list so the first matching font is the top row.</summary>
+    static void TopOfList(MainWindow w, Func<FaceRow, bool> match)
+    {
+        var list = Field<ListView>(w, "FaceList");
+        list.ScrollIntoView(list.Items[list.Items.Count - 1]);
+        list.UpdateLayout();
+        list.ScrollIntoView(Items(w).First(f => match(f.Row)));
+        list.UpdateLayout();
+    }
+
+    static FaceItem SelectFace(MainWindow w, Func<FaceRow, bool> match)
+    {
+        var list = Field<ListView>(w, "FaceList");
+        var item = Items(w).FirstOrDefault(f => match(f.Row)) ?? throw new InvalidOperationException("No matching font in the list");
+        list.SelectedItems.Clear();
+        list.SelectedItem = item;
+        list.ScrollIntoView(item);
+        return item;
+    }
+
+    const BindingFlags Any = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+
+    static T Field<T>(object o, string name) => (T)Get(o, name)!;
+
+    static object? Get(object o, string name)
+    {
+        for (var t = o.GetType(); t is not null; t = t.BaseType)
+            if (t.GetField(name, Any) is { } f) return f.GetValue(o);
+        throw new MissingFieldException(o.GetType().Name, name);
+    }
+
+    static void Call(object o, string name, params object?[] args) =>
+        (o.GetType().GetMethod(name, Any) ?? throw new MissingMethodException(o.GetType().Name, name)).Invoke(o, args);
+}

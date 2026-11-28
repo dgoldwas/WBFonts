@@ -20,9 +20,9 @@ Matching: exact PostScript name, then the name's letters and digits only, then f
 Regular, Oblique = Italic). Nothing is activated on a looser guess. Among duplicates: already active, then not missing,
 then not Type 1, then newest version, then your own libraries before Windows or Adobe.
 
-## 2. The local connection (built) and Adobe plug-ins (next)
+## 2. The local connection and the Adobe plug-ins (built)
 
-`WBFonts.Core.Bridge.FontBridge`: a WebSocket on 127.0.0.1 (port 48620, or the next free one) while WBFonts runs. The
+`WBFonts.Core.Bridge.FontBridge`: a WebSocket on 127.0.0.1 and [::1] (port 48620, or the next free one) while WBFonts runs. The
 port and a random key are in `bridge.json` in the data folder (`%LOCALAPPDATA%\WBFonts` unless `WBFONTS_DATA` is set).
 A client's first message must be `hello` with the key; upgrades with an `http(s)` Origin (web pages) are refused.
 
@@ -37,24 +37,49 @@ A client's first message must be `hello` with the key; upgrades with an `http(s)
 
 Statuses: `found`, `available`, `activated`, `turnedOffInWindows`, `fileMissing`, `notFound`.
 
-### Plug-ins to build (step B)
+### The plug-ins
 
-Adobe UXP plug-ins (manifest v5) using only Adobe's public APIs:
+Adobe UXP plug-ins (manifest v5) in `adobe/`, using only Adobe's public APIs and the protocol above. Each package is
+`adobe/shared/` (connection, panel, icons) plus the host's own `manifest.json` and `main.js`. They are embedded in
+`WBFonts.Core` and packed by `WBFonts.Core.Bridge.AdobePlugins`.
 
-- **Photoshop** (min 25): on document open (and on demand from a small panel), compare the fonts text layers use
-  (`textKey.textStyleRange[].textStyle.fontPostScriptName`, via `batchPlay` `get` on each text layer) with the installed
-  list (`batchPlay` `get` of the application `fontList`, `fontPostScriptName[]`); send the missing ones to `activate`;
-  wait until they appear in `fontList`, then play `updateLayouts` inside `core.executeAsModal`.
-- **InDesign** (min 18.5): on `afterOpen` (debounced) and on demand, take `doc.fonts` whose `status` is not
-  `INSTALLED` (`NOT_AVAILABLE`, `SUBSTITUTED`), send them to `activate`, then call `app.updateFonts()` and re-check.
-- Manifest network permission for the bridge: list both `ws://127.0.0.1:48620` and `ws://localhost:48620` and test
-  each host. The plug-in reads the key from `bridge.json` (`localFileSystem` permission) or WBFonts writes it into
-  the package it builds.
-- Install for one user without the Adobe marketplace: WBFonts zips the plug-in to a `.ccx` and runs Creative Cloud's
-  `UnifiedPluginInstallerAgent.exe /install <file>` as the signed-in (not elevated) user; or double-click the `.ccx`;
-  or load it with the UXP Developer Tool while developing.
-- Illustrator: no UXP for third parties; left out at first (its documents still work through part 1).
+- **Photoshop** (`com.warmbutter.wbfonts.photoshop`, 25 or later): `loadEvent: "startup"` in the manifest makes
+  Photoshop load it at launch (otherwise UXP plug-ins load only when their panel or command is first used). Each
+  document is checked once, the first time it is active: on the `open` notification, and by looking at the active
+  document every 1.5 s, because opens made by scripts send no notification. It reads `textKey.textStyleRange[].textStyle`
+  (`fontPostScriptName`, `fontName`, `fontStyleName`) of every text layer with one `batchPlay` `get`, compares with the
+  application's `fontList.fontPostScriptName`, sends the missing ones to `activate`, waits (up to 20 s) until they
+  appear in `fontList`, then plays `updateLayouts` (Type › Update All Text Layers) inside `core.executeAsModal`.
+- **InDesign** (`com.warmbutter.wbfonts.indesign`, 18.5 or later): InDesign loads it at launch. On `afterOpen`
+  (debounced 0.8 s, since it fires for the document and its window) it takes `doc.fonts` whose `status` is
+  `NOT_AVAILABLE` or `SUBSTITUTED`, using `postscriptName` or, when that is empty, the family and style from `name`,
+  sends them to `activate`, then calls `app.updateFonts()` and re-checks every second for up to 20 s, then
+  `doc.recompose()`.
+- **Both:** a panel (Plugins › WBFonts for Photoshop / InDesign) with "Activate fonts for this document", a switch
+  for checking on open (kept in the plug-in's `localStorage`), and the last result per font. The command of the same
+  name is in the Plugins menu. Events go to `adobe-plugins.log` in the data folder.
+- **Finding WBFonts:** the package's `wbfonts.json` holds the data folder WBFonts had when it built it; else
+  `%WBFONTS_DATA%`, else `%LOCALAPPDATA%\WBFonts`. The plug-in reads `bridge.json` there (`localFileSystem:
+  fullAccess`) and connects to `ws://localhost:<port>`, then `ws://127.0.0.1:<port>`. The manifest lists both hosts
+  for ports 48620–48629.
+- **Installing:** File › Install Adobe plug-ins… or `wbfonts-cli adobe-plugins [--install]` writes
+  `WBFonts-<App>-<version>.ccx` to `<data folder>\Adobe plug-ins` and runs Creative Cloud's
+  `UnifiedPluginInstallerAgent.exe /install <file>` as the signed-in user. Creative Cloud reports success for a version
+  it already has but keeps the old files, so an installed copy is first removed with `/remove <name>`; removal goes by
+  plug-in name, which is why the two plug-ins have different names. A `.ccx` can also be double-clicked, or the
+  `adobe/<app>` folder (with the `shared` files copied in) loaded with the UXP Developer Tool.
+- **Offered after install or update:** the first time the main window is shown, WBFonts looks for Photoshop 25+ and
+  InDesign 18+ in `Program Files\Adobe` and compares the installed plug-in version (from
+  `%APPDATA%\Adobe\UXP\PluginsInfo\v1\PS.json` / `ID.json`) with its own. If one is missing or older, it offers to
+  install it. The answer is remembered per plug-in version in `adobe-plugins-offered.txt` in the data folder, so raising
+  a manifest `version` makes the next update offer again. Setup runs silently during an in-app update, so the offer
+  lives in the app, not the installer; the updater reopens WBFonts as the user, which Creative Cloud's installer needs.
+- Illustrator: no UXP for third parties; its documents still work through part 1.
+
+Tested on Photoshop 2027 (28.0) and InDesign 2027 (22.0) with a font in a WBFonts library that was not active: in
+both, opening a document that used it activated it, and the app then listed it as installed.
 
 Known limits: a plug-in acts after the document opens, so the host may show its Missing Fonts dialog first (part 1
-avoids that); InDesign can be slow to notice new fonts even after `updateFonts()`; variable-font instances and Type 1
-fonts are reported as found but may not be usable in current Adobe apps.
+avoids that); variable-font instances and Type 1 fonts are reported as found but may not be usable in current Adobe
+apps; a Photoshop smart object's own fonts are not read. When the plug-in's files change, raise `version` in both
+manifests so Creative Cloud treats it as an update.

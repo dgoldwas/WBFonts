@@ -130,6 +130,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         BuildNavigation();
         UpdateCounts();
         StartUpdateChecks();
+        StartAdobePluginOffer();
     }
 
     // ---- lifetime -----------------------------------------------------------

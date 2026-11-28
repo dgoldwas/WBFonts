@@ -1,8 +1,76 @@
-# WBFonts
+<p align="center">
+  <img src="src/WBFonts.App/assets/WBFonts-icon.png" width="96" alt="WBFonts icon">
+</p>
 
-A font manager for Windows. It keeps fonts in libraries and sets, turns them on only when you need them, and shows Google Fonts and the fonts Adobe Creative Cloud has synced alongside your own.
+<h1 align="center">WBFonts</h1>
 
-![WBFonts showing fonts similar to the selected one](docs/similar.png)
+<p align="center">
+  <strong>Every font you own, in one place, switched on only when you need it.</strong><br>
+  A font manager for Windows that keeps your fonts in libraries and sets, and shows Google Fonts and Adobe Fonts alongside your own.
+</p>
+
+<p align="center">
+  <a href="https://github.com/dgoldwas/WBFonts/releases/latest"><strong>⬇ Download for Windows</strong></a>
+  &nbsp;·&nbsp;
+  <a href="#what-it-does">Features</a>
+  &nbsp;·&nbsp;
+  <a href="CHANGELOG.md">What's new</a>
+</p>
+
+![WBFonts with the Editorial library open and Crimson Pro selected, showing its waterfall and details](docs/screenshots/hero.png)
+
+Installing every font you might need slows Windows down, clutters every font menu, and leaves you guessing which version of a font a document used. WBFonts keeps your fonts out of Windows until you ask for them: browse and compare everything you own with live previews, then activate just the ones the job needs.
+
+It's made for designers, studios and anyone moving off Monotype Connect, Extensis Connect Fonts or Suitcase Fusion, who wants their libraries, sets and favourites to come with them.
+
+## Why WBFonts
+
+**📚 Organised the way you work.** Libraries hold fonts; sets group them by client, project or style and nest as deep as you like. Switch between a list of every style and one row per family, and open any family for all its styles side by side.
+
+![The Studio library grouped by family, with Figtree selected](docs/screenshots/families.png)
+
+**⚡ Active only when you need it.** *Activate* lasts until you sign out; *Keep active* comes back every time WBFonts starts. Looking at a font never activates it, and a font that would clash with one already active is caught before it does.
+
+![The family page for Plus Jakarta Sans, with three of its fourteen styles active](docs/screenshots/family.png)
+
+**🔍 Find the font that looks like that one.** Select any font and WBFonts ranks the 200 closest matches by their letterforms, across your libraries, Adobe Fonts and Windows.
+
+![Fonts similar to Playfair Display Bold, most alike first](docs/screenshots/similar.png)
+
+**🌐 Google Fonts and Adobe Fonts built in.** Browse all of Google Fonts, most popular first, and download a family in one click. Fonts Creative Cloud has synced appear by themselves and stay up to date.
+
+![The Google Fonts catalogue, most popular first](docs/screenshots/google.png)
+
+**✨ Looks at home on Windows 11.** The Warm Butter glass interface, in light or dark, with seven accent colours.
+
+![WBFonts in the light theme with the Sky accent, showing the Posters set](docs/screenshots/light.png)
+
+<table>
+  <tr>
+    <td width="62%"><img src="docs/screenshots/glyphs.png" alt="The glyph browser showing EB Garamond Italic"></td>
+    <td width="38%"><img src="docs/screenshots/settings.png" alt="Settings: theme, seven accents, start at sign-in and the vault"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Every character a font has, by Unicode block, ready to copy</sub></td>
+    <td align="center"><sub>Pick a theme and accent, and how added fonts are stored</sub></td>
+  </tr>
+</table>
+
+**🧳 Brings your old library with it.** Import libraries, sets, favourites and classifications from Monotype Connect, Extensis Connect Fonts or Suitcase Fusion, then relink them to your own copies of the fonts.
+
+**📦 Ready to hand off.** Collect fonts into a folder or zip with a report for a printer or colleague, or pack your whole catalogue and vault into one archive to back up or move computers.
+
+## Get started in a minute
+
+1. **[Download the installer](https://github.com/dgoldwas/WBFonts/releases/latest)** (`WBFonts-<version>-Setup.exe`) and run it.
+2. Open WBFonts and drop font files or folders onto the window, or choose **File › Import from Monotype Connect…**.
+3. Select the fonts you need and press **Activate**.
+
+Windows 10 or later, 64-bit. See [Install](#install) for details.
+
+<sub>Screenshots show a demo library of fonts from <a href="https://fonts.google.com/">Google Fonts</a>, under the <a href="https://openfontlicense.org/">SIL Open Font License</a>; Adobe Fonts and Windows Fonts are those of the PC they were taken on. <code>tools/make-screenshots.ps1</code> builds it and renders the screenshots again.</sub>
+
+---
 
 ## Contents
 
@@ -116,8 +184,6 @@ The first search studies every font once and stores the result, which takes a fe
 
 **Show glyphs…** opens every character the font maps, in Unicode order, with a jump list of the blocks it covers. Click a character for a large view, its code point, and buttons to copy the character or the code point.
 
-![The glyph browser](docs/glyphs.png)
-
 ### Relinking a library
 
 **Library › Relink fonts to a folder…**, or right-click a library and choose **Relink to a folder…**. This is for pointing an imported library at your own copies of the fonts, rather than the copies in a Suitcase or Monotype vault.
@@ -130,6 +196,12 @@ The first search studies every font once and stores the result, which takes a fe
 3. Relinked fonts keep their libraries, sets, favourites, tags and notes. Active fonts are switched to the new file.
 
 Fonts that are not found stay as they are, so you can run it again on another folder. Files that were only referenced, such as those in a Suitcase vault, are never touched. Copies in WBFonts' own vault are deleted once the font points at your folder.
+
+### Fonts for Adobe documents
+
+**File › Activate fonts for document…** (or drop the file on the window) reads the fonts an InDesign, Illustrator, Photoshop, PDF or EPS file uses and activates the ones in your libraries before you open it, so the app shows no Missing Fonts dialog.
+
+**File › Install Adobe plug-ins…** installs the WBFonts plug-ins for Photoshop (2024 or later) and InDesign (2023 or later) through Creative Cloud. While WBFonts is running, they activate a document's missing fonts as it opens and update its text. Each adds a panel, **Plugins › WBFonts for Photoshop** (or InDesign), with a button to check the open document and a switch to stop checking on open. Fonts come only from your libraries and are activated until sign-out. After you install or update WBFonts, it offers to install the plug-ins (or update them) when it finds Photoshop or InDesign. Illustrator has no plug-in; use Activate fonts for document. How it works: [docs/auto-activation.md](docs/auto-activation.md).
 
 ### Importing from Monotype Connect
 
@@ -159,8 +231,6 @@ The releases are private, so the computer needs a GitHub sign-in that can see th
 
 **Edit › Settings**: theme (System, Light, Dark), accent, start at sign-in, and whether added fonts are copied into the vault.
 
-![Settings](docs/settings.png)
-
 ## Command line
 
 `wbfonts-cli` drives the same engine as the app.
@@ -184,6 +254,9 @@ wbfonts-cli collect TEXT|--id 1,2|--library NAME --to FOLDER [--name NAME] [--zi
 wbfonts-cli archive create FILE [--include-in-place] | archive restore FILE
 wbfonts-cli system-fonts list | off FILE... | on FILE... | restore-all
 wbfonts-cli verify                               flag managed fonts whose files are missing
+wbfonts-cli document-fonts FILE... [--activate]  list (and find or activate) the fonts an Adobe document uses
+wbfonts-cli adobe-plugins [photoshop|indesign] [--out FOLDER] [--install]
+                                                 build the Photoshop and InDesign plug-ins, and install them
 wbfonts-cli check-update [--download]            ask GitHub for the latest release
 wbfonts-cli info FILE...                         read a font file without adding it
 ```
@@ -230,6 +303,7 @@ The version is the `Version` property in `src/WBFonts.App/WBFonts.App.csproj`, i
 | `src/WBFonts.Cli` | `wbfonts-cli`. |
 | `tests/WBFonts.Tests` | xUnit tests for the engine, using small generated fonts and fakes for Windows. |
 | `installer` | The Inno Setup script. |
+| `tools` | `make-screenshots.ps1` renders the README screenshots in `docs/screenshots` from a demo library of Google Fonts; the windows are drawn off-screen, so it works with the screen locked. |
 
 The icon is drawn by `src/WBFonts.App/assets/make-icon.ps1`, which mirrors `WBFonts-icon.svg`. The glass theme (`Theme.cs`, `WindowFrame.cs` and the styles in `App.xaml`) is shared with FrameGrabber.
 
@@ -249,7 +323,8 @@ The icon is drawn by `src/WBFonts.App/assets/make-icon.ps1`, which mirrors `WBFo
 
 ## Limits and things not built yet
 
-- **Not built:** document auto-activation plug-ins for Adobe apps, and activating a set when a particular application starts.
+- **Not built:** an Illustrator plug-in, and activating a set when a particular application starts.
+- **The Adobe plug-ins act after a document opens,** so Photoshop or InDesign may show its Missing Fonts dialog first. Activate fonts for document avoids that.
 - **A font belongs to one library.** Use sets to group fonts across a library.
 - **Fonts Suitcase turned off in Windows** are recorded in Suitcase's own list. WBFonts does not read it, so it will not show or restore them.
 - **The protected Windows fonts** are a built-in list of file-name prefixes: conservative rather than exact.

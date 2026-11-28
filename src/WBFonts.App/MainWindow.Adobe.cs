@@ -1,0 +1,97 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Threading;
+using WBFonts.Core;
+using WBFonts.Core.Bridge;
+
+namespace WBFonts.App;
+
+// The Photoshop and InDesign plug-ins: File › Install Adobe plug-ins…, and an offer to install (or update) them the
+// first time the window is shown after WBFonts is installed or updated to a version with new plug-ins.
+public partial class MainWindow
+{
+    private bool _adobeOfferChecked;
+
+    private void StartAdobePluginOffer()
+    {
+        // ContentRendered comes when the window is first shown, so a sign-in start in the notification area waits until
+        // the window is opened. After an update, Setup reopens WBFonts with its window showing.
+        ContentRendered += async (_, _) =>
+        {
+            if (_adobeOfferChecked) return;
+            _adobeOfferChecked = true;
+            await Task.Delay(TimeSpan.FromSeconds(3)); // let the libraries load and the window settle first
+            await Dispatcher.InvokeAsync(OfferAdobePlugins, DispatcherPriority.ApplicationIdle);
+        };
+    }
+
+    private async void OfferAdobePlugins()
+    {
+        if (_exiting || _busy || !IsVisible) return;
+        IReadOnlyList<AdobeHost>? hosts;
+        try { hosts = await Task.Run(() => AdobePlugins.ShouldOffer(Engine.DefaultDataFolder, out var found) ? found : null); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException) { return; }
+        if (hosts is null || _exiting || !IsVisible) return;
+
+        bool update = hosts.Any(h => AdobePlugins.InstalledVersion(h) is not null);
+        string apps = string.Join(" and ", hosts.Select(AdobePlugins.DisplayName));
+        bool one = hosts.Count == 1;
+        string plural = one ? "plug-in" : "plug-ins";
+        int choice = Dialogs.Choose(this, "Adobe plug-ins",
+            (update
+                ? $"This version of WBFonts has {(one ? "a newer plug-in" : "newer plug-ins")} for {apps}. "
+                : $"WBFonts now has {(one ? "a plug-in" : "plug-ins")} for {apps}. ") +
+            $"While WBFonts is running, {(one ? "it activates" : "they activate")} the fonts a document needs, from your libraries, " +
+            $"as soon as you open it, and {(one ? "adds" : "add")} a WBFonts panel to the Plugins menu.\n\n" +
+            $"Creative Cloud installs {(one ? "it" : "them")} for you. Restart {apps} afterwards. " +
+            "You can also do this later from File › Install Adobe plug-ins….",
+            update ? $"Update the {plural}" : $"Install the {plural}", "Not now");
+        AdobePlugins.MarkOffered(Engine.DefaultDataFolder); // asked once per version of the plug-ins, whatever the answer
+        if (choice == 0) await InstallAdobePluginsAsync(hosts);
+    }
+
+    /// <summary>Builds the Photoshop and InDesign plug-ins and installs them with Creative Cloud's plug-in installer.</summary>
+    private async void OnInstallAdobePlugins(object sender, RoutedEventArgs e)
+    {
+        string Installed(AdobeHost host) => AdobePlugins.InstalledVersion(host) is { } v ? $"version {v} installed" : "not installed";
+        var ps = AdobeHost.Photoshop;
+        var id = AdobeHost.InDesign;
+        int choice = Dialogs.Choose(this, "Adobe plug-ins",
+            "The WBFonts plug-ins activate the fonts a document needs when Photoshop (2024 or later) or InDesign (2023 or later) " +
+            "opens it, from your libraries, while WBFonts is running. They also add a WBFonts panel to the Plugins menu.\n\n" +
+            $"Photoshop: {Installed(ps)}\nInDesign: {Installed(id)}\n\n" +
+            "Creative Cloud installs them for you. Restart Photoshop or InDesign afterwards.",
+            "Install both", "Photoshop only", "InDesign only");
+        if (choice < 0) return;
+        await InstallAdobePluginsAsync(choice switch { 1 => new[] { ps }, 2 => new[] { id }, _ => new[] { ps, id } });
+    }
+
+    private async Task InstallAdobePluginsAsync(IReadOnlyList<AdobeHost> hosts)
+    {
+        string output = Path.Combine(Engine.DefaultDataFolder, "Adobe plug-ins");
+        var lines = new List<string>();
+        string? folder = null;
+        foreach (var host in hosts)
+        {
+            ShowStatus($"Installing the {AdobePlugins.DisplayName(host)} plug-in…");
+            try
+            {
+                var result = await AdobePlugins.InstallAsync(host, output, Engine.DefaultDataFolder);
+                lines.Add(result.Message);
+                if (!result.Ok) folder = Path.GetDirectoryName(result.Package);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or System.ComponentModel.Win32Exception)
+            {
+                lines.Add($"The {AdobePlugins.DisplayName(host)} plug-in couldn't be installed: {ex.Message}");
+            }
+        }
+        if (_exiting) return;
+        ShowStatus(lines.Count > 0 ? lines[^1] : "");
+        if (folder is not null)
+        {
+            if (Dialogs.Choose(this, "Adobe plug-ins", string.Join("\n\n", lines) + "\n\nThe .ccx files are in " + folder + ".", "Show the files") == 0)
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"\"{folder}\"") { UseShellExecute = true });
+        }
+        else Msg.Show(this, string.Join("\n\n", lines), "Adobe plug-ins");
+    }
+}

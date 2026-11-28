@@ -63,6 +63,35 @@ try
         return 0;
     }
 
+    if (command == "adobe-plugins")
+    {
+        // adobe-plugins [photoshop|indesign] [--out FOLDER] [--install]: builds the .ccx packages (and installs them).
+        string output = Option("--out") ?? Path.Combine(dataFolder ?? Engine.DefaultDataFolder, "Adobe plug-ins");
+        bool install = Flag("--install");
+        var hosts = argList.Count == 0
+            ? Enum.GetValues<WBFonts.Core.Bridge.AdobeHost>()
+            : argList.Select(a => Enum.TryParse<WBFonts.Core.Bridge.AdobeHost>(a, true, out var h) ? h
+                                  : throw new ArgumentException($"Unknown app \"{a}\"; use photoshop or indesign.")).ToArray();
+        int failed = 0;
+        foreach (var host in hosts)
+        {
+            if (!install)
+            {
+                Console.WriteLine(WBFonts.Core.Bridge.AdobePlugins.BuildPackage(host, output, dataFolder ?? Engine.DefaultDataFolder));
+                Console.WriteLine($"  {WBFonts.Core.Bridge.AdobePlugins.DisplayName(host)} " +
+                                  (WBFonts.Core.Bridge.AdobePlugins.HostInstalled(host) ? "is installed" : "(a supported version) isn't installed") +
+                                  $"; plug-in {WBFonts.Core.Bridge.AdobePlugins.InstalledVersion(host) ?? "not installed"}" +
+                                  $" (this package is {WBFonts.Core.Bridge.AdobePlugins.Manifest(host).Version})");
+                continue;
+            }
+            var result = await WBFonts.Core.Bridge.AdobePlugins.InstallAsync(host, output, dataFolder ?? Engine.DefaultDataFolder);
+            Console.WriteLine(result.Package);
+            Console.WriteLine($"  {(result.Ok ? "" : "! ")}{result.Message}");
+            if (!result.Ok) failed++;
+        }
+        return failed == 0 ? 0 : 2;
+    }
+
     if (command == "convert-type1")
     {
         // convert-type1 FONT.pfb [OUT.otf]: writes an OpenType (CFF) copy; the Type 1 files are not touched.
@@ -359,6 +388,8 @@ static void PrintHelp() => Console.WriteLine("""
       verify                               flag managed fonts whose files are missing
       convert-type1 FONT.pfb [OUT.otf]     write an OpenType (CFF) copy of a PostScript Type 1 font
       document-fonts FILE... [--activate]  list the fonts an InDesign, Illustrator, Photoshop, PDF or EPS file uses, and find (or activate) them
+      adobe-plugins [photoshop|indesign] [--out FOLDER] [--install]
+                                           build the Photoshop and InDesign plug-ins (.ccx), and install them with Creative Cloud
       check-update [--download]            ask GitHub for the latest release
       info FILE...                         read a font file without adding it
 

@@ -1,4 +1,4 @@
-using System.Net;
+﻿using System.Net;
 using System.Net.Sockets;
 using System.Net.WebSockets;
 using System.Security.Cryptography;
@@ -13,7 +13,7 @@ namespace WBFonts.Core.Bridge;
 /// <summary>
 /// A local connection Adobe plug-ins (and other tools) use to find and activate the fonts a document needs.
 ///
-/// It is a WebSocket on 127.0.0.1 only, while WBFonts runs. The port and a random key are written to bridge.json in the
+/// It is a WebSocket on 127.0.0.1 (and [::1]) only, while WBFonts runs. The port and a random key are written to bridge.json in the
 /// data folder; a client's first message must carry the key. Upgrades from web pages (an http or https Origin) are
 /// refused, so a website cannot reach it. Messages are JSON objects with an "id" the reply repeats:
 ///
@@ -39,6 +39,7 @@ public sealed class FontBridge : IDisposable
     private readonly CancellationTokenSource _stop = new();
     private readonly SemaphoreSlim _work = new(1, 1); // one request at a time touches the catalogue
     private TcpListener? _listener;
+    private TcpListener? _listener6; // [::1] on the same port: Adobe plug-ins connect to "localhost", which may resolve to IPv6
 
     public int Port { get; private set; }
     public string Token { get; }
@@ -76,17 +77,24 @@ public sealed class FontBridge : IDisposable
             catch (SocketException) when (port != 0 && attempt < 9) { }
         }
         Port = ((IPEndPoint)_listener.LocalEndpoint).Port;
+        try
+        {
+            _listener6 = new TcpListener(IPAddress.IPv6Loopback, Port);
+            _listener6.Start();
+        }
+        catch (SocketException) { _listener6 = null; } // no IPv6, or the port is taken there; IPv4 still works
         Directory.CreateDirectory(_dataFolder);
         File.WriteAllText(Path.Combine(_dataFolder, FileName), JsonSerializer.Serialize(new { port = Port, token = Token, protocol = Protocol }));
-        _ = AcceptLoop();
+        _ = AcceptLoop(_listener);
+        if (_listener6 is not null) _ = AcceptLoop(_listener6);
     }
 
-    private async Task AcceptLoop()
+    private async Task AcceptLoop(TcpListener listener)
     {
         while (!_stop.IsCancellationRequested)
         {
             TcpClient client;
-            try { client = await _listener!.AcceptTcpClientAsync(_stop.Token); }
+            try { client = await listener.AcceptTcpClientAsync(_stop.Token); }
             catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException or SocketException) { return; }
             _ = Serve(client);
         }
@@ -259,5 +267,6 @@ public sealed class FontBridge : IDisposable
     {
         _stop.Cancel();
         try { _listener?.Stop(); } catch (SocketException) { }
+        try { _listener6?.Stop(); } catch (SocketException) { }
     }
 }
