@@ -164,10 +164,34 @@ public sealed class GoogleFontsSource
     {
         var library = _db.GetOrCreateServiceLibrary(LibraryKind.Google, LibraryName);
         int removed = _library.Remove(_db.GetFaceIdsBySource(library.Id, family));
-        string folder = FamilyFolder(family);
+        RemoveEmptyFamilyFolder(FamilyFolder(family));
+        return removed;
+    }
+
+    /// <summary>
+    /// Deletes the downloaded files of the given Google fonts (others in <paramref name="faceIds"/> are ignored): they are
+    /// deactivated and leave the catalogue, and a family folder left with no fonts goes with its licence. Google fonts are
+    /// downloaded again in one click, so nothing is kept. Returns how many font files were deleted.
+    /// </summary>
+    public int RemoveFonts(IReadOnlyCollection<long> faceIds)
+    {
+        var google = _db.GetLibraries().Where(l => l.Kind == LibraryKind.Google).Select(l => l.Id).ToHashSet();
+        if (google.Count == 0 || faceIds.Count == 0) return 0;
+        var faces = _db.GetFacesByIds(faceIds).Where(f => google.Contains(f.LibraryId)).ToList();
+        if (faces.Count == 0) return 0;
+        var folders = faces.Select(f => Path.GetDirectoryName(f.FilePath)).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        int removed = _library.Remove(faces.Select(f => f.Id).ToList());
+        string root = Path.Combine(_library.VaultRoot, "Google Fonts");
+        foreach (string folder in folders)
+            if (LibraryService.IsInside(folder, root) && !LibraryService.IsInside(root, folder)) RemoveEmptyFamilyFolder(folder);
+        return removed;
+    }
+
+    /// <summary>Deletes a family's folder, with its licence file, once no font files are left in it.</summary>
+    private static void RemoveEmptyFamilyFolder(string folder)
+    {
         try { if (Directory.Exists(folder) && !Directory.EnumerateFiles(folder, "*.?t?").Any()) Directory.Delete(folder, true); }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
-        return removed;
     }
 }

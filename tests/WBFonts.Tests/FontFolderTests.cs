@@ -87,6 +87,45 @@ public class FontFolderTests
     }
 
     [Fact]
+    public void Deactivating_a_Google_font_deletes_its_downloaded_file()
+    {
+        using var t = new TestEngine();
+        var google = t.Engine.Database.GetOrCreateServiceLibrary(LibraryKind.Google, WBFonts.Core.Sources.GoogleFontsSource.LibraryName);
+        string folder = t.Engine.GoogleFonts.FamilyFolder("Foxtrot");
+        TestFont.Write(folder, "Foxtrot-Regular.ttf", "Foxtrot", "Regular", "Foxtrot-Regular");
+        TestFont.Write(folder, "Foxtrot-Bold.ttf", "Foxtrot", "Bold", "Foxtrot-Bold", filler: 1);
+        File.WriteAllText(Path.Combine(folder, "OFL.txt"), "licence");
+        t.Engine.Library.Import(google.Id, new[] { folder }, copyToVault: false, storageOverride: StorageKind.Vault, sourceId: "Foxtrot");
+        var regular = t.Engine.Database.FindByPostScriptName("Foxtrot-Regular").Single();
+        var bold = t.Engine.Database.FindByPostScriptName("Foxtrot-Bold").Single();
+        t.Engine.Activation.Activate(new[] { regular.Id, bold.Id }, ActivationMode.Temporary);
+
+        // One style: only its file goes, and the family keeps its folder and licence.
+        var (result, deleted) = t.Engine.Deactivate(new[] { bold.Id });
+        Assert.Equal(1, deleted);
+        Assert.Empty(result.Issues);
+        Assert.False(File.Exists(bold.FilePath));
+        Assert.Null(t.Engine.Database.GetFace(bold.Id));
+        Assert.True(File.Exists(regular.FilePath));
+        Assert.Equal(ActivationMode.Temporary, t.Engine.Database.GetFace(regular.Id)!.Activation);
+
+        // The last style: the family folder goes with its licence, and nothing goes to the Deleted folder.
+        Assert.Equal(1, t.Engine.Deactivate(new[] { regular.Id }).GoogleFilesDeleted);
+        Assert.False(Directory.Exists(folder));
+        Assert.False(Directory.Exists(t.Engine.Library.DeletedFontsRoot));
+        Assert.Empty(t.Loader.Loaded.Keys.Where(k => k.Contains("Foxtrot")));
+
+        // Fonts of the user's own are only switched off.
+        var lib = t.Engine.EnsureDefaultLibrary();
+        TestFont.Write(t.Fonts, "g.ttf", "Golf", "Regular", "Golf-Regular");
+        t.Engine.Library.Import(lib.Id, new[] { t.Fonts }, copyToVault: true);
+        var golf = t.Engine.Database.FindByPostScriptName("Golf-Regular").Single();
+        t.Engine.Activation.Activate(new[] { golf.Id }, ActivationMode.Temporary);
+        Assert.Equal(0, t.Engine.Deactivate(new[] { golf.Id }).GoogleFilesDeleted);
+        Assert.True(File.Exists(golf.FilePath));
+    }
+
+    [Fact]
     public void A_font_already_in_the_font_folder_is_added_where_it_is()
     {
         using var t = new TestEngine();

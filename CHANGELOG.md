@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026.11.28.15 — 2026-11-28
+
+### Changed
+
+- **Deactivating a Google font deletes it.** Deactivate (Ctrl+K), Disabled on the state dot, and `wbfonts-cli deactivate` now delete the downloaded file of each Google font, not just switch it off. The font leaves the library and any sets it was in, and the file is deleted for good rather than moved to the Deleted folder, since it downloads again in one click from Browse all families. Deactivating one style leaves the rest of the family; when the last style goes, the family's folder and licence go too. Deactivate works on a selected Google font even when it isn't active, and its tooltip says the files will be deleted. **Deactivate all** and closing a library database still only switch Google fonts off.
+
 ## 2026.11.28.14 — 2026-11-28
 
 ### Added

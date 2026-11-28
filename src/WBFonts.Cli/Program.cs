@@ -214,7 +214,12 @@ try
                 permanent ? ActivationMode.Permanent : ActivationMode.Temporary, replace), "Activated");
         }
         case "deactivate":
-            return Report(Flag("--all") ? engine.Activation.DeactivateAll() : engine.Activation.Deactivate(Select().Select(f => f.Id).ToList()), "Deactivated");
+        {
+            if (Flag("--all")) return Report(engine.Activation.DeactivateAll(), "Deactivated");
+            var (result, google) = engine.Deactivate(Select().Select(f => f.Id).ToList());
+            if (google > 0) Console.WriteLine($"Deleted {google} downloaded Google Fonts file(s); download them again with: google install FAMILY");
+            return Report(result, "Deactivated");
+        }
         case "remove":
             Console.WriteLine($"Removed {engine.Library.Remove(Select().Select(f => f.Id).ToList())} font file(s).");
             return 0;

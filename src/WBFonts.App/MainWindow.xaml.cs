@@ -738,7 +738,11 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         bool anyManaged = sel.Any(f => !f.Row.IsReadOnly);
         ActivateButton.IsEnabled = anyManaged && sel.Any(f => !f.Row.IsReadOnly && f.Row.Activation != ActivationMode.Temporary);
         ActivatePermanentButton.IsEnabled = anyManaged && sel.Any(f => !f.Row.IsReadOnly && f.Row.Activation != ActivationMode.Permanent);
-        DeactivateButton.IsEnabled = sel.Any(f => !f.Row.IsReadOnly && f.Row.IsActive);
+        // A downloaded Google font can be deactivated, and so deleted, even when it isn't active.
+        var google = sel.Count > 0 ? GoogleLibraryIds() : new HashSet<long>();
+        bool anyGoogle = sel.Any(f => google.Contains(f.Row.LibraryId));
+        DeactivateButton.IsEnabled = anyGoogle || sel.Any(f => !f.Row.IsReadOnly && f.Row.IsActive);
+        DeactivateButton.ToolTip = anyGoogle ? "Deactivate, and delete the downloaded Google Fonts files (Ctrl+K)" : "Deactivate (Ctrl+K)";
     }
 
     private void OnFaceDoubleClick(object sender, MouseButtonEventArgs e)
@@ -939,7 +943,9 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         }
         Choice("Permanent", "Active now, and again after you restart", ActivationMode.Permanent);
         Choice("Temporary", "Active until you sign out or restart", ActivationMode.Temporary);
-        Choice("Disabled", "Not active", null);
+        var google = GoogleLibraryIds();
+        Choice("Disabled", managed.Any(f => google.Contains(f.Row.LibraryId))
+            ? "Not active. Google fonts are deleted; download them again from Browse all families" : "Not active", null);
         menu.IsOpen = true;
     }
 
@@ -1013,11 +1019,19 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private async void DeactivateIds(List<long> ids)
     {
         if (ids.Count == 0 || _busy) return;
-        var result = await Run(() => _engine.Activation.Deactivate(ids), "Deactivating…");
+        // Google fonts are deleted when deactivated; they download again in one click from Browse all families.
+        var (result, deleted) = await Run(() => _engine.Deactivate(ids), "Deactivating…");
         if (result is null) return;
         Report(result, result.FilesChanged, "deactivated");
+        if (deleted > 0 && result.Issues.Count == 0)
+            ShowStatus((result.FilesChanged > 0 ? $"{result.FilesChanged:N0} font file(s) deactivated. " : "") +
+                       $"Deleted {deleted:N0} Google Fonts file(s); download them again from Google Fonts › Browse all families.");
+        if (deleted > 0) { BuildNavigation(); UpdateCounts(); }
         AfterChange();
     }
+
+    /// <summary>The Google Fonts libraries' ids: their fonts are deleted, not just switched off, when deactivated.</summary>
+    private HashSet<long> GoogleLibraryIds() => _db.GetLibraries().Where(l => l.Kind == LibraryKind.Google).Select(l => l.Id).ToHashSet();
 
     public async void DeactivateAll()
     {

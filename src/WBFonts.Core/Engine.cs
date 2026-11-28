@@ -185,6 +185,17 @@ public sealed class Engine : IDisposable
         }
     }
 
+    /// <summary>
+    /// Deactivates fonts. Google fonts among them are deleted as well: their downloaded files go and they leave the
+    /// catalogue, since a Google family is downloaded again in one click. Returns the activation result and how many
+    /// Google font files were deleted.
+    /// </summary>
+    public (ActivationResult Result, int GoogleFilesDeleted) Deactivate(IReadOnlyCollection<long> faceIds)
+    {
+        var result = Activation.Deactivate(faceIds);
+        return (result, GoogleFonts.RemoveFonts(faceIds));
+    }
+
     /// <summary>The default font folder, beside the catalogue: "Vault", or "&lt;name&gt; Vault".</summary>
     public string DefaultFontFolder => VaultFolderFor(CataloguePath);
 

@@ -167,6 +167,8 @@ Windows forgets activated fonts at sign-out. *Keep active* works by turning them
 
 **Google Fonts › Browse all families** lists the catalogue, most popular first, with a category filter. *Download* puts a family in the Google Fonts library; *Download and activate* does both. Static instances are downloaded when Google offers them, since every application understands those; otherwise the variable font is used. Each family's licence file is saved beside it.
 
+**Deactivating a Google font deletes it.** Its downloaded file goes from the font folder, for good rather than to the Deleted folder, and it leaves the library and any sets it was in. When a family's last style goes, its folder and licence go too. Download it again from Browse all families whenever you need it. **Deactivate all** and closing a library database only switch Google fonts off.
+
 The **Preview** column shows your preview sentence in each family, downloaded or not. A family's sample is fetched only once you stop scrolling with it on screen, so flicking past a thousand families fetches nothing. It is a cut-down copy of the family holding just the letters of your sentence, a few kilobytes, kept in the "Google previews" folder and reused. Change the sentence and the samples for the rows on screen are fetched again once you stop typing. Until a sample arrives, and when you're offline, the row shows the sentence in the interface font. **Settings › Clear previews** deletes them all, and samples older than four months are deleted on their own.
 
 Click the arrow beside a family (or press Right) to list its styles, each previewed in that style. Selecting a family or a style shows its details on the right: a large sample, the designers, its styles, variable axes, languages, popularity, and when Google added and last updated it, with buttons to download it.
@@ -278,6 +280,7 @@ wbfonts-cli add PATH... [--library NAME] [--in-place]
 wbfonts-cli list [TEXT] [--library NAME] [--active] [--limit N]
 wbfonts-cli activate TEXT|--id 1,2|--library NAME [--permanent] [--replace]
 wbfonts-cli deactivate TEXT|--id 1,2|--library NAME | --all
+                                                 (Google fonts named are deleted; --all only switches them off)
 wbfonts-cli remove TEXT|--id 1,2                 forget fonts (vault copies are deleted)
 wbfonts-cli restore                              re-apply kept-active fonts after sign-in
 wbfonts-cli refresh                              re-read Windows and Adobe fonts
