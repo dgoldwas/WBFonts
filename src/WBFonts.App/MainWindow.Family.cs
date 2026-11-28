@@ -170,6 +170,7 @@ public partial class MainWindow
                 StorageKind.Adobe => "Managed by Adobe Creative Cloud", _ => "Installed in Windows",
             }),
             new("Added", f.DateAdded.ToLocalTime().ToString("d")),
+            new("Corrected", f.Corrected ? "Yes, in WBFonts. The original file is kept" : "No"),
         };
         InfoNotes.Text = (f.Comment.Length > 0 ? f.Comment : "No notes. Add notes in the details pane of the font list.")
                          + (f.Copyright.Length > 0 ? "\n\n" + f.Copyright : "") + "\n\n" + f.FilePath;

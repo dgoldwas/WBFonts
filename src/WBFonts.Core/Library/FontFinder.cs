@@ -37,7 +37,8 @@ public sealed record DocumentActivation(IReadOnlyList<FontMatch> Matches, int Ac
 /// </summary>
 public sealed class FontFinder(Database db, ActivationService activation)
 {
-    private sealed record Index(Dictionary<string, List<FaceRow>> ByPs, Dictionary<string, List<FaceRow>> ByName);
+    private sealed record Index(Dictionary<string, List<FaceRow>> ByPs, Dictionary<string, List<FaceRow>> ByName,
+        Dictionary<string, List<FaceRow>> AliasByPs, Dictionary<string, List<FaceRow>> AliasByName);
 
     private Index Build()
     {
@@ -51,7 +52,24 @@ public sealed class FontFinder(Database db, ActivationService activation)
                 if (!byName.TryGetValue(k, out var list)) byName[k] = list = new List<FaceRow>();
                 list.Add(f);
             }
-        return new Index(byPs, byName);
+        // The names corrected fonts had before, so documents made with them still find them.
+        var byId = all.ToDictionary(f => f.Id);
+        var aliasByPs = new Dictionary<string, List<FaceRow>>();
+        var aliasByName = new Dictionary<string, List<FaceRow>>();
+        foreach (var a in db.GetAliases())
+        {
+            if (!byId.TryGetValue(a.FaceId, out var face)) continue;
+            Add(aliasByPs, Key(a.PostScriptName), face);
+            foreach (string family in new[] { a.Family, a.GdiFamily }.Where(x => x.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase))
+                Add(aliasByName, Key(family) + "|" + Key(Style(a.Style)), face);
+        }
+        return new Index(byPs, byName, aliasByPs, aliasByName);
+    }
+
+    private static void Add(Dictionary<string, List<FaceRow>> map, string key, FaceRow face)
+    {
+        if (!map.TryGetValue(key, out var list)) map[key] = list = new List<FaceRow>();
+        if (!list.Contains(face)) list.Add(face);
     }
 
     internal static string Key(string s) => new(s.ToLowerInvariant().Where(char.IsLetterOrDigit).ToArray());
@@ -84,6 +102,13 @@ public sealed class FontFinder(Database db, ActivationService activation)
             {
                 candidates = byName;
                 how = "family and style";
+            }
+            if (candidates is null || candidates.Count == 0)
+            {
+                if (w.PostScriptName is { Length: > 0 } oldPs && index.AliasByPs.TryGetValue(Key(oldPs), out var aliasPs)) candidates = aliasPs;
+                else if (w.Family is { Length: > 0 } oldFamily
+                         && index.AliasByName.TryGetValue(Key(oldFamily) + "|" + Key(Style(w.Style ?? "Regular")), out var aliasName)) candidates = aliasName;
+                how = "its name before it was corrected in WBFonts";
             }
             if (candidates is null || candidates.Count == 0) { results.Add(new FontMatch(w, FindStatus.NotFound, null, "")); continue; }
 

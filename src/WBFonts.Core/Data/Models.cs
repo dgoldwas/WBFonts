@@ -69,6 +69,8 @@ public sealed record FaceRow
     public string SourceId { get; init; } = "";
     /// <summary>Extra state reported by the owning service, e.g. "Adobe apps only".</summary>
     public string ExternalState { get; init; } = "";
+    /// <summary>The font file was corrected in WBFonts, and the original is kept so it can be put back.</summary>
+    public bool Corrected { get; init; }
 
     public bool IsActive => Activation != ActivationMode.Inactive;
     public bool IsReadOnly => Storage is StorageKind.System or StorageKind.Adobe;
@@ -106,7 +108,15 @@ public sealed record FaceQuery
     public LibraryKind? LibraryKind { get; init; }
     /// <summary>Hides Windows and Adobe fonts, keeping only fonts held in WBFonts libraries.</summary>
     public bool ManagedOnly { get; init; }
+    /// <summary>Only fonts whose files were corrected in WBFonts.</summary>
+    public bool CorrectedOnly { get; init; }
 }
+
+/// <summary>The original of a corrected font file, kept so the correction can be undone.</summary>
+public sealed record FileOriginal(long FileId, string OriginalPath, string BackupPath, IReadOnlyList<string> OriginalFingerprints, DateTime Made);
+
+/// <summary>The names a face had before it was corrected, so documents that use them still find it.</summary>
+public sealed record FaceAlias(long FaceId, string PostScriptName, string Family, string GdiFamily, string Style, string FullName);
 
 public sealed record GoogleFamily(
     string Family, string Category, int StyleCount, string Subsets, int Popularity,

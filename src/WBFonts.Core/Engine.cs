@@ -24,6 +24,7 @@ public sealed class Engine : IDisposable
     public GoogleFontsSource GoogleFonts { get; }
     public MonotypeVaultImporter MonotypeImporter { get; }
     public RelinkService Relink { get; }
+    public FontFixService Fixes { get; }
     public SystemFontSwitch SystemSwitch { get; }
 
     private FileSystemWatcher[] _adobeWatchers = Array.Empty<FileSystemWatcher>();
@@ -65,6 +66,7 @@ public sealed class Engine : IDisposable
         PostScript = new PostScriptService(Database, Activation, DataFolder);
         Finder = new FontFinder(Database, Activation);
         Relink = new RelinkService(Database, Library, Activation);
+        Fixes = new FontFixService(Database, Library, Activation);
         SystemSwitch = new SystemFontSwitch(fontRegistry, loader);
         SystemFonts = new SystemFontsSource(Database, fontRegistry);
         AdobeFonts = new AdobeFontsSource(Database, adobeSyncRoot);

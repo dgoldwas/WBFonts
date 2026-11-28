@@ -137,6 +137,8 @@
                      Foreground="{DynamicResource AccentInkBrush}" Visibility="{Binding FavoriteVisibility}" ToolTip="Favourite" />
           <TextBlock Text="&#xE71B;" FontFamily="{StaticResource Icons}" FontSize="11" Margin="6,0,0,0" VerticalAlignment="Center"
                      Foreground="{DynamicResource MutedBrush}" Visibility="{Binding LinkVisibility}" ToolTip="{Binding LinkTip}" />
+          <TextBlock Text="&#xE70F;" FontFamily="{StaticResource Icons}" FontSize="11" Margin="6,0,0,0" VerticalAlignment="Center"
+                     Foreground="{DynamicResource MutedBrush}" Visibility="{Binding CorrectedVisibility}" ToolTip="Corrected in WBFonts. The original file is kept." />
         </StackPanel>
       </Border>
     </DataTemplate>
@@ -227,6 +229,7 @@
           <Separator />
           <MenuItem Header="_Favourite" Click="OnToggleFavorite" />
           <MenuItem Header="Add _tag…" Click="OnAddTag" />
+          <MenuItem Header="Correct _details…" Click="OnCorrectFonts" />
           <MenuItem Header="_Find" Command="{x:Static local:MainWindow.FocusSearchCommand}" InputGestureText="Ctrl+F" />
           <MenuItem Header="Find si_milar fonts" Click="OnFindSimilar" />
           <MenuItem Header="Show _glyphs…" Click="OnShowGlyphs" />
@@ -581,6 +584,11 @@
                 <MenuItem x:Name="MoveToLibraryMenu" Header="Move to library" />
                 <MenuItem Header="Add tag…" Click="OnAddTag" />
                 <MenuItem x:Name="ClassifyMenu" Header="Classify as" />
+                <MenuItem Header="Correct details…" Click="OnCorrectFonts" InputGestureText="F2"
+                          ToolTip="Fix the family, style, weight, width, slope, foundry or classification, written into the font files" />
+                <MenuItem x:Name="MoveToFamilyMenu" Header="Move to family" />
+                <MenuItem x:Name="RestoreOriginalItem" Header="Put back the original font…" Click="OnRestoreOriginals"
+                          ToolTip="Undo the corrections made in WBFonts: the kept original replaces the corrected file" />
                 <Separator />
                 <MenuItem Header="View family" Click="OnViewFamilyMenu" />
                 <MenuItem Header="Find similar fonts" Click="OnFindSimilar" />
@@ -897,6 +905,7 @@
               <TextBlock x:Name="InfoNotes" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}" />
               <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
                 <Button Content="Show file in Explorer" Click="OnFamilyReveal" />
+                <Button Content="Correct details…" Click="OnFamilyCorrectFonts" Margin="8,0,0,0" />
                 <Button Content="Find similar fonts" Click="OnFamilyFindSimilar" Margin="8,0,0,0" />
               </StackPanel>
             </StackPanel>

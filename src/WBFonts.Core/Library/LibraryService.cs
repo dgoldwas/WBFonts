@@ -91,6 +91,10 @@ public sealed class LibraryService(Database db, string vaultRoot, ActivationServ
         var known = new Dictionary<string, long>(StringComparer.Ordinal);
         foreach (var f in db.GetFaces(new FaceQuery { LibraryId = libraryId }))
             if (f.Fingerprint.Length > 0) known.TryAdd(f.Fingerprint, f.Id);
+        // The original of a font corrected in this library is that font, not a new one.
+        var inLibrary = known.Values.ToHashSet();
+        foreach (var (print, faceId) in db.GetOriginalFingerprints())
+            if (inLibrary.Contains(faceId)) known.TryAdd(print, faceId);
 
         foreach (var batch in files.Chunk(200))
         {

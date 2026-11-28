@@ -282,6 +282,41 @@ try
                               $"{r.MissingFiles} files missing, {r.Unreadable} unreadable.");
             return 0;
         }
+        case "fix":
+        {
+            // fix SEARCH|--id 1,2 [--family X] [--style X] [--weight N] [--width N] [--italic yes|no] [--foundry X] [--class X]
+            //     [--ps-name] [--keep-place] [--keep-styles] [--yes]: correct fonts, writing the change into the font files.
+            string? family = Option("--family"), style = Option("--style"), weight = Option("--weight"), width = Option("--width"),
+                italic = Option("--italic"), foundry = Option("--foundry"), cls = Option("--class");
+            bool psName = Flag("--ps-name"), keepPlace = Flag("--keep-place"), keepStyles = Flag("--keep-styles"), yes = Flag("--yes");
+            var edit = new FontEdit
+            {
+                Family = family, Style = style, Weight = weight is null ? null : int.Parse(weight), Width = width is null ? null : int.Parse(width),
+                Italic = italic is null ? null : italic.Equals("yes", StringComparison.OrdinalIgnoreCase), Foundry = foundry, Classification = cls,
+                ChangePostScriptName = psName,
+            };
+            var plan = engine.Fixes.Plan(Select().Select(f => f.Id).ToList(), edit, new FixOptions { MoveFiles = !keepPlace, StylesFromOldFamily = !keepStyles });
+            foreach (var file in plan.Files)
+                foreach (var fix in file.Fixes)
+                    Console.WriteLine($"  {fix.Face.Family} / {fix.Face.Style} ({fix.Face.PostScriptName}) -> {fix.Names.TypoFamily} / {fix.Names.TypoStyle} ({fix.Names.PostScriptName})");
+            foreach (var (face, reason) in plan.Refused) Console.WriteLine($"  not changed: {face.DisplayName}: {reason}");
+            foreach (string w in plan.Warnings) Console.WriteLine("  note: " + w);
+            if (!yes) { Console.WriteLine($"{plan.Fonts} font(s) in {plan.Files.Count} file(s) would change. Add --yes to change the files."); return 0; }
+            var result = engine.Fixes.Run(plan);
+            Console.WriteLine($"Corrected {result.Corrected} font(s).");
+            foreach (var (font, reason) in result.Failed) Console.WriteLine($"  failed {font}: {reason}");
+            return result.Failed.Count == 0 ? 0 : 2;
+        }
+
+        case "unfix":
+        {
+            // unfix SEARCH|--id 1,2: put back the original files of corrected fonts.
+            var result = engine.Fixes.RestoreOriginals(Select().Where(f => f.Corrected).Select(f => f.Id).ToList());
+            Console.WriteLine($"Put back {result.Corrected} original font file(s).");
+            foreach (var (font, reason) in result.Failed) Console.WriteLine($"  failed {font}: {reason}");
+            return result.Failed.Count == 0 ? 0 : 2;
+        }
+
         case "relink":
         {
             bool loose = Flag("--loose"), dryRun = Flag("--dry-run");
@@ -382,6 +417,10 @@ static void PrintHelp() => Console.WriteLine("""
       import-monotype [--vault PATH] [--copy]
       relink FOLDER [--library NAME] [--loose] [--dry-run]
                                            point catalogued fonts at copies found under FOLDER
+      fix TEXT|--id 1,2 [--family X] [--style X] [--weight N] [--width 1-9] [--italic yes|no] [--foundry X] [--class X]
+          [--ps-name] [--keep-place] [--keep-styles] [--yes]
+                                           correct fonts: rewrite the font files and move them to match
+      unfix TEXT|--id 1,2                  put back the original files of corrected fonts
       collect TEXT|--id 1,2|--library NAME --to FOLDER [--name NAME] [--zip]
       archive create FILE [--include-in-place] | archive restore FILE
       system-fonts list | off FILE... | on FILE... | restore-all

@@ -227,7 +227,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             smart.Children.Add(new NavNode
             {
                 Key = "smart:" + s.Id, Title = s.Name, Query = s.Query, SmartSetId = s.Id, BuiltIn = s.BuiltIn,
-                Glyph = s.Name switch { "Active fonts" => "", "Favorites" => "", "Recently added" => "", "Duplicates" => "", "Problem fonts" => "", _ => "" },
+                Glyph = s.Name switch { "Active fonts" => "", "Favorites" => "", "Recently added" => "", "Duplicates" => "", "Problem fonts" => "", "Corrected fonts" => "", _ => "" },
             });
         roots.Add(smart);
 
@@ -726,6 +726,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     {
         if (e.Key == Key.Delete) { if (_node?.SetId is not null) OnRemoveFromSet(sender, e); else OnRemoveFaces(sender, e); e.Handled = true; }
         else if (e.Key == Key.A && Keyboard.Modifiers == ModifierKeys.Control) { FaceList.SelectAll(); e.Handled = true; }
+        else if (e.Key == Key.F2 && Keyboard.Modifiers == ModifierKeys.None && FaceList.SelectedItems.Count > 0) { OnCorrectFonts(sender, e); e.Handled = true; }
     }
 
     // ---- details ------------------------------------------------------------
@@ -1539,6 +1540,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             mi.Click += (_, _) => { _db.SetClassification(ids, c); LoadFaces(); };
             ClassifyMenu.Items.Add(mi);
         }
+        FillMoveToFamilyMenu();
     }
 
     private void OnRemoveFromSet(object sender, RoutedEventArgs e)

@@ -1,5 +1,20 @@
 # Changelog
 
+## 2026.11.28.10 — 2026-11-28
+
+### Added
+
+- **Correct details…** fixes fonts that came with the wrong details: right-click, the Edit menu, F2, or the button on a family's Info tab. Change the family, style, weight, width, slope, foundry or classification of one font or many. A field where the fonts differ starts empty and is left alone unless you fill it in. The change is **written into the font file**: names (with the usual Windows naming for Regular, Italic, Bold and Bold Italic), weight and width classes, the italic and bold flags, and the classification fields. Checksums are recomputed, and an invalid signature is removed. The file then **moves to match**: a vault font goes to its new family's folder, and a font kept in place moves when its folder or file was named after the old name. Active fonts are turned off, changed and turned back on. Collections (.ttc) are corrected one face at a time. Before anything is written, a summary lists what will change, what can't (Windows, Adobe and Google fonts, PostScript Type 1, and the styles of variable fonts) and why.
+- **Move to family** (right-click): merge the selected fonts into another family, split them into a **New family…**, or **Rename** a whole family. Fonts moving into a family their name starts with take the rest of their old name as their style ("Badhouse Light" into "Badhouse" becomes "Light").
+- **Put back the original font…** WBFonts keeps the original of every file it corrects, in the vault's `.originals` folder, and restores it byte for byte with its original name and folder. Adding the original again counts as "already in WBFonts", and relinking never offers it in place of the corrected file.
+- **Corrected fonts** smart set, and a pencil after the name of a corrected font. The family page's Info tab says whether a font was corrected.
+- **The PostScript name is kept** unless you ask to change it, since documents refer to fonts by it. When it does change, WBFonts remembers the old names, so Activate fonts for document and the Photoshop and InDesign plug-ins still find the font.
+- **`wbfonts-cli fix` and `unfix`** do the same from the command line.
+
+### Changed
+
+- **A classification you choose is kept** by the font's content, so it survives a Windows or Adobe font being read again, removing and adding the font, and correcting it.
+
 ## 2026.11.28.9 — 2026-11-28
 
 ### Added

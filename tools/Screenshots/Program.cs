@@ -19,6 +19,7 @@ namespace WBFonts.Screenshots;
 ///   Screenshots build-demo DATAFOLDER       download the demo fonts and make the libraries, sets, favourites and tags
 ///   Screenshots shoot DATAFOLDER OUTFOLDER  render the screenshots
 ///   Screenshots folder-search DATAFOLDER OUTFOLDER SCANFOLDER  try Tools › Search folder for fonts on a folder
+///   Screenshots correct-dialog DATAFOLDER OUTFOLDER  render the Correct details dialog
 /// </summary>
 public static class Program
 {
@@ -32,7 +33,8 @@ public static class Program
         Environment.SetEnvironmentVariable("WBFONTS_DATA", data);
         if (args[0] == "build-demo") return BuildDemo(data).GetAwaiter().GetResult();
         bool folderSearch = args[0] == "folder-search" && args.Length >= 4;
-        if (args[0] != "shoot" && !folderSearch || args.Length < 3) return 2;
+        bool correct = args[0] == "correct-dialog";
+        if (args[0] != "shoot" && !folderSearch && !correct || args.Length < 3) return 2;
 
         string output = Path.GetFullPath(args[2]);
         Directory.CreateDirectory(output);
@@ -41,7 +43,12 @@ public static class Program
         int exit = 0;
         Dispatcher.CurrentDispatcher.BeginInvoke(async () =>
         {
-            try { if (folderSearch) await ShootFolderSearch(app, data, output, Path.GetFullPath(args[3])); else await Shoot(app, data, output); }
+            try
+            {
+                if (folderSearch) await ShootFolderSearch(app, data, output, Path.GetFullPath(args[3]));
+                else if (correct) await ShootCorrectDialog(app, data, output);
+                else await Shoot(app, data, output);
+            }
             catch (Exception ex) { Console.Error.WriteLine(ex); exit = 1; }
             finally
             {
@@ -279,6 +286,30 @@ public static class Program
         Console.WriteLine("status: " + Field<TextBlock>(search, "StatusText").Text);
         Console.WriteLine("count: " + Field<TextBlock>(search, "CountText").Text);
         Console.WriteLine("main status: " + Field<TextBlock>(w, "StatusText").Text);
+    }
+
+    /// <summary>The Correct details dialog for a few styles of one family, and for one font.</summary>
+    static async Task ShootCorrectDialog(App.App app, string data, string output)
+    {
+        if (!app.OpenCatalogue(Path.Combine(data, CatalogueRegistry.DefaultFileName))) throw new InvalidOperationException("Could not open the catalogue");
+        var w = (MainWindow)Get(app, "_window")!;
+        await Wait(2000);
+        var faces = app.Engine!.Database.GetFaces(new FaceQuery { ManagedOnly = true });
+        var family = faces.GroupBy(f => f.Family).First(g => g.Count() >= 3).Take(3).ToList();
+        foreach (var (name, list) in new[] { ("correct-several.png", family), ("correct-one.png", family.Take(1).ToList()) })
+        {
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1500) };
+            timer.Tick += async (_, _) =>
+            {
+                timer.Stop();
+                var dialog = app.Windows.OfType<Window>().Where(x => x != w && x.IsVisible).ToList() is var open && open.Count > 0 ? open.FirstOrDefault(x => x.Title.StartsWith("Correct")) ?? open[0] : w;
+                await Save(dialog, output, name, 300);
+                dialog.Close();
+            };
+            timer.Start();
+            var answer = Dialogs.CorrectFonts(w, list, faces.Select(f => f.Family), WBFonts.Core.Fonts.Classifier.All, faces.Select(f => f.Foundry));
+            Console.WriteLine(name + ": " + (answer is null ? "cancelled" : "answered"));
+        }
     }
 
     // ---- helpers --------------------------------------------------------------

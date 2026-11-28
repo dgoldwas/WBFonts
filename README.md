@@ -108,6 +108,7 @@ Closing the window leaves WBFonts in the notification area. Use **File › Exit 
 | **Glyph browser** | Every character a font has, by Unicode block, with copy buttons. |
 | **Search and smart sets** | Search by name, foundry, classification or tag; save a search as a smart set. |
 | **Favourites, tags, notes, classifications** | Per font. |
+| **Correct font details** | Fix a font's family, style, weight, width, slope, foundry or classification inside the font file itself; the file moves to match, and the original is kept. |
 | **Relink** | Point a library at your own copies of its fonts, found by searching a folder. |
 | **Import from Monotype Connect** | Also Extensis Connect Fonts and Suitcase Fusion: libraries, sets, favourites, classifications. |
 | **Collect for output** | Copies fonts into a folder or zip with a report, to hand to a printer or colleague. |
@@ -197,6 +198,24 @@ WBFonts studies each font's letterforms once and stores the result, in the backg
 
 Fonts that are not found stay as they are, so you can run it again on another folder. Files that were only referenced, such as those in a Suitcase vault, are never touched. Copies in WBFonts' own vault are deleted once the font points at your folder.
 
+### Correcting fonts
+
+Some fonts arrive with the wrong details: a family split in two ("Badhouse" and "Badhouse Light"), a style that should be called something else, the wrong weight, or an italic not marked italic. Select the fonts and choose **Correct details…** (right-click, the Edit menu, F2, or the button on a family's Info tab). You can change the family, style, weight, width, slope, foundry and classification. Where the selected fonts differ, a field starts empty and is left alone unless you fill it in.
+
+The change is permanent: it is **written into the font file**, so every app and every computer sees it, not only WBFonts.
+
+- **Names.** The family and style you enter become the font's typographic names. The Windows names follow the usual rule: Regular, Italic, Bold and Bold Italic share the family name, and any other weight is its own family in older apps ("Badhouse Light" / Regular). The selection flags, the weight and width classes, and the classification fields (OS/2 family class and PANOSE) are set to match. Checksums are recomputed, and a digital signature, which would no longer be valid, is removed.
+- **The PostScript name stays the same** unless you tick **Also change the PostScript name**. Documents refer to fonts by it, so changing it makes apps ask to replace the font. WBFonts remembers every font's old names, so Activate fonts for document and the Adobe plug-ins still find it. The PostScript name of an OpenType PS (CFF) font is never changed, because its outlines carry the name too.
+- **Files move to match.** A font in the vault moves to its new family's folder. A font kept in place moves to a folder named after the new family when its folder was named after the old one, and is renamed when its file was named after the font. Untick **Move and rename the files to match** to leave them where they are.
+- **Active fonts** are turned off, changed and turned back on. Close documents that use them first. Adobe apps may need restarting to show the new names.
+- **Nothing is lost.** The first time a file is corrected, WBFonts keeps the original in the vault's `.originals` folder. **Put back the original font…** restores it, byte for byte, under its original name and folder. The **Corrected fonts** smart set lists every corrected font, and a pencil after the name marks it.
+
+**Move to family** (right-click) is the quick way to regroup fonts. Choose a family to merge the selection into it, **New family…** to split fonts out, or **Rename the … family…** to rename every style of a family in your libraries. When fonts move into a family their name starts with, the rest of the old name becomes their style ("Badhouse Light" into "Badhouse" makes it "Light").
+
+Only fonts in your own libraries can be corrected. Windows, Adobe and Google fonts belong to their services, so WBFonts leaves them as they are; add a copy of a Google family to one of your libraries to correct it. PostScript Type 1 fonts need converting to OpenType first (**Clean up PostScript fonts…**), and a variable font's styles are named inside it, so only its family and foundry can be corrected. Check that each font's licence lets you modify it.
+
+**Classify as** on its own changes only WBFonts' classification and leaves the file alone. A classification you choose is kept by the font's content, so it survives the font being read again.
+
 ### Fonts for Adobe documents
 
 **File › Activate fonts for document…** (or drop the file on the window) reads the fonts an InDesign, Illustrator, Photoshop, PDF or EPS file uses and activates the ones in your libraries before you open it, so the app shows no Missing Fonts dialog.
@@ -250,6 +269,10 @@ wbfonts-cli adobe [TEXT]                         Adobe Fonts synced by Creative 
 wbfonts-cli google refresh | search TEXT | install FAMILY [--activate] [--permanent] | remove FAMILY
 wbfonts-cli import-monotype [--vault PATH] [--copy]
 wbfonts-cli relink FOLDER [--library NAME] [--loose] [--dry-run]
+wbfonts-cli fix TEXT|--id 1,2 [--family X] [--style X] [--weight N] [--width 1-9] [--italic yes|no] [--foundry X] [--class X]
+            [--ps-name] [--keep-place] [--keep-styles] [--yes]
+                                                 correct fonts in their files (shows the plan without --yes)
+wbfonts-cli unfix TEXT|--id 1,2                  put back the original files of corrected fonts
 wbfonts-cli collect TEXT|--id 1,2|--library NAME --to FOLDER [--name NAME] [--zip]
 wbfonts-cli archive create FILE [--include-in-place] | archive restore FILE
 wbfonts-cli system-fonts list | off FILE... | on FILE... | restore-all
@@ -274,6 +297,7 @@ Finding similar fonts and the glyph browser need the app, since they draw the fo
 | Vault | `%LOCALAPPDATA%\WBFonts\Vault\`; for a `.wbfonts` file, "<name> Vault" beside it |
 | Which database is open, and recent ones | `%LOCALAPPDATA%\WBFonts\catalogues.json` |
 | Downloaded Google families | `%LOCALAPPDATA%\WBFonts\Vault\Google Fonts\` |
+| Originals of corrected fonts | `%LOCALAPPDATA%\WBFonts\Vault\.originals\` |
 | Backups made by a restore | `%LOCALAPPDATA%\WBFonts\Backup-<date>\` |
 | Windows fonts turned off | Registry: `SOFTWARE\WarmButter\WBFonts\Windows fonts turned off` (HKLM for all-users fonts, HKCU for yours) |
 | Start at sign-in | Registry: `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, value `WBFonts` |
@@ -328,6 +352,7 @@ The icon is drawn by `src/WBFonts.App/assets/make-icon.ps1`, which mirrors `WBFo
 - **A font belongs to one library.** Use sets to group fonts across a library.
 - **Fonts Suitcase turned off in Windows** are recorded in Suitcase's own list. WBFonts does not read it, so it will not show or restore them.
 - **The protected Windows fonts** are a built-in list of file-name prefixes: conservative rather than exact.
-- **Classifications are a first guess** from the font's names and flags, not from its shapes; change them per font.
+- **Classifications are a first guess** from the font's names and flags, not from its shapes; change them per font with Classify as or Correct details.
+- **Correcting a font replaces its localised names** (a family name in Japanese, say) with the one you enter, and keeps only English for the names it changes.
 - **Similar fonts** compares Latin letters, so symbol fonts and fonts without them are left out.
 - **Windows only.**

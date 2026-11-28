@@ -114,6 +114,7 @@ public sealed class FaceItem(FaceRow row, string libraryName)
     public bool IsLink { get; init; }
     public System.Windows.Visibility LinkVisibility => IsLink ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
     public string LinkTip => $"Linked from {Library}. The font stays there; this library only refers to it.";
+    public System.Windows.Visibility CorrectedVisibility => Row.Corrected ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
     public System.Windows.Visibility FavoriteVisibility => Row.Favorite ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
     /// <summary>Styles listed under a family heading are indented.</summary>
     public System.Windows.Thickness NameMargin => new(Group is null ? 2 : 16, 0, 12, 0);

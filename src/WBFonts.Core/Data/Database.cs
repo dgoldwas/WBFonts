@@ -12,7 +12,7 @@ namespace WBFonts.Core.Data;
 /// </summary>
 public sealed class Database : IDisposable
 {
-    public const int SchemaVersion = 4;
+    public const int SchemaVersion = 5;
     private readonly SqliteConnection _db;
     private readonly object _gate = new();
 
@@ -107,6 +107,14 @@ public sealed class Database : IDisposable
                 family TEXT PRIMARY KEY COLLATE NOCASE, category TEXT NOT NULL, style_count INTEGER NOT NULL,
                 subsets TEXT NOT NULL, popularity INTEGER NOT NULL, last_modified TEXT NOT NULL,
                 is_variable INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID;
+            CREATE TABLE IF NOT EXISTS file_original(
+                file_id INTEGER PRIMARY KEY REFERENCES font_file(id) ON DELETE CASCADE,
+                original_path TEXT NOT NULL, backup_path TEXT NOT NULL, original_fingerprints TEXT NOT NULL, made TEXT NOT NULL) WITHOUT ROWID;
+            CREATE TABLE IF NOT EXISTS face_alias(
+                id INTEGER PRIMARY KEY, face_id INTEGER NOT NULL REFERENCES face(id) ON DELETE CASCADE,
+                ps_name TEXT NOT NULL, family TEXT NOT NULL, gdi_family TEXT NOT NULL, style TEXT NOT NULL, full_name TEXT NOT NULL);
+            CREATE INDEX IF NOT EXISTS face_alias_face_idx ON face_alias(face_id);
+            CREATE TABLE IF NOT EXISTS class_fix(fingerprint TEXT PRIMARY KEY, classification TEXT NOT NULL) WITHOUT ROWID;
             """);
         if (Scalar<long>("SELECT COUNT(*) FROM smart_set") == 0)
         {
@@ -116,8 +124,13 @@ public sealed class Database : IDisposable
             AddSmartSet("Recently added", new FaceQuery { AddedWithinDays = 30 }, true);
             AddSmartSet("Duplicates", new FaceQuery { DuplicatesOnly = true }, true);
             AddSmartSet("Problem fonts", new FaceQuery { ProblemsOnly = true }, true);
+            AddSmartSet("Corrected fonts", new FaceQuery { CorrectedOnly = true }, true);
         }
-        else if (version < 3) UpgradeToVersion3();
+        else
+        {
+            if (version < 3) UpgradeToVersion3();
+            if (version < 5) AddSmartSet("Corrected fonts", new FaceQuery { CorrectedOnly = true }, true);
+        }
         Exec($"PRAGMA user_version={SchemaVersion}");
     }
 
@@ -307,10 +320,88 @@ public sealed class Database : IDisposable
                     RETURNING id
                     """, fileId, f.FaceIndex, f.FaceCount, libraryId, f.PostScriptName, f.Family, f.Style, f.FullName, f.GdiFamily,
                     f.Version, f.Foundry, Truncate(f.Designer, 200), Truncate(f.Copyright, 500), (int)f.Format, f.IsVariable, f.IsItalic,
-                    f.IsMonospace, f.IsSymbol, f.Weight, f.Width, f.GlyphCount, f.Fingerprint, Classifier.Classify(f), now, sourceId, externalState));
+                    f.IsMonospace, f.IsSymbol, f.Weight, f.Width, f.GlyphCount, f.Fingerprint, ClassificationFor(f), now, sourceId, externalState));
             }
         });
         return ids;
+    }
+
+    /// <summary>A classification the user chose for this font's content, or the first guess from its names.</summary>
+    private string ClassificationFor(FontFaceInfo f) =>
+        (f.Fingerprint.Length > 0 ? Scalar<string?>("SELECT classification FROM class_fix WHERE fingerprint=@p0", f.Fingerprint) : null)
+        ?? Classifier.Classify(f);
+
+    /// <summary>
+    /// Re-reads a file's faces after the file was rewritten (and perhaps moved): the path and every value read from the font are
+    /// replaced, while each face keeps its id, library, sets, tags, favourite, note, classification and activation.
+    /// </summary>
+    public void ReplaceFileFaces(long fileId, string newPath, IReadOnlyList<FontFaceInfo> faces)
+    {
+        InTransaction(() =>
+        {
+            int count = Scalar<int>("SELECT COUNT(*) FROM face WHERE file_id=@p0", fileId);
+            if (count != faces.Count) throw new InvalidOperationException("The corrected file holds a different number of fonts.");
+            var info = new FileInfo(newPath);
+            Exec("UPDATE font_file SET path=@p1, size=@p2, modified=@p3, missing=0 WHERE id=@p0", fileId, newPath,
+                info.Exists ? info.Length : 0, info.Exists ? info.LastWriteTimeUtc.ToString("o", CultureInfo.InvariantCulture) : "");
+            foreach (var f in faces)
+                Exec("""
+                    UPDATE face SET ps_name=@p2, family=@p3, style=@p4, full_name=@p5, gdi_family=@p6, version=@p7, foundry=@p8,
+                        designer=@p9, copyright=@p10, format=@p11, is_variable=@p12, is_italic=@p13, is_monospace=@p14, is_symbol=@p15,
+                        weight=@p16, width=@p17, glyph_count=@p18, fingerprint=@p19
+                    WHERE file_id=@p0 AND face_index=@p1
+                    """, fileId, f.FaceIndex, f.PostScriptName, f.Family, f.Style, f.FullName, f.GdiFamily, f.Version, f.Foundry,
+                    Truncate(f.Designer, 200), Truncate(f.Copyright, 500), (int)f.Format, f.IsVariable, f.IsItalic, f.IsMonospace, f.IsSymbol,
+                    f.Weight, f.Width, f.GlyphCount, f.Fingerprint);
+        });
+    }
+
+    // ---- corrected files ------------------------------------------------------
+
+    public FileOriginal? GetOriginal(long fileId) => Query(
+        "SELECT file_id, original_path, backup_path, original_fingerprints, made FROM file_original WHERE file_id=@p0",
+        r => new FileOriginal(r.GetInt64(0), r.GetString(1), r.GetString(2), r.GetString(3).Split('+', StringSplitOptions.RemoveEmptyEntries),
+            DateTime.Parse(r.GetString(4), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind)), fileId).FirstOrDefault();
+
+    public void AddOriginal(long fileId, string originalPath, string backupPath, IEnumerable<string> fingerprints) =>
+        Exec("INSERT OR IGNORE INTO file_original(file_id, original_path, backup_path, original_fingerprints, made) VALUES(@p0,@p1,@p2,@p3,@p4)",
+            fileId, originalPath, backupPath, string.Join("+", fingerprints), Now());
+
+    public void DeleteOriginal(long fileId) => InTransaction(() =>
+    {
+        Exec("DELETE FROM file_original WHERE file_id=@p0", fileId);
+        Exec("DELETE FROM face_alias WHERE face_id IN (SELECT id FROM face WHERE file_id=@p0)", fileId);
+    });
+
+    /// <summary>Remembers the names a face had before a correction. A name already remembered for it is not added twice.</summary>
+    public void AddAlias(FaceAlias a) => Exec("""
+        INSERT INTO face_alias(face_id, ps_name, family, gdi_family, style, full_name)
+        SELECT @p0,@p1,@p2,@p3,@p4,@p5 WHERE NOT EXISTS (
+            SELECT 1 FROM face_alias WHERE face_id=@p0 AND ps_name=@p1 AND family=@p2 AND gdi_family=@p3 AND style=@p4)
+        """, a.FaceId, a.PostScriptName, a.Family, a.GdiFamily, a.Style, a.FullName);
+
+    public IReadOnlyList<FaceAlias> GetAliases() => Query("SELECT face_id, ps_name, family, gdi_family, style, full_name FROM face_alias",
+        r => new FaceAlias(r.GetInt64(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetString(5)));
+
+    /// <summary>The content fingerprints corrected files had before they were corrected, with the face now holding each.</summary>
+    public IReadOnlyDictionary<string, long> GetOriginalFingerprints()
+    {
+        var result = new Dictionary<string, long>(StringComparer.Ordinal);
+        foreach (var (fileId, prints) in Query("SELECT file_id, original_fingerprints FROM file_original", r => (r.GetInt64(0), r.GetString(1))))
+        {
+            var faces = Query("SELECT id FROM face WHERE file_id=@p0 ORDER BY face_index", r => r.GetInt64(0), fileId);
+            var list = prints.Split('+', StringSplitOptions.RemoveEmptyEntries);
+            for (int i = 0; i < list.Length && i < faces.Count; i++) result.TryAdd(list[i], faces[i]);
+        }
+        return result;
+    }
+
+    /// <summary>Moves a hand-set classification from a font's old content to its new content, after the file was rewritten.</summary>
+    public void CarryClassification(string oldFingerprint, string newFingerprint)
+    {
+        if (oldFingerprint.Length == 0 || newFingerprint.Length == 0 || oldFingerprint == newFingerprint) return;
+        Exec("INSERT OR REPLACE INTO class_fix(fingerprint, classification) SELECT @p1, classification FROM class_fix WHERE fingerprint=@p0",
+            oldFingerprint, newFingerprint);
     }
 
     private static string Truncate(string s, int max) => s.Length <= max ? s : s[..max];
@@ -381,9 +472,20 @@ public sealed class Database : IDisposable
 
     public void SetComment(long faceId, string comment) => Exec("UPDATE face SET comment=@p1 WHERE id=@p0", faceId, comment);
 
-    public void SetClassification(IReadOnlyCollection<long> faceIds, string classification)
+    /// <summary>
+    /// Sets the classification of faces. With <paramref name="remember"/> it is also kept by the fonts' content, so it
+    /// survives the font being read again (an updated Windows or Adobe font, removing and adding it, a correction).
+    /// </summary>
+    public void SetClassification(IReadOnlyCollection<long> faceIds, string classification, bool remember = true)
     {
-        if (faceIds.Count > 0) Exec($"UPDATE face SET classification=@p0 WHERE id IN ({In(faceIds)})", classification);
+        if (faceIds.Count == 0) return;
+        InTransaction(() =>
+        {
+            Exec($"UPDATE face SET classification=@p0 WHERE id IN ({In(faceIds)})", classification);
+            if (remember)
+                Exec($"INSERT OR REPLACE INTO class_fix(fingerprint, classification) SELECT DISTINCT fingerprint, @p0 FROM face WHERE id IN ({In(faceIds)}) AND fingerprint<>''",
+                    classification);
+        });
     }
 
     public void MoveFacesToLibrary(IReadOnlyCollection<long> faceIds, long libraryId)
@@ -402,7 +504,8 @@ public sealed class Database : IDisposable
         f.id, f.file_id, f.library_id, ff.path, ff.companion_path, f.face_index, ff.storage, ff.activation, ff.missing,
         f.ps_name, f.family, f.style, f.full_name, f.gdi_family, f.version, f.foundry, f.designer, f.copyright, f.format,
         f.face_count, f.is_variable, f.is_italic, f.is_monospace, f.is_symbol, f.weight, f.width, f.glyph_count,
-        f.fingerprint, f.classification, f.favorite, f.comment, f.date_added, f.source_id, f.external_state
+        f.fingerprint, f.classification, f.favorite, f.comment, f.date_added, f.source_id, f.external_state,
+        EXISTS(SELECT 1 FROM file_original o WHERE o.file_id=f.file_id)
         """;
 
     private static FaceRow MapFace(SqliteDataReader r) => new()
@@ -417,7 +520,7 @@ public sealed class Database : IDisposable
         Weight = r.GetInt32(24), Width = r.GetInt32(25), GlyphCount = r.GetInt32(26), Fingerprint = r.GetString(27),
         Classification = r.GetString(28), Favorite = r.GetBoolean(29), Comment = r.GetString(30),
         DateAdded = DateTime.Parse(r.GetString(31), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),
-        SourceId = r.GetString(32), ExternalState = r.GetString(33),
+        SourceId = r.GetString(32), ExternalState = r.GetString(33), Corrected = r.GetBoolean(34),
     };
 
     public FaceRow? GetFace(long id) =>
@@ -464,6 +567,7 @@ public sealed class Database : IDisposable
         if (q.AddedWithinDays is int days)
             where.Add($"f.date_added>={P(DateTime.UtcNow.AddDays(-days).ToString("o", CultureInfo.InvariantCulture))}");
         if (q.ProblemsOnly) where.Add("ff.missing=1");
+        if (q.CorrectedOnly) where.Add("f.file_id IN (SELECT file_id FROM file_original)");
         if (q.DuplicatesOnly)
             where.Add($"""
                 f.ps_name COLLATE NOCASE IN (

@@ -63,7 +63,8 @@ public sealed class RelinkService(Database db, LibraryService library, Activatio
                 if (string.Equals(hit.Path, first.FilePath, StringComparison.OrdinalIgnoreCase)) alreadyThere++;
                 else exact.Add(new RelinkMatch(first.FileId, first.DisplayName, first.FilePath, hit.Path, hit.Companion));
             }
-            else if (byName.TryGetValue(NameKey(first.PostScriptName, first.Version, first.Format, first.GlyphCount), out hit))
+            // A corrected font's name and version still match its uncorrected original, which would undo the correction.
+            else if (!first.Corrected && byName.TryGetValue(NameKey(first.PostScriptName, first.Version, first.Format, first.GlyphCount), out hit))
             {
                 if (string.Equals(hit.Path, first.FilePath, StringComparison.OrdinalIgnoreCase)) alreadyThere++;
                 else loose.Add(new RelinkMatch(first.FileId, first.DisplayName, first.FilePath, hit.Path, hit.Companion));
