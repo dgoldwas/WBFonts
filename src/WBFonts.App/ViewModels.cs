@@ -160,7 +160,7 @@ public sealed class FaceItem(FaceRow row, string libraryName)
     public bool CanToggle => !Row.IsReadOnly && !Row.Missing;
     public string StateTip => Row.Storage switch
     {
-        StorageKind.Adobe => "Adobe Creative Cloud controls this font; switch it on or off in Creative Cloud",
+        StorageKind.Adobe => "Adobe Creative Cloud controls this font; right-click it and choose Deactivate in Adobe Fonts to switch it off on fonts.adobe.com",
         StorageKind.System => "Installed in Windows; use \"Turn off in Windows\" to switch it off",
         _ => Row.Missing ? "The font file is missing" : Row.IsActive ? "Click to deactivate" : "Click to activate until you sign out or restart",
     };

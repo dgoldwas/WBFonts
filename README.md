@@ -184,6 +184,8 @@ Fonts synced by Creative Cloud appear under **Adobe Fonts**, split into:
 
 WBFonts watches the sync folder and updates itself when you activate or deactivate fonts in Creative Cloud. It never copies, exports, collects or activates Adobe's files; their licence keeps them inside Creative Cloud.
 
+**Deactivate in Adobe Fonts…** (right-click, the state dot, or **Deactivate**) opens the family's page on fonts.adobe.com, where you deactivate it. Only Adobe can switch its fonts off, through your account. Creative Cloud then removes the font from this PC and WBFonts updates by itself. Each family opens once, and more than four families open your fonts list on fonts.adobe.com instead of a tab each.
+
 ### Windows fonts off and on
 
 Right-click fonts under **Windows Fonts** and choose **Turn off in Windows…**.

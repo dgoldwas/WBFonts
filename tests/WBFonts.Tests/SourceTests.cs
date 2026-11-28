@@ -171,6 +171,34 @@ public class AdobeFontsTests
     }
 
     [Fact]
+    public void Deactivating_in_Adobe_Fonts_opens_each_family_page_once()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "wbfonts-tests", Guid.NewGuid().ToString("N"));
+        string sync = MakeSyncRoot(root);
+        File.WriteAllBytes(Path.Combine(sync, "r", "102"), TestFont.Build("Adobe Example", "Black", "AdobeExample-Black", filler: 2));
+        File.WriteAllBytes(Path.Combine(sync, "r", "303"), TestFont.Build("Adobe Evil", "Regular", "AdobeEvil-Regular", filler: 3));
+        string manifest = Path.Combine(sync, "c", "entitlements.xml");
+        File.WriteAllText(manifest, File.ReadAllText(manifest).Replace("</fonts>", """
+              <font><id>102</id><properties><familyName>Example Pro</familyName><variationName>Black</variationName>
+                <familyURL>https://fonts.adobe.com/fonts/example-pro</familyURL></properties></font>
+              <font><id>303</id><properties><familyName>Evil</familyName><familyURL>https://fonts.adobe.com.example.net/x</familyURL></properties></font>
+            </fonts>
+            """));
+        using var t = new TestEngine(sync);
+        t.Engine.AdobeFonts.Refresh();
+        var faces = t.Engine.Database.GetFaces(new FaceQuery { LibraryKind = LibraryKind.Adobe }).OrderBy(f => f.SourceId).ToList();
+
+        var pages = t.Engine.AdobeFonts.FamilyPages(faces);
+
+        // Two styles of one family open its page once; a font with no page, or a page off fonts.adobe.com, gets My Adobe Fonts.
+        Assert.Equal(new[] { "https://fonts.adobe.com/fonts/example-pro", AdobeFontsSource.MyFontsPage }, pages.Select(p => p.Url));
+        Assert.Equal("Example Pro", pages[0].Family);
+        Assert.False(AdobeFontsSource.IsAdobeFontsUrl("http://fonts.adobe.com/fonts/x"));
+        Assert.False(AdobeFontsSource.IsAdobeFontsUrl("https://evil@fonts.adobe.com/x"));
+        Assert.True(AdobeFontsSource.IsAdobeFontsUrl("https://fonts.adobe.com/fonts/proxima-nova"));
+    }
+
+    [Fact]
     public void Synced_fonts_appear_read_only_with_their_adobe_state()
     {
         string root = Path.Combine(Path.GetTempPath(), "wbfonts-tests", Guid.NewGuid().ToString("N"));

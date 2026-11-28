@@ -54,6 +54,33 @@ public sealed class AdobeFontsSource(Database db, string? syncRoot = null)
         return result;
     }
 
+    /// <summary>Your fonts on fonts.adobe.com, where every synced family can be deactivated.</summary>
+    public const string MyFontsPage = "https://fonts.adobe.com/my_fonts";
+
+    /// <summary>
+    /// The fonts.adobe.com family pages of the given Adobe fonts, one per family, in order, from Creative Cloud's manifest.
+    /// Creative Cloud only lets you deactivate a font there; WBFonts never changes what it syncs. A font whose page isn't
+    /// known gets <see cref="MyFontsPage"/>. Only addresses on fonts.adobe.com are returned.
+    /// </summary>
+    public IReadOnlyList<(string Family, string Url)> FamilyPages(IEnumerable<FaceRow> faces)
+    {
+        var manifest = ReadManifest();
+        var pages = new List<(string, string)>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var face in faces.Where(f => f.Storage == StorageKind.Adobe))
+        {
+            string url = manifest.TryGetValue(face.SourceId.Length > 0 ? face.SourceId : Path.GetFileName(face.FilePath), out var e)
+                         && IsAdobeFontsUrl(e.FamilyUrl) ? e.FamilyUrl : MyFontsPage;
+            if (seen.Add(url)) pages.Add((url == MyFontsPage ? "" : face.Family, url));
+        }
+        return pages;
+    }
+
+    /// <summary>Whether an address is a page on fonts.adobe.com, so a changed manifest can't send WBFonts anywhere else.</summary>
+    public static bool IsAdobeFontsUrl(string url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps
+        && uri.Host.Equals("fonts.adobe.com", StringComparison.OrdinalIgnoreCase) && uri.UserInfo.Length == 0 && uri.IsDefaultPort;
+
     public SourceRefresh Refresh()
     {
         if (!IsAvailable)

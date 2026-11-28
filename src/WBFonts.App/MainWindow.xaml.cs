@@ -765,8 +765,10 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         // A downloaded Google font can be deactivated, and so deleted, even when it isn't active.
         var google = sel.Count > 0 ? GoogleLibraryIds() : new HashSet<long>();
         bool anyGoogle = sel.Any(f => google.Contains(f.Row.LibraryId));
-        DeactivateButton.IsEnabled = anyGoogle || sel.Any(f => !f.Row.IsReadOnly && f.Row.IsActive);
-        DeactivateButton.ToolTip = anyGoogle ? "Deactivate, and delete the downloaded Google Fonts files (Ctrl+K)" : "Deactivate (Ctrl+K)";
+        bool anyAdobe = sel.Any(f => f.Row.Storage == StorageKind.Adobe);
+        DeactivateButton.IsEnabled = anyGoogle || anyAdobe || sel.Any(f => !f.Row.IsReadOnly && f.Row.IsActive);
+        DeactivateButton.ToolTip = (anyGoogle ? "Deactivate, and delete the downloaded Google Fonts files" : "Deactivate")
+            + (anyAdobe ? ". Adobe fonts open on fonts.adobe.com, where you deactivate them" : "") + " (Ctrl+K)";
     }
 
     private void OnFaceDoubleClick(object sender, MouseButtonEventArgs e)
@@ -845,7 +847,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             DetailDeactivate.IsEnabled = managed.Any(f => f.Row.IsActive);
             int controlled = sel.Count(f => f.Row.IsReadOnly);
             DetailControlNote.Visibility = controlled > 0 ? Visibility.Visible : Visibility.Collapsed;
-            DetailControlNote.Text = sel.All(f => f.Row.Storage == StorageKind.Adobe) ? "Adobe Creative Cloud controls these fonts. Switch them on or off in Creative Cloud."
+            DetailControlNote.Text = sel.All(f => f.Row.Storage == StorageKind.Adobe) ? "Adobe Creative Cloud controls these fonts. Deactivate (Ctrl+K) opens them on fonts.adobe.com, where you switch them off."
                 : sel.All(f => f.Row.Storage == StorageKind.System) ? "Windows controls these fonts. Use \u201cTurn off in Windows\u201d in the \u2026 menu to switch them off."
                 : controlled > 0 ? $"{controlled:N0} of these are Windows or Adobe fonts, which WBFonts does not switch on or off." : "";
             DetailFamilyLink.Visibility = families.Count == 1 ? Visibility.Visible : Visibility.Collapsed;
@@ -950,6 +952,17 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         if (sender is not FrameworkElement dot) return;
         var faces = dot.DataContext switch { FaceItem f => new List<FaceItem> { f }, FamilyGroup g => g.Faces.ToList(), _ => new List<FaceItem>() };
         var managed = faces.Where(f => !f.Row.IsReadOnly && !f.Row.Missing).ToList();
+        var adobe = faces.Where(f => f.Row.Storage == StorageKind.Adobe).Select(f => f.Row).ToList();
+        if (managed.Count == 0 && adobe.Count > 0)
+        {
+            // Creative Cloud controls Adobe fonts; the way to switch them off is the user's Adobe Fonts account.
+            var adobeMenu = new ContextMenu { PlacementTarget = dot, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+            var item = new MenuItem { Header = "Deactivate in Adobe Fonts…", ToolTip = "Open the family on fonts.adobe.com to deactivate it; Creative Cloud then removes it from this PC" };
+            item.Click += (_, _) => OpenAdobeFontsPages(adobe);
+            adobeMenu.Items.Add(item);
+            adobeMenu.IsOpen = true;
+            return;
+        }
         if (managed.Count == 0)
         {
             ShowStatus(faces.Any(f => f.Row.Missing) ? "The font file is missing, so it cannot be activated. Relink it or check Problem fonts."
@@ -1013,7 +1026,43 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private void OnDeactivateAll(object sender, RoutedEventArgs e) => DeactivateAll();
 
     private void Activate(ActivationMode mode) => ActivateIds(Selected.Where(f => !f.Row.IsReadOnly).Select(f => f.Id).ToList(), mode);
-    private void Deactivate() => DeactivateIds(Selected.Where(f => !f.Row.IsReadOnly).Select(f => f.Id).ToList());
+    private void Deactivate()
+    {
+        var sel = Selected;
+        DeactivateIds(sel.Where(f => !f.Row.IsReadOnly).Select(f => f.Id).ToList());
+        // Adobe fonts are switched off in the user's Adobe Fonts account; Creative Cloud then syncs the change here.
+        var adobe = sel.Where(f => f.Row.Storage == StorageKind.Adobe).Select(f => f.Row).ToList();
+        if (adobe.Count > 0) OpenAdobeFontsPages(adobe);
+    }
+
+    private void OnDeactivateInAdobe(object sender, RoutedEventArgs e) =>
+        OpenAdobeFontsPages(Selected.Where(f => f.Row.Storage == StorageKind.Adobe).Select(f => f.Row).ToList());
+
+    /// <summary>
+    /// Opens the families' pages on fonts.adobe.com, where Adobe lets you deactivate them; WBFonts can't switch Adobe fonts
+    /// off itself. More than a few families open the My Adobe Fonts page instead of a tab for each. The list follows by itself
+    /// once Creative Cloud has synced the change.
+    /// </summary>
+    private void OpenAdobeFontsPages(IReadOnlyList<FaceRow> faces)
+    {
+        if (faces.Count == 0) return;
+        var pages = _engine.AdobeFonts.FamilyPages(faces);
+        const int MaxTabs = 4;
+        var open = pages.Count > MaxTabs ? new[] { ("", Core.Sources.AdobeFontsSource.MyFontsPage) } : pages.ToArray();
+        foreach (var (_, url) in open)
+        {
+            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true }); }
+            catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+            {
+                Msg.Show(this, $"WBFonts couldn't open your browser:\n\n{url}", "Deactivate in Adobe Fonts", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+        }
+        var named = open.Select(p => p.Item1).Where(n => n.Length > 0).ToList();
+        string where = named.Count == 0 ? "your fonts on fonts.adobe.com"
+            : named.Count == 1 ? $"{named[0]} on fonts.adobe.com" : $"{string.Join(", ", named)} on fonts.adobe.com";
+        ShowStatus($"Opened {where}. Deactivate there; Creative Cloud then removes the fonts from this PC and WBFonts updates by itself.");
+    }
 
     private async void ActivateIds(List<long> ids, ActivationMode mode)
     {
@@ -1595,6 +1644,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         var windowsFonts = Selected.Where(f => f.Row.Storage == StorageKind.System).ToList();
         WindowsOffItem.Visibility = windowsFonts.Any(f => f.Row.IsActive) ? Visibility.Visible : Visibility.Collapsed;
         WindowsOnItem.Visibility = windowsFonts.Any(f => !f.Row.IsActive) ? Visibility.Visible : Visibility.Collapsed;
+        AdobeOffItem.Visibility = Selected.Any(f => f.Row.Storage == StorageKind.Adobe) ? Visibility.Visible : Visibility.Collapsed;
         var google = _db.GetLibraries().Where(l => l.Kind == LibraryKind.Google).Select(l => l.Id).ToHashSet();
         DeleteFilesItem.IsEnabled = Selected.Any(f => LibraryService.CanDelete(f.Row, google));
 

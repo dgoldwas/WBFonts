@@ -618,6 +618,8 @@
                 <MenuItem x:Name="CleanUpPostScriptItem" Header="Clean up PostScript fonts…" Click="OnCleanUpPostScript"
                           ToolTip="Retire the selected PostScript fonts that have an OpenType or TrueType copy, and convert the others" />
                 <MenuItem x:Name="WindowsOffItem" Header="Turn off in Windows…" Click="OnWindowsFontsOff" />
+                <MenuItem x:Name="AdobeOffItem" Header="Deactivate in Adobe Fonts…" Click="OnDeactivateInAdobe"
+                          ToolTip="Open the family on fonts.adobe.com to deactivate it; Creative Cloud then removes it from this PC" />
                 <MenuItem x:Name="WindowsOnItem" Header="Turn back on in Windows" Click="OnWindowsFontsOn" />
                 <Separator />
                 <MenuItem Header="Show file in Explorer" Click="OnReveal" />

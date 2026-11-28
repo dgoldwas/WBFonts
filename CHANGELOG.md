@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026.11.28.17 — 2026-11-28
+
+### Added
+
+- **Deactivate in Adobe Fonts.** Right-click an Adobe font and choose **Deactivate in Adobe Fonts…**, click its state dot, or press **Deactivate** (Ctrl+K). WBFonts opens the family's page on fonts.adobe.com, where you deactivate it. Only Adobe can switch its fonts off, through your account. Creative Cloud then removes the font from this PC, and WBFonts updates by itself. Each family opens once, and selecting more than four families opens your fonts list on fonts.adobe.com instead of a tab for each. Page addresses come from Creative Cloud's list of synced fonts, and only pages on fonts.adobe.com are opened.
+
 ## 2026.11.28.16 — 2026-11-28
 
 ### Changed
