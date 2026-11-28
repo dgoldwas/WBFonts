@@ -116,6 +116,15 @@ public sealed class FaceItem(FaceRow row, string libraryName)
     public string LinkTip => $"Linked from {Library}. The font stays there; this library only refers to it.";
     public System.Windows.Visibility CorrectedVisibility => Row.Corrected ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
     public System.Windows.Visibility FavoriteVisibility => Row.Favorite ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
+    /// <summary>
+    /// In Duplicates, where the font's other copies are ("Also in Adobe Fonts"), so a twin hidden by the source filter
+    /// is still named. Empty elsewhere.
+    /// </summary>
+    public string DuplicateNote => DuplicateLibraries.Count == 0 ? "" : "Also in " + string.Join(", ", DuplicateLibraries);
+    public IReadOnlyList<string> DuplicateLibraries { get; set; } = Array.Empty<string>();
+    /// <summary>Every other copy: where it is, its version and its file.</summary>
+    public string DuplicateTip { get; set; } = "";
+    public System.Windows.Visibility DuplicateVisibility => DuplicateLibraries.Count > 0 ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
     /// <summary>Styles listed under a family heading are indented.</summary>
     public System.Windows.Thickness NameMargin => new(Group is null ? 2 : 16, 0, 12, 0);
 
@@ -211,9 +220,13 @@ public sealed class FamilyGroup(string name, IReadOnlyList<FaceItem> faces) : IN
             int active = Faces.Count(f => f.Row.IsActive);
             return $"{Faces.Count:N0} {(Faces.Count == 1 ? "style" : "styles")}"
                    + (active == 0 ? "" : active == Faces.Count ? " · all active" : $" · {active:N0} active")
-                   + (Faces.All(f => f.IsLink) ? $" · linked from {Faces[0].Library}" : "");
+                   + (Faces.All(f => f.IsLink) ? $" · linked from {Faces[0].Library}" : "")
+                   + (DuplicateLibraries.Length > 0 ? " · also in " + DuplicateLibraries : "");
         }
     }
+
+    /// <summary>In Duplicates, where the family's styles have other copies.</summary>
+    private string DuplicateLibraries => Joined(Faces.SelectMany(f => f.DuplicateLibraries.Select(l => System.Text.RegularExpressions.Regex.Replace(l, @" \(\d+\)$", ""))));
 
     private static string Joined(IEnumerable<string> values) =>
         string.Join(", ", values.Where(v => v.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase));

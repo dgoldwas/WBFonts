@@ -408,6 +408,28 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         if (_node.Kind == NavKind.GoogleCatalogue) LoadGoogleCatalogue(); else LoadFaces();
     }
 
+    /// <summary>
+    /// Names where each duplicate's other copies are (every source, whatever the Show filter hides), with a tooltip
+    /// listing each copy, so a font whose twin is in Adobe Fonts or Windows doesn't look like it has none.
+    /// </summary>
+    private void NoteDuplicates(List<FaceItem> items, IReadOnlyDictionary<long, string> names)
+    {
+        var copies = _db.GetFaces(new FaceQuery { DuplicatesOnly = true })
+            .GroupBy(f => f.PostScriptName, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
+        foreach (var item in items)
+        {
+            if (!copies.TryGetValue(item.PostScriptName, out var all)) continue;
+            var others = all.Where(f => f.Id != item.Id).ToList();
+            if (others.Count == 0) continue;
+            string Where(FaceRow f) => names.GetValueOrDefault(f.LibraryId, "another library");
+            item.DuplicateLibraries = others.GroupBy(Where, StringComparer.OrdinalIgnoreCase)
+                .Select(g => g.Count() > 1 ? $"{g.Key} ({g.Count():N0})" : g.Key).ToList();
+            item.DuplicateTip = $"Fonts with the same PostScript name, {item.PostScriptName}, clash: only one of them can be active at a time.\n\n" +
+                string.Join("\n", others.Select(f => $"• {Where(f)}: {f.DisplayName}" + (f.Version.Length > 0 ? $", version {f.Version}" : "") +
+                    (f.Storage == StorageKind.Adobe ? " (synced by Creative Cloud)" : $"\n   {f.FilePath}")));
+        }
+    }
+
     private async void LoadFaces()
     {
         var node = _node;
@@ -454,7 +476,9 @@ public partial class MainWindow : Window, INotifyPropertyChanged
                         var keep = _db.GetFaces(narrow).Select(f => f.Id).ToHashSet();
                         found = found.Where(f => keep.Contains(f.Id));
                     }
-                    return found.Select(Item).ToList();
+                    var list = found.Select(Item).ToList();
+                    if (query.DuplicatesOnly) NoteDuplicates(list, names);
+                    return list;
                 }
                 // Closest first; the font being compared leads the list.
                 var ranked = _similarity.Similar(similarTo.Id, 200) ?? Array.Empty<(long FaceId, double Distance)>();

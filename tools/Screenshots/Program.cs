@@ -21,6 +21,7 @@ namespace WBFonts.Screenshots;
 ///   Screenshots folder-search DATAFOLDER OUTFOLDER SCANFOLDER  try Tools › Search folder for fonts on a folder
 ///   Screenshots correct-dialog DATAFOLDER OUTFOLDER  render the Correct details dialog
 ///   Screenshots google-previews DATAFOLDER OUTFOLDER  try the Google Fonts previews and the scroll bar
+///   Screenshots duplicates DATAFOLDER OUTFOLDER  Duplicates, with a second copy of one family in another library
 /// </summary>
 public static class Program
 {
@@ -34,8 +35,8 @@ public static class Program
         Environment.SetEnvironmentVariable("WBFONTS_DATA", data);
         if (args[0] == "build-demo") return BuildDemo(data).GetAwaiter().GetResult();
         bool folderSearch = args[0] == "folder-search" && args.Length >= 4;
-        bool correct = args[0] == "correct-dialog", google = args[0] == "google-previews";
-        if (args[0] != "shoot" && !folderSearch && !correct && !google || args.Length < 3) return 2;
+        bool correct = args[0] == "correct-dialog", google = args[0] == "google-previews", duplicates = args[0] == "duplicates";
+        if (args[0] != "shoot" && !folderSearch && !correct && !google && !duplicates || args.Length < 3) return 2;
 
         string output = Path.GetFullPath(args[2]);
         Directory.CreateDirectory(output);
@@ -49,6 +50,7 @@ public static class Program
                 if (folderSearch) await ShootFolderSearch(app, data, output, Path.GetFullPath(args[3]));
                 else if (correct) await ShootCorrectDialog(app, data, output);
                 else if (google) await ShootGooglePreviews(app, data, output);
+                else if (duplicates) await ShootDuplicates(app, data, output);
                 else await Shoot(app, data, output);
             }
             catch (Exception ex) { Console.Error.WriteLine(ex); exit = 1; }
@@ -362,6 +364,27 @@ public static class Program
     }
 
     /// <summary>The Correct details dialog for a few styles of one family, and for one font.</summary>
+    /// <summary>Duplicates with only your libraries shown, so each row has to say where its twin is.</summary>
+    static async Task ShootDuplicates(App.App app, string data, string output)
+    {
+        if (!app.OpenCatalogue(Path.Combine(data, CatalogueRegistry.DefaultFileName))) throw new InvalidOperationException("Could not open the catalogue");
+        var w = (MainWindow)Get(app, "_window")!;
+        w.Width = 1400; w.Height = 840;
+        await Wait(2000);
+        var engine = app.Engine!;
+        // A copy of one demo family in a second library makes duplicates of your own, beside any Windows or Adobe twins.
+        var faces = engine.Database.GetFaces(new FaceQuery { ManagedOnly = true });
+        var family = faces.Where(f => f.Storage == StorageKind.Vault).GroupBy(f => f.Family).First(g => g.Count() >= 2).ToList();
+        string copies = Path.Combine(data, "duplicate-copies");
+        foreach (var f in family) { Directory.CreateDirectory(copies); File.Copy(f.FilePath, Path.Combine(copies, Path.GetFileName(f.FilePath)), true); }
+        var other = engine.Database.GetLibraries().FirstOrDefault(l => l.Kind == LibraryKind.Local && l.Id != family[0].LibraryId) ?? engine.Database.CreateLibrary("Second");
+        engine.Library.Import(other.Id, new[] { copies }, copyToVault: false);
+        Call(w, "BuildNavigation");
+        SelectNav(w, "Duplicates");
+        await Wait(2500);
+        Console.WriteLine($"duplicates listed: {Field<ListView>(w, "FaceList").Items.Count}");        await Save(w, output, "duplicates.png", 500);
+    }
+
     static async Task ShootCorrectDialog(App.App app, string data, string output)
     {
         if (!app.OpenCatalogue(Path.Combine(data, CatalogueRegistry.DefaultFileName))) throw new InvalidOperationException("Could not open the catalogue");

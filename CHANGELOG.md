@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026.11.28.16 — 2026-11-28
+
+### Changed
+
+- **Duplicates says where each font's twin is.** A font is a duplicate when another font has the same PostScript name: in your libraries, in Windows, in Adobe Fonts or in Google Fonts. Each row now has a line under the name, such as "Also in Adobe Fonts" or "Also in Editorial, Windows Fonts". A family heading adds "also in …" after its styles. The tooltip lists every other copy with its version and file, and says that only one of them can be active at a time. The note names every copy, so a font whose twin is hidden by the Show filter (only Your libraries ticked, say) no longer looks like it has none.
+
 ## 2026.11.28.15 — 2026-11-28
 
 ### Changed

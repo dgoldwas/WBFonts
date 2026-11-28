@@ -130,7 +130,8 @@
     </DataTemplate>
     <DataTemplate x:Key="FaceNameCell">
       <Border Width="{Binding Width}" VerticalAlignment="Center">
-        <StackPanel DataContext="{Binding DataContext, RelativeSource={RelativeSource AncestorType=ItemsControl}}" Orientation="Horizontal" Margin="{Binding NameMargin}">
+        <StackPanel DataContext="{Binding DataContext, RelativeSource={RelativeSource AncestorType=ItemsControl}}" Margin="{Binding NameMargin}">
+        <StackPanel Orientation="Horizontal">
           <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"
                      MaxWidth="{Binding DataContext.NameTextMaxWidth, RelativeSource={RelativeSource AncestorType=Window}}" />
           <TextBlock Text="&#xE735;" FontFamily="{StaticResource Icons}" FontSize="11" Margin="6,0,0,0" VerticalAlignment="Center"
@@ -139,6 +140,11 @@
                      Foreground="{DynamicResource MutedBrush}" Visibility="{Binding LinkVisibility}" ToolTip="{Binding LinkTip}" />
           <TextBlock Text="&#xE70F;" FontFamily="{StaticResource Icons}" FontSize="11" Margin="6,0,0,0" VerticalAlignment="Center"
                      Foreground="{DynamicResource MutedBrush}" Visibility="{Binding CorrectedVisibility}" ToolTip="Corrected in WBFonts. The original file is kept." />
+        </StackPanel>
+          <!-- Duplicates: where the other copies are, even when the source filter hides them. -->
+          <TextBlock Text="{Binding DuplicateNote}" Visibility="{Binding DuplicateVisibility}" ToolTip="{Binding DuplicateTip}"
+                     Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="0,2,0,0" TextTrimming="CharacterEllipsis" HorizontalAlignment="Left"
+                     MaxWidth="{Binding DataContext.NameTextMaxWidth, RelativeSource={RelativeSource AncestorType=Window}}" />
         </StackPanel>
       </Border>
     </DataTemplate>
