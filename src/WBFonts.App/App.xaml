@@ -551,17 +551,23 @@
     </ControlTemplate>
 
     <ControlTemplate x:Key="MenuSubItem" TargetType="MenuItem">
-      <Border x:Name="Bd" CornerRadius="6" Background="Transparent" Height="32" Padding="12,0,10,0">
+      <Border x:Name="Bd" CornerRadius="6" Background="Transparent" Height="32" Padding="8,0,10,0">
         <Grid>
           <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="22" />
             <ColumnDefinition Width="*" />
             <ColumnDefinition Width="Auto" SharedSizeGroup="Gesture" />
           </Grid.ColumnDefinitions>
-          <ContentPresenter ContentSource="Header" RecognizesAccessKey="True" VerticalAlignment="Center" Margin="0,0,28,0" />
-          <TextBlock x:Name="Gesture" Grid.Column="1" Text="{TemplateBinding InputGestureText}" Foreground="{DynamicResource MutedBrush}" FontSize="12" VerticalAlignment="Center" />
+          <!-- A tick for checkable items that are on (columns shown, the field searched, the details panel). -->
+          <TextBlock x:Name="Check" FontFamily="{DynamicResource Icons}" FontSize="12" Text="&#xE73E;" VerticalAlignment="Center" Visibility="Hidden" />
+          <ContentPresenter Grid.Column="1" ContentSource="Header" RecognizesAccessKey="True" VerticalAlignment="Center" Margin="0,0,28,0" />
+          <TextBlock x:Name="Gesture" Grid.Column="2" Text="{TemplateBinding InputGestureText}" Foreground="{DynamicResource MutedBrush}" FontSize="12" VerticalAlignment="Center" />
         </Grid>
       </Border>
       <ControlTemplate.Triggers>
+        <Trigger Property="IsChecked" Value="True">
+          <Setter TargetName="Check" Property="Visibility" Value="Visible" />
+        </Trigger>
         <MultiTrigger>
           <MultiTrigger.Conditions>
             <Condition Property="IsHighlighted" Value="True" />
@@ -582,9 +588,9 @@
     <!-- An item that opens a further menu to its right. -->
     <ControlTemplate x:Key="MenuSubHeader" TargetType="MenuItem">
       <Grid>
-        <Border x:Name="Bd" CornerRadius="6" Background="Transparent" Height="32" Padding="12,0,10,0">
+        <Border x:Name="Bd" CornerRadius="6" Background="Transparent" Height="32" Padding="8,0,10,0">
           <Grid>
-            <ContentPresenter ContentSource="Header" RecognizesAccessKey="True" VerticalAlignment="Center" Margin="0,0,28,0" />
+            <ContentPresenter ContentSource="Header" RecognizesAccessKey="True" VerticalAlignment="Center" Margin="22,0,28,0" />
             <Path x:Name="Chevron" Data="M0,0 L4,4 L0,8" Stroke="{DynamicResource MutedBrush}" StrokeThickness="1.5" HorizontalAlignment="Right" VerticalAlignment="Center" />
           </Grid>
         </Border>

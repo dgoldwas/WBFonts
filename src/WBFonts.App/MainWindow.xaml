@@ -21,6 +21,30 @@
   <Window.Resources>
     <local:CellConverter x:Key="Cell" />
     <local:AlignRightConverter x:Key="AlignRightConverter" />
+    <!-- The state dot at the start of a row: click it to make the font (or family) Permanent, Temporary or Disabled. -->
+    <Style x:Key="StateDotButton" TargetType="Button">
+      <Setter Property="Width" Value="22" />
+      <Setter Property="Height" Value="22" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Focusable" Value="False" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Grid Background="Transparent">
+              <Ellipse x:Name="Halo" Width="20" Height="20" Fill="{DynamicResource ControlBrush}" Stroke="{DynamicResource OutlineStrongBrush}" StrokeThickness="1" Visibility="Hidden" />
+              <Ellipse Width="10" Height="10" StrokeThickness="1.5" Fill="{Binding DotFill}" Stroke="{Binding DotStroke}" />
+            </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Halo" Property="Visibility" Value="Visible" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
     <!-- A column heading: plain text that sorts when clicked. -->
     <Style x:Key="HeaderCellButton" TargetType="Button">
       <Setter Property="Background" Value="Transparent" />
@@ -125,6 +149,8 @@
           <MenuItem Header="_Add fonts…" Click="OnAddFonts" />
           <MenuItem Header="Add a f_older of fonts…" Click="OnAddFolder" />
           <MenuItem Header="_Import from Monotype Connect…" Click="OnImportMonotype" />
+          <MenuItem Header="Activate fonts for _document…" Click="OnActivateForDocument"
+                    ToolTip="Activate the fonts an InDesign, Illustrator, Photoshop, PDF or EPS file uses, then open it" />
           <Separator />
           <MenuItem Header="_Export selected font files…" Click="OnExport" />
           <MenuItem Header="_Collect for output…" Click="OnCollect" />
@@ -135,8 +161,8 @@
           <MenuItem Header="E_xit WBFonts" Click="OnExit" />
         </MenuItem>
         <MenuItem Header="_Edit">
-          <MenuItem Header="_Activate" Click="OnActivateTemporary" InputGestureText="Ctrl+O" />
-          <MenuItem Header="_Keep active after restart" Click="OnActivatePermanent" InputGestureText="Ctrl+Shift+O" />
+          <MenuItem Header="Activate _temporarily" Click="OnActivateTemporary" InputGestureText="Ctrl+O" />
+          <MenuItem Header="Activate _permanently" Click="OnActivatePermanent" InputGestureText="Ctrl+Shift+O" />
           <MenuItem Header="_Deactivate" Click="OnDeactivate" InputGestureText="Ctrl+K" />
           <MenuItem Header="Deactivate a_ll fonts" Click="OnDeactivateAll" />
           <Separator />
@@ -390,11 +416,11 @@
                 <Border x:Name="SelectionPill" Height="30" CornerRadius="15" Background="{DynamicResource ControlBrush}" Padding="12,0" Margin="0,0,10,0">
                   <TextBlock x:Name="SelectionText" Text="Nothing selected" FontWeight="SemiBold" VerticalAlignment="Center" />
                 </Border>
-                <Button x:Name="ActivateButton" Style="{StaticResource PrimaryButton}" Height="30" Padding="12,0" Click="OnActivateTemporary" ToolTip="Activate until you sign out or restart (Ctrl+O)">
-                  <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" FontSize="12" Text="&#xE768;" /><TextBlock Text="Activate" /></StackPanel>
+                <Button x:Name="ActivateButton" Style="{StaticResource PrimaryButton}" Height="30" Padding="12,0" Click="OnActivateTemporary" ToolTip="Temporary: active until you sign out or restart (Ctrl+O)">
+                  <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" FontSize="12" Text="&#xE768;" /><TextBlock Text="Temporary" /></StackPanel>
                 </Button>
-                <Button x:Name="ActivatePermanentButton" Height="30" Padding="12,0" Click="OnActivatePermanent" Margin="8,0,0,0" ToolTip="Keep active after restart (Ctrl+Shift+O)">
-                  <StackPanel Orientation="Horizontal"><TextBlock x:Name="KeepActiveGlyph" Style="{StaticResource Glyph}" FontSize="12" Text="&#xE718;" /><TextBlock x:Name="KeepActiveLabel" Text="Keep active" /></StackPanel>
+                <Button x:Name="ActivatePermanentButton" Height="30" Padding="12,0" Click="OnActivatePermanent" Margin="8,0,0,0" ToolTip="Permanent: stays active after restart (Ctrl+Shift+O)">
+                  <StackPanel Orientation="Horizontal"><TextBlock x:Name="KeepActiveGlyph" Style="{StaticResource Glyph}" FontSize="12" Text="&#xE718;" /><TextBlock x:Name="KeepActiveLabel" Text="Permanent" /></StackPanel>
                 </Button>
                 <Button x:Name="DeactivateButton" Height="30" Padding="12,0" Click="OnDeactivate" Margin="8,0,0,0" ToolTip="Deactivate (Ctrl+K)">
                   <StackPanel Orientation="Horizontal"><TextBlock x:Name="DeactivateGlyph" Style="{StaticResource Glyph}" FontSize="12" Text="&#xE71A;" /><TextBlock x:Name="DeactivateLabel" Text="Deactivate" /></StackPanel>
@@ -431,14 +457,16 @@
 
           <!-- Column headings: the preview takes the room that is left, so nothing scrolls sideways. -->
           <Border x:Name="ColumnHeader" Grid.Row="1" BorderBrush="{DynamicResource HairlineBrush}" BorderThickness="0,1" Height="30" Padding="1,0,12,0"
-                  Background="Transparent" MouseRightButtonUp="OnColumnHeaderRightClick">
-            <Grid>
+                  Background="Transparent" MouseRightButtonUp="OnColumnHeaderRightClick" ClipToBounds="True">
+            <Grid x:Name="ColumnHeaderGrid" HorizontalAlignment="Left">
+              <Grid.RenderTransform><TranslateTransform x:Name="ColumnHeaderShift" /></Grid.RenderTransform>
                             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="26" />
                 <ColumnDefinition Width="22" />
                 <ColumnDefinition Width="{Binding DataContext.NameColumnWidth, RelativeSource={RelativeSource AncestorType=Window}}" />
-                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="{Binding DataContext.PreviewColumnWidth, RelativeSource={RelativeSource AncestorType=Window}}" />
                 <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="40" />
               </Grid.ColumnDefinitions>
               <!-- Click a heading to sort by it (again to reverse); drag a heading's right edge to resize it. -->
@@ -448,10 +476,14 @@
                     <Run Text="NAME" /><Run Text="{Binding DataContext.NameSortMark, RelativeSource={RelativeSource AncestorType=Window}, Mode=OneWay}" />
                   </TextBlock>
                 </Button>
-                <Thumb Style="{StaticResource ColumnGripper}" HorizontalAlignment="Right" Margin="0,0,-4,0" DragDelta="OnNameColumnResize"
+                <Thumb Style="{StaticResource ColumnGripper}" HorizontalAlignment="Right" Margin="0,0,-4,0" DragStarted="OnColumnResizeStarted" DragDelta="OnNameColumnResize"
                        DragCompleted="OnColumnResized" ToolTip="Drag to resize" />
               </Grid>
-              <TextBlock Grid.Column="3" Text="PREVIEW" Style="{StaticResource SectionLabel}" VerticalAlignment="Center" />
+              <Grid Grid.Column="3" Visibility="{Binding DataContext.PreviewVisibility, RelativeSource={RelativeSource AncestorType=Window}}">
+                <TextBlock Text="PREVIEW" Style="{StaticResource SectionLabel}" VerticalAlignment="Center" />
+                <Thumb Style="{StaticResource ColumnGripper}" HorizontalAlignment="Right" Margin="0,0,-4,0" DragStarted="OnColumnResizeStarted"
+                       DragDelta="OnPreviewColumnResize" DragCompleted="OnColumnResized" ToolTip="Drag to resize" />
+              </Grid>
               <ItemsControl Grid.Column="4" ItemsSource="{Binding DataContext.ShownColumns, RelativeSource={RelativeSource AncestorType=Window}}"
                             Focusable="False" IsTabStop="False">
                 <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
@@ -467,12 +499,12 @@
                         </DockPanel>
                       </Button>
                       <Thumb Style="{StaticResource ColumnGripper}" HorizontalAlignment="Right" Margin="0,0,-4,0" Tag="{Binding}"
-                             DragDelta="OnColumnResize" DragCompleted="OnColumnResized" ToolTip="Drag to resize" />
+                             DragStarted="OnColumnResizeStarted" DragDelta="OnColumnResize" DragCompleted="OnColumnResized" ToolTip="Drag to resize" />
                     </Grid>
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
-              <Button Grid.Column="5" Style="{StaticResource IconButton}" Width="26" Height="24" Click="OnChooseColumns"
+              <Button Grid.Column="6" Style="{StaticResource IconButton}" Width="26" Height="24" Click="OnChooseColumns"
                       ToolTip="Choose columns" AutomationProperties.Name="Choose columns">
                 <TextBlock FontFamily="{StaticResource Icons}" FontSize="12" Text="&#xE9E9;" />
               </Button>
@@ -481,12 +513,12 @@
 
           <ListView x:Name="FaceList" Grid.Row="2" SelectionMode="Extended" SelectionChanged="OnFaceSelectionChanged" MouseDoubleClick="OnFaceDoubleClick"
                     VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.IsVirtualizingWhenGrouping="True"
-                    VirtualizingPanel.ScrollUnit="Pixel" ScrollViewer.HorizontalScrollBarVisibility="Disabled" PreviewMouseMove="OnFaceListMouseMove"
+                    VirtualizingPanel.ScrollUnit="Pixel" ScrollViewer.HorizontalScrollBarVisibility="Auto" PreviewMouseMove="OnFaceListMouseMove"
                     PreviewMouseLeftButtonDown="OnFaceListMouseDown" PreviewMouseLeftButtonUp="OnFaceListMouseUp" KeyDown="OnFaceListKeyDown" AutomationProperties.Name="Fonts" Margin="0,4,0,0">
             <ListView.ContextMenu>
               <ContextMenu Opened="OnFaceMenuOpened">
-                <MenuItem Header="Activate" Click="OnActivateTemporary" InputGestureText="Ctrl+O" />
-                <MenuItem Header="Keep active after restart" Click="OnActivatePermanent" InputGestureText="Ctrl+Shift+O" />
+                <MenuItem Header="Activate temporarily" Click="OnActivateTemporary" InputGestureText="Ctrl+O" />
+                <MenuItem Header="Activate permanently" Click="OnActivatePermanent" InputGestureText="Ctrl+Shift+O" />
                 <MenuItem Header="Deactivate" Click="OnDeactivate" InputGestureText="Ctrl+K" />
                 <Separator />
                 <MenuItem Header="Favourite" Click="OnToggleFavorite" />
@@ -553,19 +585,20 @@
                                   <ColumnDefinition Width="26" />
                                   <ColumnDefinition Width="22" />
                                   <ColumnDefinition Width="{Binding DataContext.NameColumnWidth, RelativeSource={RelativeSource AncestorType=Window}}" />
-                                  <ColumnDefinition Width="*" />
+                                  <ColumnDefinition Width="{Binding DataContext.PreviewColumnWidth, RelativeSource={RelativeSource AncestorType=Window}}" />
                                   <ColumnDefinition Width="Auto" />
+                                  <ColumnDefinition Width="*" />
                                   <ColumnDefinition Width="40" />
                                 </Grid.ColumnDefinitions>
                                 <ToggleButton Style="{StaticResource TreeExpander}" ClickMode="Press" IsChecked="{Binding IsExpanded, Mode=TwoWay}"
                                               HorizontalAlignment="Center" VerticalAlignment="Center" AutomationProperties.Name="Show styles" />
-                                <Ellipse Grid.Column="1" Width="10" Height="10" StrokeThickness="1.5" Fill="{Binding DotFill}" Stroke="{Binding DotStroke}"
-                                         ToolTip="{Binding StateText}" VerticalAlignment="Center" HorizontalAlignment="Center" />
+                                <Button Grid.Column="1" Style="{StaticResource StateDotButton}" Click="OnStateDotClick" ToolTip="{Binding StateText}"
+                                        AutomationProperties.Name="{Binding StateText}" />
                                 <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="2,0,12,0">
                                   <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                                   <TextBlock Text="{Binding Meta}" Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="0,2,0,0" TextTrimming="CharacterEllipsis" />
                                 </StackPanel>
-                                <local:FontPreview Grid.Column="3" FilePath="{Binding Representative.FilePath}" FaceIndex="{Binding Representative.FaceIndex}"
+                                <local:FontPreview Grid.Column="3" Visibility="{Binding DataContext.PreviewVisibility, RelativeSource={RelativeSource AncestorType=Window}}" FilePath="{Binding Representative.FilePath}" FaceIndex="{Binding Representative.FaceIndex}"
                                                    FallbackText="{Binding Representative.PreviewFallback}" GdiSource="{Binding Representative.GdiSource}"
                                                    GdiFamily="{Binding Representative.GdiFamily}" GdiWeight="{Binding Representative.GdiWeight}" GdiItalic="{Binding Representative.GdiItalic}"
                                                    Text="{Binding DataContext.PreviewText, RelativeSource={RelativeSource AncestorType=Window}}"
@@ -594,7 +627,7 @@
                                   </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                 </ItemsControl>
-                                <Button x:Name="Open" Grid.Column="5" Style="{StaticResource RowArrowButton}" Click="OnFamilyHeaderOpen" Visibility="Hidden"
+                                <Button x:Name="Open" Grid.Column="6" Style="{StaticResource RowArrowButton}" Click="OnFamilyHeaderOpen" Visibility="Hidden"
                                         ToolTip="Open the family page: every style, its details and glyphs" AutomationProperties.Name="Open family page" />
                               </Grid>
                             </Border>
@@ -628,12 +661,13 @@
                     <ColumnDefinition Width="26" />
                     <ColumnDefinition Width="22" />
                     <ColumnDefinition Width="{Binding DataContext.NameColumnWidth, RelativeSource={RelativeSource AncestorType=Window}}" />
-                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="{Binding DataContext.PreviewColumnWidth, RelativeSource={RelativeSource AncestorType=Window}}" />
                     <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="40" />
                   </Grid.ColumnDefinitions>
-                  <Ellipse Grid.Column="1" Width="10" Height="10" StrokeThickness="1.5" Fill="{Binding DotFill}" Stroke="{Binding DotStroke}"
-                           ToolTip="{Binding StatusText}" VerticalAlignment="Center" HorizontalAlignment="Center" />
+                  <Button Grid.Column="1" Style="{StaticResource StateDotButton}" Click="OnStateDotClick" ToolTip="{Binding StatusText}"
+                          AutomationProperties.Name="{Binding StatusText}" />
                   <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="{Binding NameMargin}" VerticalAlignment="Center">
                     <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"
                                MaxWidth="{Binding DataContext.NameTextMaxWidth, RelativeSource={RelativeSource AncestorType=Window}}" />
@@ -642,7 +676,7 @@
                     <TextBlock Text="&#xE71B;" FontFamily="{StaticResource Icons}" FontSize="11" Margin="6,0,0,0" VerticalAlignment="Center"
                                Foreground="{DynamicResource MutedBrush}" Visibility="{Binding LinkVisibility}" ToolTip="{Binding LinkTip}" />
                   </StackPanel>
-                  <local:FontPreview Grid.Column="3" FilePath="{Binding FilePath}" FaceIndex="{Binding FaceIndex}" FallbackText="{Binding PreviewFallback}"
+                  <local:FontPreview Grid.Column="3" Visibility="{Binding DataContext.PreviewVisibility, RelativeSource={RelativeSource AncestorType=Window}}" FilePath="{Binding FilePath}" FaceIndex="{Binding FaceIndex}" FallbackText="{Binding PreviewFallback}"
                                      GdiSource="{Binding GdiSource}" GdiFamily="{Binding GdiFamily}" GdiWeight="{Binding GdiWeight}" GdiItalic="{Binding GdiItalic}"
                                      Text="{Binding DataContext.PreviewText, RelativeSource={RelativeSource AncestorType=Window}}"
                                      Size="{Binding DataContext.PreviewSize, RelativeSource={RelativeSource AncestorType=Window}}"
@@ -670,7 +704,7 @@
                     </DataTemplate>
                   </ItemsControl.ItemTemplate>
                 </ItemsControl>
-                  <Button x:Name="Open" Grid.Column="5" Style="{StaticResource RowArrowButton}" Click="OnRowOpenFamily" Visibility="Hidden"
+                  <Button x:Name="Open" Grid.Column="6" Style="{StaticResource RowArrowButton}" Click="OnRowOpenFamily" Visibility="Hidden"
                           ToolTip="Open this font's family page" AutomationProperties.Name="Open family page" />
                 </Grid>
                 <DataTemplate.Triggers>
@@ -742,9 +776,14 @@
               </DockPanel>
 
               <Grid Margin="0,14,0,0">
-                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="8" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                <Button x:Name="DetailActivate" Style="{StaticResource PrimaryButton}" Height="34" Click="OnDetailActivate" />
-                <Button x:Name="DetailDeactivate" Grid.Column="2" Height="34" Content="Deactivate" Click="OnDeactivate" />
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*" /><ColumnDefinition Width="6" /><ColumnDefinition Width="*" /><ColumnDefinition Width="6" /><ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Button x:Name="DetailActivate" Style="{StaticResource PrimaryButton}" Height="34" Padding="6,0" Content="Temporary" Click="OnActivateTemporary"
+                        ToolTip="Active until you sign out or restart (Ctrl+O)" />
+                <Button x:Name="DetailPermanent" Grid.Column="2" Height="34" Padding="6,0" Content="Permanent" Click="OnActivatePermanent"
+                        ToolTip="Stays active after restart (Ctrl+Shift+O)" />
+                <Button x:Name="DetailDeactivate" Grid.Column="4" Height="34" Padding="6,0" Content="Deactivate" Click="OnDeactivate" />
               </Grid>
               <TextBlock x:Name="DetailControlNote" Foreground="{DynamicResource MutedBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,8,0,0" Visibility="Collapsed" />
               <Button x:Name="DetailFamilyLink" Height="34" Margin="0,10,0,0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
@@ -925,7 +964,7 @@
 
           <!-- Styles: every style in the family, the selected one marked -->
           <ListBox x:Name="StylesPane" Grid.Row="3" Margin="16,6,10,10" Background="Transparent" Foreground="{DynamicResource TextBrush}" BorderThickness="0" Visibility="Collapsed"
-                   VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.ScrollUnit="Pixel" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                   VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.ScrollUnit="Pixel" ScrollViewer.HorizontalScrollBarVisibility="Auto"
                    KeyboardNavigation.TabNavigation="Continue" AutomationProperties.Name="Styles">
             <ListBox.ItemContainerStyle>
               <Style TargetType="ListBoxItem">

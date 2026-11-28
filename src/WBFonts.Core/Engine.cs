@@ -18,6 +18,7 @@ public sealed class Engine : IDisposable
     public ActivationService Activation { get; }
     public LibraryService Library { get; }
     public PostScriptService PostScript { get; }
+    public FontFinder Finder { get; }
     public SystemFontsSource SystemFonts { get; }
     public AdobeFontsSource AdobeFonts { get; }
     public GoogleFontsSource GoogleFonts { get; }
@@ -62,6 +63,7 @@ public sealed class Engine : IDisposable
         Activation = new ActivationService(Database, loader, session ?? new RegistrySessionMarker());
         Library = new LibraryService(Database, VaultFolder, Activation);
         PostScript = new PostScriptService(Database, Activation, DataFolder);
+        Finder = new FontFinder(Database, Activation);
         Relink = new RelinkService(Database, Library, Activation);
         SystemSwitch = new SystemFontSwitch(fontRegistry, loader);
         SystemFonts = new SystemFontsSource(Database, fontRegistry);

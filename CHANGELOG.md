@@ -1,5 +1,27 @@
 # Changelog
 
+## 2026.11.27.11 — 2026-11-27
+
+### Added
+
+- **Activate fonts for document** (File menu, or drop the file on the window). WBFonts reads the fonts an InDesign (.indd, .idml), Illustrator (.ai), Photoshop (.psd, .psb), PDF or EPS file uses, without opening the app. It activates (Temporary) the ones in your libraries, says which were already available and which aren't in WBFonts, and offers to open the document. Because the fonts are active before the app opens the file, its Missing Fonts dialog doesn't appear.
+  - **How fonts are matched:** by PostScript name, then the same name ignoring spacing and case, then family and style. When there are duplicates, WBFonts prefers one already active, then OpenType or TrueType over PostScript Type 1 (which Adobe apps no longer load), then the newest version.
+  - **From the command line:** `wbfonts-cli document-fonts FILE [--activate]` lists a document's fonts and finds (or activates) them.
+- **A local connection for Adobe plug-ins.** While WBFonts runs, it listens on this PC only (127.0.0.1, port 48620) for "resolve" and "activate" requests. A client needs the key in `bridge.json` in the data folder, and web pages are refused. Photoshop and InDesign plug-ins that use it are the next step.
+- **The state dot sets activation.** Click the dot at the start of a font row (or a family heading, for every style) and choose **Permanent**, **Temporary** or **Disabled**. A tick marks the current state. Windows and Adobe fonts say who controls them instead.
+- **Preview is a column like the others.** Drag its edge to give it a width, or hide it from the column menu. Until it's given a width, it fills the room the other columns leave.
+
+### Changed
+
+- **"Activate" is now Temporary and "Keep active" is now Permanent**, matching Monotype Connect. This applies to the action bar, the details panel, the Edit menu, the right-click menus and the font status. The details panel has a button for each: Temporary, Permanent and Deactivate.
+- **Column layout:** columns sit side by side from the left with the widths you give them, and the list scrolls sideways when they're wider than the panel. The headings scroll with it.
+- **Activation order:** after making fonts Permanent for the first time, the list shows the change before WBFonts asks about starting at sign-in.
+
+### Fixed
+
+- **Menu ticks:** menus showed no tick for options that are on, in the column menu, the search field menu and View > Details panel.
+- **Resizing columns to the right of the preview:** dragging an edge didn't follow the mouse and kept growing the column. Every edge now follows the mouse.
+
 ## 2026.11.27.10 — 2026-11-27
 
 ### Fixed

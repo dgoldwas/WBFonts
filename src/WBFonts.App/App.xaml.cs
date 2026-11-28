@@ -63,6 +63,7 @@ public partial class App : Application
             _window.ShowStatus($"Opened {Engine.CatalogueName}; {restored.FilesChanged:N0} font file(s) active again.");
         if (show) ShowWindow();
         _window.BeginBackgroundRefresh();
+        StartBridge();
         return true;
     }
 
@@ -74,8 +75,29 @@ public partial class App : Application
         ShowStart();
     }
 
+    // The local connection Adobe plug-ins use to activate a document's fonts; see WBFonts.Core.Bridge.FontBridge.
+    private WBFonts.Core.Bridge.FontBridge? _bridge;
+
+    private void StartBridge()
+    {
+        if (Engine is null) return;
+        try
+        {
+            // bridge.json always goes in the main data folder, wherever the open library database is, so plug-ins can find it.
+            _bridge = new WBFonts.Core.Bridge.FontBridge(Engine.Finder, WBFonts.Core.Engine.DefaultDataFolder);
+            _bridge.Activated += (document, count) => Dispatcher.BeginInvoke(() => _window?.OnBridgeActivated(document, count));
+            _bridge.Start();
+        }
+        catch (Exception ex) when (ex is System.Net.Sockets.SocketException or System.IO.IOException or UnauthorizedAccessException)
+        {
+            _bridge = null; // another program holds the ports; the rest of WBFonts works without it
+        }
+    }
+
     private void CloseCurrent()
     {
+        _bridge?.Dispose();
+        _bridge = null;
         if (Engine is null) return;
         try { Engine.Activation.UnloadAll(); }
         catch (Exception ex) when (ex is System.IO.IOException or Microsoft.Data.Sqlite.SqliteException or ObjectDisposedException) { }

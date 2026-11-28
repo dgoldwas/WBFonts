@@ -58,7 +58,7 @@
       <Border Height="1" Background="{DynamicResource HairlineBrush}" Margin="0,18" />
       <TextBlock Text="FONTS" Style="{StaticResource SectionLabel}" />
       <CheckBox x:Name="AutoStartBox" Content="Start WBFonts when I sign in" Margin="0,14,0,0" Click="AutoStart_Click" />
-      <TextBlock Text="Needed for &quot;Keep active&quot;: Windows forgets activated fonts at sign-out, and WBFonts turns them back on when it starts." Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="27,4,0,0" TextWrapping="Wrap" />
+      <TextBlock Text="Needed for Permanent activation: Windows forgets activated fonts at sign-out, and WBFonts turns them back on when it starts." Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="27,4,0,0" TextWrapping="Wrap" />
       <CheckBox x:Name="CopyBox" Content="Copy added fonts into the WBFonts vault" Margin="0,14,0,0" Click="Copy_Click" />
       <TextBlock Text="When off, WBFonts points at fonts where they are and they stop working here if you move or delete them." Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="27,4,0,0" TextWrapping="Wrap" />
     </StackPanel>

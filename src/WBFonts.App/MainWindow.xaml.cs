@@ -112,6 +112,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         SizeSlider.Value = _previewSize;
         SizeText.Text = $"{_previewSize:0} px";
         FaceList.SizeChanged += OnFaceListSizeChanged;
+        FaceList.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler(OnFaceListScrolled));
         _groupByFamily = _db.GetSetting("ui.groupByFamily") == "1";
         ViewFamilies.IsChecked = _groupByFamily;
         ViewFonts.IsChecked = !_groupByFamily;
@@ -326,7 +327,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             Add("Rename", () => RenameNode(node));
             menu.Items.Add(MoveSetMenu(node));
             menu.Items.Add(new Separator());
-            Add("Activate set", () => ActivateIds(_db.GetFaces(node.Query).Select(f => f.Id).ToList(), ActivationMode.Temporary));
+            Add("Activate set temporarily", () => ActivateIds(_db.GetFaces(node.Query).Select(f => f.Id).ToList(), ActivationMode.Temporary));
+            Add("Activate set permanently", () => ActivateIds(_db.GetFaces(node.Query).Select(f => f.Id).ToList(), ActivationMode.Permanent));
             Add("Deactivate set", () => DeactivateIds(_db.GetFaces(node.Query).Select(f => f.Id).ToList()));
             menu.Items.Add(new Separator());
             Add("Delete set…", () => DeleteNode(node));
@@ -693,7 +695,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         SelectionText.Text = sel.Count == 0 ? "Nothing selected" : $"{sel.Count:N0} selected";
         MoreButton.IsEnabled = sel.Count > 0;
         bool anyManaged = sel.Any(f => !f.Row.IsReadOnly);
-        ActivateButton.IsEnabled = anyManaged && sel.Any(f => !f.Row.IsReadOnly && !f.Row.IsActive);
+        ActivateButton.IsEnabled = anyManaged && sel.Any(f => !f.Row.IsReadOnly && f.Row.Activation != ActivationMode.Temporary);
         ActivatePermanentButton.IsEnabled = anyManaged && sel.Any(f => !f.Row.IsReadOnly && f.Row.Activation != ActivationMode.Permanent);
         DeactivateButton.IsEnabled = sel.Any(f => !f.Row.IsReadOnly && f.Row.IsActive);
     }
@@ -763,12 +765,9 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             DetailInactiveColumn.Width = new GridLength(sel.Count - active, GridUnitType.Star);
             DetailActiveText.Text = sel.Count == 1 ? (active == 1 ? " Active" : " Not active") : $" {active:N0} active";
 
-            // Activate does the next useful thing: activate, or keep active after restart once it is active.
-            bool keep = managed.Count > 0 && managed.All(f => f.Row.IsActive);
-            DetailActivate.Tag = keep ? ActivationMode.Permanent : ActivationMode.Temporary;
-            DetailActivate.Content = keep ? (managed.All(f => f.Row.Activation == ActivationMode.Permanent) ? "Kept active" : "Keep active")
-                : wholeFamily ? "Activate family" : "Activate";
-            DetailActivate.IsEnabled = managed.Any(f => keep ? f.Row.Activation != ActivationMode.Permanent : !f.Row.IsActive);
+            // Temporary, Permanent and Deactivate are on when they would change something.
+            DetailActivate.IsEnabled = managed.Any(f => f.Row.Activation != ActivationMode.Temporary);
+            DetailPermanent.IsEnabled = managed.Any(f => f.Row.Activation != ActivationMode.Permanent);
             DetailDeactivate.IsEnabled = managed.Any(f => f.Row.IsActive);
             int controlled = sel.Count(f => f.Row.IsReadOnly);
             DetailControlNote.Visibility = controlled > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -838,9 +837,6 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         finally { _loadingDetails = false; }
     }
 
-    private void OnDetailActivate(object sender, RoutedEventArgs e) =>
-        Activate(DetailActivate.Tag is ActivationMode mode ? mode : ActivationMode.Temporary);
-
     private void OnShowNewTag(object sender, RoutedEventArgs e)
     {
         NewTagBox.Visibility = Visibility.Visible;
@@ -868,6 +864,37 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             menu.ClearValue(ContextMenu.PlacementProperty);
             menu.ClearValue(ContextMenu.VerticalOffsetProperty);
         }
+    }
+
+    /// <summary>
+    /// The state dot: a menu of Permanent, Temporary and Disabled for that font, or for every style of a family heading,
+    /// with a tick on the state they are all in now.
+    /// </summary>
+    private void OnStateDotClick(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        if (sender is not FrameworkElement dot) return;
+        var faces = dot.DataContext switch { FaceItem f => new List<FaceItem> { f }, FamilyGroup g => g.Faces.ToList(), _ => new List<FaceItem>() };
+        var managed = faces.Where(f => !f.Row.IsReadOnly && !f.Row.Missing).ToList();
+        if (managed.Count == 0)
+        {
+            ShowStatus(faces.Any(f => f.Row.Missing) ? "The font file is missing, so it cannot be activated. Relink it or check Problem fonts."
+                : faces.All(f => f.Row.Storage == StorageKind.Adobe) ? "Adobe Creative Cloud controls this font; switch it on or off in Creative Cloud."
+                : "Windows controls this font; use “Turn off in Windows” to switch it off.");
+            return;
+        }
+        var ids = managed.Select(f => f.Id).ToList();
+        var menu = new ContextMenu { PlacementTarget = dot, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+        void Choice(string header, string tip, ActivationMode? mode)
+        {
+            var item = new MenuItem { Header = header, ToolTip = tip, IsChecked = managed.All(f => f.Row.Activation == (mode ?? ActivationMode.Inactive)) };
+            item.Click += (_, _) => { if (mode is { } m) ActivateIds(ids, m); else DeactivateIds(ids); };
+            menu.Items.Add(item);
+        }
+        Choice("Permanent", "Active now, and again after you restart", ActivationMode.Permanent);
+        Choice("Temporary", "Active until you sign out or restart", ActivationMode.Temporary);
+        Choice("Disabled", "Not active", null);
+        menu.IsOpen = true;
     }
 
     /// <summary>The arrow at the end of a font row opens its family page.</summary>
@@ -933,8 +960,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             else result = new ActivationResult(changed, result.Issues.Except(conflicts).ToList());
         }
         Report(result, changed, "activated");
+        AfterChange(); // the list shows the new state before any question about starting at sign-in
         if (mode == ActivationMode.Permanent && changed > 0) OfferAutoStart();
-        AfterChange();
     }
 
     private async void DeactivateIds(List<long> ids)
@@ -1060,7 +1087,87 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
     private void OnDrop(object sender, DragEventArgs e)
     {
-        if (e.Data.GetData(DataFormats.FileDrop) is string[] files) { ImportPaths(TargetLibraryId(), files); e.Handled = true; }
+        if (e.Data.GetData(DataFormats.FileDrop) is not string[] files) return;
+        e.Handled = true;
+        // Adobe documents dropped on the window get their fonts activated; font files are added as before.
+        var documents = files.Where(f => File.Exists(f) && WBFonts.Core.Fonts.DocumentFonts.IsDocument(f)).ToList();
+        foreach (string document in documents) ActivateForDocument(document);
+        var rest = files.Except(documents).ToList();
+        if (rest.Count > 0) ImportPaths(TargetLibraryId(), rest);
+    }
+
+    // ---- fonts for a document ---------------------------------------------------------
+
+    /// <summary>A plug-in activated fonts for a document through the local connection.</summary>
+    public void OnBridgeActivated(string document, int files)
+    {
+        if (_exiting) return;
+        if (files > 0)
+        {
+            ShowStatus($"Activated {files:N0} font file(s){(document.Length > 0 ? " for " + document : "")}.");
+            AfterChange();
+        }
+    }
+
+    private void OnActivateForDocument(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog
+        {
+            Title = "Activate the fonts a document uses",
+            Filter = "Adobe documents|*.indd;*.idml;*.ai;*.psd;*.psb;*.pdf;*.eps|All files|*.*",
+        };
+        if (dialog.ShowDialog(this) == true) ActivateForDocument(dialog.FileName);
+    }
+
+    /// <summary>
+    /// Reads the fonts a document uses, activates (Temporary) the ones in your libraries, and says what was found. Done
+    /// before the document is opened, the app finds its fonts ready and shows no Missing Fonts dialog.
+    /// </summary>
+    private async void ActivateForDocument(string path)
+    {
+        string name = Path.GetFileName(path);
+        IReadOnlyList<WBFonts.Core.Fonts.DocumentFont> fonts;
+        try { fonts = await Task.Run(() => WBFonts.Core.Fonts.DocumentFonts.Read(path)); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            Msg.Show(this, $"WBFonts could not read the fonts in {name}:\n\n{ex.Message}", "Activate fonts for document", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        if (fonts.Count == 0)
+        {
+            Msg.Show(this, $"{name} does not list any fonts WBFonts can read. Photoshop files without text layers use no fonts; for other files, " +
+                           "save them again in a current version of the app.", "Activate fonts for document", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        var result = await Run(() => _engine.Finder.ActivateFor(fonts), $"Finding the fonts for {name}…");
+        if (result is null) return;
+        AfterChange();
+
+        string List(IEnumerable<string> names)
+        {
+            var all = names.ToList();
+            return string.Join("\n", all.Take(8).Select(n => "    " + n)) + (all.Count > 8 ? $"\n    …and {all.Count - 8:N0} more" : "");
+        }
+        var activated = result.Matches.Where(m => m.Status == WBFonts.Core.Library.FindStatus.Found).ToList();
+        var missing = result.Matches.Where(m => m.Status == WBFonts.Core.Library.FindStatus.NotFound).ToList();
+        var other = result.Matches.Where(m => m.Status is WBFonts.Core.Library.FindStatus.TurnedOffInWindows or WBFonts.Core.Library.FindStatus.FileMissing).ToList();
+        var type1 = result.Matches.Where(m => m.IsType1 && m.Status is WBFonts.Core.Library.FindStatus.Found or WBFonts.Core.Library.FindStatus.Available).ToList();
+        var text = new System.Text.StringBuilder($"{name} uses {fonts.Count:N0} font(s).\n\n");
+        if (activated.Count > 0) text.Append($"Activated from your libraries ({activated.Count:N0}):\n").Append(List(activated.Select(m => m.Face!.FullName))).Append("\n\n");
+        int available = result.Count(WBFonts.Core.Library.FindStatus.Available);
+        if (available > 0) text.Append($"Already available ({available:N0}): active, installed in Windows, or synced by Adobe Fonts.\n\n");
+        if (other.Count > 0)
+            text.Append($"Found but not usable ({other.Count:N0}):\n").Append(List(other.Select(m => m.Wanted.Display + (m.Status == WBFonts.Core.Library.FindStatus.FileMissing
+                ? " (file missing)" : " (turned off in Windows)")))).Append("\n\n");
+        if (missing.Count > 0) text.Append($"Not in WBFonts ({missing.Count:N0}):\n").Append(List(missing.Select(m => m.Wanted.Display))).Append("\n\n");
+        if (type1.Count > 0) text.Append($"{type1.Count:N0} of these are PostScript Type 1 fonts, which Adobe apps no longer load. Clean up PostScript fonts can convert them.\n\n");
+        if (result.Problems.Count > 0) text.Append(string.Join("\n", result.Problems.Take(5))).Append("\n\n");
+        ShowStatus($"{name}: {activated.Count:N0} font(s) activated, {available:N0} already available, {missing.Count:N0} not in WBFonts.");
+        if (Dialogs.Choose(this, "Activate fonts for document", text.ToString().TrimEnd(), withCancel: false, "Open document", "Close") == 0)
+        {
+            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true }); }
+            catch (System.ComponentModel.Win32Exception ex) { ShowStatus($"Could not open {name}: {ex.Message}"); }
+        }
     }
 
     private bool _dropped;

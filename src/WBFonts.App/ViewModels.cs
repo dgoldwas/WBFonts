@@ -102,8 +102,8 @@ public sealed class FaceItem(FaceRow row, string libraryName)
 
     public string StatusText => Row.Missing ? "File is missing" : Row.Activation switch
     {
-        ActivationMode.Permanent => "Active — stays active after restart",
-        ActivationMode.Temporary => "Active until you sign out or restart",
+        ActivationMode.Permanent => "Permanent: stays active after restart",
+        ActivationMode.Temporary => "Temporary: active until you sign out or restart",
         ActivationMode.External => Row.ExternalState.Length > 0 ? Row.ExternalState : "Active",
         _ => Row.ExternalState.Length > 0 ? Row.ExternalState : "Not active",
     };
@@ -118,7 +118,7 @@ public sealed class FaceItem(FaceRow row, string libraryName)
     /// <summary>Styles listed under a family heading are indented.</summary>
     public System.Windows.Thickness NameMargin => new(Group is null ? 2 : 16, 0, 12, 0);
 
-    // The state dot: filled when active, hollow when not. Accent for WBFonts activations, green when kept active,
+    // The state dot: filled when active, hollow when not. Accent for WBFonts activations, green when permanent,
     // grey when Windows or Adobe made it active, amber when the file is missing.
     public Brush DotFill => Row.Missing ? Themed("CautionBrush") : Row.Activation switch
     {
@@ -139,8 +139,8 @@ public sealed class FaceItem(FaceRow row, string libraryName)
     /// <summary>The words on the activation pill.</summary>
     public string StateLabel => Row.Missing ? "Missing" : Row.Activation switch
     {
-        ActivationMode.Permanent => "Kept active",
-        ActivationMode.Temporary => "Active",
+        ActivationMode.Permanent => "Permanent",
+        ActivationMode.Temporary => "Temporary",
         ActivationMode.External => "Active", // the lock and the note under the preview say who controls it
         _ => Row.ExternalState.Length > 0 ? Row.ExternalState : "Inactive",
     };

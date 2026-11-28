@@ -25,7 +25,17 @@ public partial class MainWindow
     private const double FixedColumns = 26 + 22 + 40 + 14; // expander, state dot, family arrow, scroll bar
     private const double PreviewMinimum = 220;
 
+    // The preview fills the room the other columns leave (with a readable minimum) until it is given a width by
+    // dragging its edge; it can also be hidden. Columns run left to right, and the list scrolls sideways when they
+    // are wider than the panel.
+    private double? _previewFixed;
+    private bool _previewShown = true;
+    private double _previewWidth = 400;
+    private bool _resizing; // while an edge is dragged, the other widths hold still so the edge stays under the mouse
+
     public GridLength NameColumnWidth => new(_nameWidth);
+    public GridLength PreviewColumnWidth => new(_previewShown ? _previewWidth : 0);
+    public Visibility PreviewVisibility => _previewShown ? Visibility.Visible : Visibility.Collapsed;
     /// <summary>Room for a name in its column, leaving space for the indent under a family and the favourite star.</summary>
     public double NameTextMaxWidth => Math.Max(60, _nameWidth - 48);
 
@@ -42,6 +52,10 @@ public partial class MainWindow
             _chosenColumns.Add(column);
         }
         if (double.TryParse(_db.GetSetting("ui.nameWidth"), NumberStyles.Float, CultureInfo.InvariantCulture, out double nw)) _nameWidth = Math.Clamp(nw, 120, 600);
+        _previewShown = _db.GetSetting("ui.previewShown") != "0";
+        _previewFixed = double.TryParse(_db.GetSetting("ui.previewWidth"), NumberStyles.Float, CultureInfo.InvariantCulture, out double pw) ? Math.Clamp(pw, 80, 3000) : null;
+        foreach (var c in _allColumns) { c.PropertyChanged -= OnColumnChanged; c.PropertyChanged += OnColumnChanged; }
+        Notify(nameof(PreviewVisibility));
         string[] sort = (_db.GetSetting("ui.sort") ?? "").Split(':');
         _sortKey = sort[0];
         _sortDescending = sort.Length > 1 && sort[1] == "desc";
@@ -55,6 +69,8 @@ public partial class MainWindow
     {
         _db.SetSetting("ui.columns", string.Join(",", _chosenColumns.Select(c => $"{c.Key}:{c.Width.ToString(CultureInfo.InvariantCulture)}")));
         _db.SetSetting("ui.nameWidth", _nameWidth.ToString(CultureInfo.InvariantCulture));
+        _db.SetSetting("ui.previewShown", _previewShown ? "1" : "0");
+        _db.SetSetting("ui.previewWidth", _previewFixed is double f ? f.ToString(CultureInfo.InvariantCulture) : "auto");
         _db.SetSetting("ui.sort", _sortKey + (_sortDescending ? ":desc" : ":asc"));
     }
 
@@ -64,20 +80,44 @@ public partial class MainWindow
         LayoutColumns();
     }
 
-    /// <summary>Shows as many of the chosen columns as fit, in order, while the preview keeps a readable width.</summary>
+    private void OnColumnChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(ColumnSpec.Width)) LayoutColumns();
+    }
+
+    /// <summary>
+    /// Shows the chosen columns in order and sizes the preview: its own width once dragged, otherwise what the other
+    /// columns leave (never under a readable minimum; the list scrolls sideways instead).
+    /// </summary>
     private void LayoutColumns()
     {
-        double room = FaceList.ActualWidth - FixedColumns - _nameWidth - PreviewMinimum;
-        var fit = new List<ColumnSpec>();
-        foreach (var c in _chosenColumns)
+        if (!_chosenColumns.SequenceEqual(ShownColumns))
         {
-            if (FaceList.ActualWidth > 0 && c.Width > room) break;
-            fit.Add(c);
-            room -= c.Width;
+            ShownColumns.Clear();
+            foreach (var c in _chosenColumns) ShownColumns.Add(c);
         }
-        if (fit.SequenceEqual(ShownColumns)) return;
-        ShownColumns.Clear();
-        foreach (var c in fit) ShownColumns.Add(c);
+        double others = _nameWidth + _chosenColumns.Sum(c => c.Width);
+        if (!_resizing)
+            _previewWidth = _previewFixed ?? Math.Max(PreviewMinimum, FaceList.ActualWidth - FixedColumns - others);
+        Notify(nameof(PreviewColumnWidth));
+        // The header is as wide as a row, so its columns line up when the list scrolls sideways.
+        double rowWidth = FixedColumns - 14 + others + (_previewShown ? _previewWidth : 0);
+        ColumnHeaderGrid.Width = Math.Max(rowWidth, Math.Max(0, ColumnHeader.ActualWidth - ColumnHeader.Padding.Left - ColumnHeader.Padding.Right));
+    }
+
+    private void OnColumnResizeStarted(object sender, DragStartedEventArgs e) => _resizing = true;
+
+    private void OnPreviewColumnResize(object sender, DragDeltaEventArgs e)
+    {
+        _previewFixed = Math.Clamp(Math.Round((_previewFixed ?? _previewWidth) + e.HorizontalChange), 80, 3000);
+        _previewWidth = _previewFixed.Value;
+        LayoutColumns();
+    }
+
+    /// <summary>Keeps the column headings over their columns when the list scrolls sideways.</summary>
+    private void OnFaceListScrolled(object sender, ScrollChangedEventArgs e)
+    {
+        if (e.OriginalSource is ScrollViewer viewer && ReferenceEquals(viewer.TemplatedParent, FaceList)) ColumnHeaderShift.X = -e.HorizontalOffset;
     }
 
     private void OnColumnResize(object sender, DragDeltaEventArgs e)
@@ -87,15 +127,17 @@ public partial class MainWindow
 
     private void OnNameColumnResize(object sender, DragDeltaEventArgs e)
     {
-        _nameWidth = Math.Clamp(_nameWidth + e.HorizontalChange, 120, 600);
+        _nameWidth = Math.Clamp(Math.Round(_nameWidth + e.HorizontalChange), 120, 600);
         Notify(nameof(NameColumnWidth));
         Notify(nameof(NameTextMaxWidth));
+        LayoutColumns();
     }
 
     private void OnColumnResized(object sender, DragCompletedEventArgs e)
     {
+        _resizing = false;
         SaveColumnSettings();
-        LayoutColumns();
+        LayoutColumns(); // a filling preview takes up the slack again
     }
 
     private void OnChooseColumns(object sender, RoutedEventArgs e) => ShowColumnMenu(sender as UIElement);
@@ -107,6 +149,15 @@ public partial class MainWindow
         var menu = new ContextMenu();
         if (target is not null) { menu.PlacementTarget = target; menu.Placement = PlacementMode.Bottom; }
         menu.Items.Add(new MenuItem { Header = "Columns", IsEnabled = false });
+        var preview = new MenuItem { Header = "Preview", IsCheckable = true, IsChecked = _previewShown, StaysOpenOnClick = true };
+        preview.Click += (_, _) =>
+        {
+            _previewShown = preview.IsChecked;
+            Notify(nameof(PreviewVisibility));
+            SaveColumnSettings();
+            LayoutColumns();
+        };
+        menu.Items.Add(preview);
         foreach (var column in _allColumns)
         {
             var item = new MenuItem { Header = ColumnTitle(column.Header), IsCheckable = true, IsChecked = _chosenColumns.Contains(column), StaysOpenOnClick = true };
@@ -125,6 +176,9 @@ public partial class MainWindow
             foreach (var c in _allColumns) c.Width = c.DefaultWidth;
             _chosenColumns = ColumnSpec.DefaultKeys.Select(k => _allColumns.First(c => c.Key == k)).ToList();
             _nameWidth = 240;
+            _previewFixed = null;
+            _previewShown = true;
+            Notify(nameof(PreviewVisibility));
             Notify(nameof(NameColumnWidth));
             Notify(nameof(NameTextMaxWidth));
             SaveColumnSettings();

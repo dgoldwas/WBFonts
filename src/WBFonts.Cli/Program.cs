@@ -51,6 +51,18 @@ try
         return 0;
     }
 
+    if (command == "document-fonts" && argList.Count > 0 && dataFolder is null && !argList.Contains("--activate"))
+    {
+        // With no library database named, only read the document (no catalogue is opened).
+        foreach (string path in argList)
+        {
+            var fonts = DocumentFonts.Read(path);
+            Console.WriteLine($"{path}: {fonts.Count} font(s)");
+            foreach (var f in fonts) Console.WriteLine($"  {f.Display}" + (f.PostScriptName is not null && f.Family is not null ? $"  ({f.Family} / {f.Style})" : ""));
+        }
+        return 0;
+    }
+
     if (command == "convert-type1")
     {
         // convert-type1 FONT.pfb [OUT.otf]: writes an OpenType (CFF) copy; the Type 1 files are not touched.
@@ -105,6 +117,23 @@ try
 
     switch (command)
     {
+        case "document-fonts":
+        {
+            // document-fonts FILE [--activate]: which of a document's fonts are in WBFonts, and (with --activate) activate them.
+            bool activate = Flag("--activate");
+            foreach (string path in argList)
+            {
+                var fonts = DocumentFonts.Read(path);
+                var result = activate ? engine.Finder.ActivateFor(fonts) : new DocumentActivation(engine.Finder.Find(fonts), 0, Array.Empty<string>());
+                Console.WriteLine($"{path}: {fonts.Count} font(s); {result.Count(FindStatus.Available)} available, {result.Count(FindStatus.Found)} found in libraries, " +
+                                  $"{result.Count(FindStatus.NotFound)} not found" + (activate ? $"; activated {result.Activated} file(s)" : ""));
+                foreach (var m in result.Matches)
+                    Console.WriteLine($"  {m.Status,-18} {m.Wanted.Display}" + (m.Face is null ? "" : $"  -> {m.Face.FullName} [{m.Face.Storage}, by {m.How}]{(m.IsType1 ? " (Type 1)" : "")}"));
+                foreach (string p in result.Problems) Console.WriteLine("  ! " + p);
+            }
+            return 0;
+        }
+
         case "status":
         {
             var c = db.GetCounts();
@@ -329,6 +358,7 @@ static void PrintHelp() => Console.WriteLine("""
       system-fonts list | off FILE... | on FILE... | restore-all
       verify                               flag managed fonts whose files are missing
       convert-type1 FONT.pfb [OUT.otf]     write an OpenType (CFF) copy of a PostScript Type 1 font
+      document-fonts FILE... [--activate]  list the fonts an InDesign, Illustrator, Photoshop, PDF or EPS file uses, and find (or activate) them
       check-update [--download]            ask GitHub for the latest release
       info FILE...                         read a font file without adding it
 
