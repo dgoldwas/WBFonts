@@ -22,6 +22,7 @@ namespace WBFonts.Screenshots;
 ///   Screenshots correct-dialog DATAFOLDER OUTFOLDER  render the Correct details dialog
 ///   Screenshots google-previews DATAFOLDER OUTFOLDER  try the Google Fonts previews and the scroll bar
 ///   Screenshots duplicates DATAFOLDER OUTFOLDER  Duplicates, with a second copy of one family in another library
+///   Screenshots similar DATAFOLDER OUTFOLDER  Find similar twice, its sidebar rows, the scroll reset and the 30-minute clearing
 /// </summary>
 public static class Program
 {
@@ -35,8 +36,8 @@ public static class Program
         Environment.SetEnvironmentVariable("WBFONTS_DATA", data);
         if (args[0] == "build-demo") return BuildDemo(data).GetAwaiter().GetResult();
         bool folderSearch = args[0] == "folder-search" && args.Length >= 4;
-        bool correct = args[0] == "correct-dialog", google = args[0] == "google-previews", duplicates = args[0] == "duplicates";
-        if (args[0] != "shoot" && !folderSearch && !correct && !google && !duplicates || args.Length < 3) return 2;
+        bool correct = args[0] == "correct-dialog", google = args[0] == "google-previews", duplicates = args[0] == "duplicates", similar = args[0] == "similar";
+        if (args[0] != "shoot" && !folderSearch && !correct && !google && !duplicates && !similar || args.Length < 3) return 2;
 
         string output = Path.GetFullPath(args[2]);
         Directory.CreateDirectory(output);
@@ -51,6 +52,7 @@ public static class Program
                 else if (correct) await ShootCorrectDialog(app, data, output);
                 else if (google) await ShootGooglePreviews(app, data, output);
                 else if (duplicates) await ShootDuplicates(app, data, output);
+                else if (similar) await ShootSimilar(app, data, output);
                 else await Shoot(app, data, output);
             }
             catch (Exception ex) { Console.Error.WriteLine(ex); exit = 1; }
@@ -383,6 +385,68 @@ public static class Program
         SelectNav(w, "Duplicates");
         await Wait(2500);
         Console.WriteLine($"duplicates listed: {Field<ListView>(w, "FaceList").Items.Count}");        await Save(w, output, "duplicates.png", 500);
+    }
+
+    /// <summary>
+    /// Find similar twice, the second time from a result scrolled down to: each search gets a sidebar row and starts at the
+    /// top. Then the searches are made to look 31 minutes old to check they clear.
+    /// </summary>
+    static async Task ShootSimilar(App.App app, string data, string output)
+    {
+        if (!app.OpenCatalogue(Path.Combine(data, CatalogueRegistry.DefaultFileName))) throw new InvalidOperationException("Could not open the catalogue");
+        var w = (MainWindow)Get(app, "_window")!;
+        w.Width = 1400; w.Height = 840;
+        await Wait(2000);
+        SelectNav(w, "Editorial");
+        await Wait(1500);
+        SelectFace(w, f => f.Family == "EB Garamond");
+        Call(w, "OnFindSimilar", w, new RoutedEventArgs());
+        for (int i = 0; i < 120 && ((NavNode?)Get(w, "_node"))?.SimilarTo is null; i++) await Wait(1000); // the first search studies every font
+        await Wait(1500);
+        var list = Field<ListView>(w, "FaceList");
+        var viewer = FindChild<ScrollViewer>(list)!;
+        viewer.ScrollToVerticalOffset(viewer.ScrollableHeight * 0.6);
+        await Wait(800);
+        Console.WriteLine($"first search: {list.Items.Count} rows, scrolled to {viewer.VerticalOffset:0}");
+        // Right-click a result further down and find fonts like it.
+        var lower = list.Items.Cast<FaceItem>().Skip(40).First();
+        list.SelectedItems.Clear();
+        list.SelectedItem = lower;
+        Call(w, "OnFindSimilar", w, new RoutedEventArgs());
+        await Wait(2000);
+        var node = (NavNode)Get(w, "_node")!;
+        var rows = ((IEnumerable<NavNode>)Field<TreeView>(w, "Nav").ItemsSource).First(n => n.Key == "h:similar").Children.Select(c => c.Title).ToList();
+        Console.WriteLine($"second search: showing '{node.Title}', first row {list.Items.Cast<FaceItem>().First().Name}, scrolled to {FindChild<ScrollViewer>(list)!.VerticalOffset:0}");
+        Console.WriteLine("sidebar: " + string.Join(" | ", rows));
+        await Save(w, output, "similar.png", 500);
+
+        Call(w, "BuildNavigation");
+        await Wait(500);
+        Console.WriteLine($"plain rebuild: viewing {((NavNode?)Get(w, "_node"))?.Key}");
+        SelectNav(w, "Editorial");
+        await Wait(800);
+        Call(w, "BuildNavigation");
+        await Wait(500);
+        Console.WriteLine($"plain rebuild on a library: viewing {((NavNode?)Get(w, "_node"))?.Key}");
+        SelectNav(w, "Like Minion Pro Semibold");
+        await Wait(800);
+        // Thirty-one minutes later: the one not being looked at clears now, the one on screen once you leave it.
+        var searches = (System.Collections.IList)Get(w, "_similarSearches")!;
+        for (int i = 0; i < searches.Count; i++)
+        {
+            var s = searches[i]!;
+            var made = s.GetType().GetProperty("Made")!;
+            var copy = s.GetType().GetMethod("<Clone>$")!.Invoke(s, null)!;
+            s.GetType().GetProperty("Made")!.GetSetMethod(true)!.Invoke(copy, new object[] { DateTime.Now.AddMinutes(-31) });
+            searches[i] = copy;
+        }
+        Call(w, "PruneSimilarSearches");
+        await Wait(500);
+        Console.WriteLine($"after 31 minutes, still viewing {((NavNode?)Get(w, "_node"))?.Title}: {searches.Count} search(es) kept");
+        SelectNav(w, "All fonts");
+        await Wait(1000);
+        bool header = ((IEnumerable<NavNode>)Field<TreeView>(w, "Nav").ItemsSource).Any(n => n.Key == "h:similar");
+        Console.WriteLine($"after leaving: {searches.Count} search(es), sidebar section shown: {header}");
     }
 
     static async Task ShootCorrectDialog(App.App app, string data, string output)

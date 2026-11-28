@@ -199,6 +199,8 @@ Right-click fonts under **Windows Fonts** and choose **Turn off in Windows…**.
 
 Select a font and choose **Find similar fonts**. The list becomes the 200 closest matches across every library, most alike first.
 
+Each search gets a row under **Similar fonts** in the sidebar ("Like Minion Pro Semibold"), so you can come back to it after looking elsewhere. Finding fonts like one of the results adds another row and starts its list at the top. Searching for the same font again moves its row to the top. Typing in the search box narrows the matches, and the font they're compared with stays first. Searches clear 30 minutes after they're made; the one you're looking at waits until you leave it. Right-click a row (or press **Delete**) to remove it, or right-click the heading to clear them all. They aren't kept when WBFonts closes, and at most ten are kept at a time.
+
 WBFonts studies each font's letterforms once and stores the result, in the background: a few seconds after fonts are added, and at start-up for any it hasn't studied yet (Windows and Adobe fonts too). So searches are normally instant. If you search while it's still studying a large library, the search waits for it and shows its progress.
 
 ### Glyph browser

@@ -11,7 +11,7 @@
     <RootNamespace>WBFonts.App</RootNamespace>
     <Product>WBFonts</Product>
     <Company>Warm Butter Design</Company>
-    <Version>2026.11.28.17</Version>
+    <Version>2026.11.28.18</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <ApplicationIcon>assets\WBFonts.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>

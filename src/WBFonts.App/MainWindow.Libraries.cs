@@ -97,6 +97,7 @@ public partial class MainWindow
 
     private void DeleteNode(NavNode node)
     {
+        if (node.SimilarTo is not null) { RemoveSimilarSearch(node); return; }
         if (node.SetId is long setId)
         {
             DeleteSet(node, setId);

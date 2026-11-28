@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026.11.28.18 — 2026-11-28
+
+### Added
+
+- **Find similar fonts keeps its results in the sidebar.** Each search gets a row under a new **Similar fonts** heading ("Like Minion Pro Semibold"), so you can look elsewhere and come back. Searching again from one of the results adds another row. Searches clear 30 minutes after they're made; the one you're looking at waits until you leave it. Right-click a row (or press Delete) to remove it, or right-click the heading to clear them all. Up to ten are kept, and none are kept when WBFonts closes.
+- **Search within similar fonts.** Typing in the search box narrows the matches, and the font they're compared with stays first.
+
+### Fixed
+
+- **A new list starts at the top.** Finding fonts like a result you'd scrolled down to kept the list scrolled down; now any list that replaces another starts at the top.
+- **The sidebar no longer jumps to All fonts** when it is rebuilt while it has the keyboard focus, such as after renaming a set.
+
 ## 2026.11.28.17 — 2026-11-28
 
 ### Added

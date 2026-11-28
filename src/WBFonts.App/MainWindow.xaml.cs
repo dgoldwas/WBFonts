@@ -33,7 +33,6 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private HashSet<long> _localLibraryIds = new(); // the user's own libraries, as opposed to Windows, Adobe and Google
     private NavNode? _node;
     private readonly SimilarityIndex _similarity;
-    private FaceRow? _similarTo;
     private int _loadVersion;
     private bool _exiting, _busy, _loadingDetails;
     private Point _dragStart;
@@ -255,6 +254,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
                 Glyph = s.Name switch { "Active fonts" => "", "Favorites" => "", "Recently added" => "", "Duplicates" => "", "Problem fonts" => "", "Corrected fonts" => "", _ => "" },
             });
         roots.Add(smart);
+        if (SimilarSearchesNode() is { } similar) roots.Add(similar);
 
         var local = new NavNode { Key = "h:libraries", Title = "Libraries", Kind = NavKind.Header, AddTip = "New library" };
         foreach (var lib in libraries.Where(l => l.Kind == LibraryKind.Local))
@@ -303,11 +303,17 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
         void Restore(IEnumerable<NavNode> nodes) { foreach (var n in nodes) { if (wasExpanded.TryGetValue(n.Key, out bool open)) n.IsExpanded = open; Restore(n.Children); } }
         Restore(roots);
-        Nav.ItemsSource = roots;
+        // A TreeView with the keyboard focus selects its first row when its rows are replaced, which would jump to
+        // All fonts; that selection is ignored here and the row that was showing is selected again.
+        _rebuildingNav = true;
+        try { Nav.ItemsSource = roots; }
+        finally { _rebuildingNav = false; }
         var target = Find(roots, selectedKey) ?? roots[0];
+        if (!ReferenceEquals(target, roots[0])) roots[0].IsSelected = false;
         target.IsSelected = true;
         _node = target;
     }
+    private bool _rebuildingNav;
 
     private static void AddSets(NavNode parent, IReadOnlyList<FontSet> sets, long? parentId, long libraryId)
     {
@@ -337,9 +343,10 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
     private void OnNavChanged(object sender, RoutedPropertyChangedEventArgs<object> e)
     {
+        if (_rebuildingNav) return; // the sidebar's rows are being replaced; BuildNavigation selects the right one
         if (e.NewValue is not NavNode node || node.Kind == NavKind.Header || ReferenceEquals(node, _node) && FaceList.ItemsSource is not null) return;
         _node = node;
-        _similarTo = null;
+        PruneSimilarSearches(); // one that ran out while it was being looked at goes once you leave it
         ApplySearchField(); // the search hint names what is being searched
         HideFamilyPage(); // choosing another library or set leaves the family page
         ReloadCurrent();
@@ -384,6 +391,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             Add("New library…", () => OnNewLibrary(this, new RoutedEventArgs()));
         }
         else if (node.Key == "h:smart") Add("Save the current search as a smart set…", () => OnSaveSmartSet(this, new RoutedEventArgs()));
+        else if (node.SimilarTo is not null) Add("Remove", () => RemoveSimilarSearch(node));
+        else if (node.Key == SimilarHeaderKey) Add("Clear all", () => { _similarSearches.Clear(); if (_node?.SimilarTo is not null) SelectNav("all"); else BuildNavigation(); });
         if (menu.Items.Count == 0) return;
         if (!node.IsHeader) node.IsSelected = true;
         item.ContextMenu = menu;
@@ -460,7 +469,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         long? viewLibrary = node.LibraryId;
         FaceItem Item(FaceRow f) => new(f, names.GetValueOrDefault(f.LibraryId, "")) { IsLink = linkView && f.LibraryId != viewLibrary };
         List<FaceItem> items;
-        var similarTo = _similarTo;
+        var similarTo = node.SimilarTo;
+        var searchIn = _searchIn;
         int googleToDownload = 0;
         try
         {
@@ -483,7 +493,9 @@ public partial class MainWindow : Window, INotifyPropertyChanged
                 // Closest first; the font being compared leads the list.
                 var ranked = _similarity.Similar(similarTo.Id, 200) ?? Array.Empty<(long FaceId, double Distance)>();
                 var rows = _db.GetFacesByIds(ranked.Select(r => r.FaceId).Append(similarTo.Id).ToList()).ToDictionary(f => f.Id);
-                return ranked.Select(r => r.FaceId).Prepend(similarTo.Id).Where(rows.ContainsKey)
+                // A search typed here narrows the matches; the font they're compared with stays at the top.
+                var match = text.Length > 0 ? _db.GetFaces(new FaceQuery { Text = text, SearchIn = searchIn }).Select(f => f.Id).ToHashSet() : null;
+                return ranked.Select(r => r.FaceId).Where(id => match is null || match.Contains(id)).Prepend(similarTo.Id).Where(rows.ContainsKey)
                     .Select(id => new FaceItem(rows[id], names.GetValueOrDefault(rows[id].LibraryId, ""))).ToList();
             });
         }
@@ -515,11 +527,14 @@ public partial class MainWindow : Window, INotifyPropertyChanged
                 foreach (var item in items.Where(i => selected.Contains(i.Id))) FaceList.SelectedItems.Add(item);
         }
         finally { _bulkSelecting = false; }
+        // A list that replaces another one (another sidebar row, or a new Find similar) starts at the top.
+        if (!string.Equals(node.Key, _loadedNodeKey, StringComparison.Ordinal)) { _loadedNodeKey = node.Key; ScrollFaceListToTop(); }
         UpdateFamilySelection();
         ListTitle.Text = similarTo is null ? node.Title : $"Similar to {similarTo.DisplayName}";
         int families = items.Select(i => i.Family).Distinct(StringComparer.OrdinalIgnoreCase).Count();
         ListSubtitle.Text = similarTo is not null
-            ? (items.Count > 1 ? $"The {items.Count - 1:N0} closest matches across every library, most alike first" : "This font has no letters to compare")
+            ? (text.Length > 0 ? $"{items.Count - 1:N0} of the closest matches match “{text}”, most alike first"
+               : items.Count > 1 ? $"The {items.Count - 1:N0} closest matches across every library, most alike first" : "This font has no letters to compare")
             : (items.Count == 0 ? "" : (grouped ? $"{families:N0} families, {items.Count:N0} fonts" : $"{items.Count:N0} fonts in {families:N0} families")
                                          + (text.Length > 0 ? $" matching \u201c{text}\u201d" + (_searchIn == SearchField.All ? "" : " in " + SearchFields.First(x => x.Field == _searchIn).Label.ToLowerInvariant()) : ""))
               + (googleToDownload > 0 ? (items.Count > 0 ? " · " : "") + GoogleMoreText(googleToDownload) : "");
@@ -723,7 +738,6 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     {
         SearchHint.Visibility = SearchBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         SearchClear.Visibility = SearchBox.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
-        if (SearchBox.Text.Length > 0) _similarTo = null; // typing a search leaves the "similar fonts" view
         _searchTimer.Stop();
         _searchTimer.Start();
     }
@@ -1158,7 +1172,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private void OnStudyTick(object? sender, EventArgs e)
     {
         if (_exiting) { _studyTimer.Stop(); return; }
-        if (++_studyTicks % 60 == 0) StudyNewFonts();
+        if (++_studyTicks % 60 == 0) { StudyNewFonts(); PruneSimilarSearches(); }
         if (_similarity.IsStudying)
         {
             int total = _similarity.Total;
@@ -2086,32 +2100,6 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     }
 
     // ---- similar fonts, glyphs ---------------------------------------------
-
-    private async void OnFindSimilar(object sender, RoutedEventArgs e)
-    {
-        if (FaceList.SelectedItem is not FaceItem item || _busy) { if (!_busy) ShowStatus("Select one font to find others like it."); return; }
-        int pending = _similarity.Pending;
-        if (pending > 0)
-        {
-            // The first search draws a few letters of every font once; later searches reuse that.
-            _busy = true;
-            Progress.Visibility = Visibility.Visible;
-            ShowStatus($"Studying the shapes of {pending:N0} fonts (new fonts are studied in the background)…");
-            try { await _similarity.EnsureAsync(ProgressReporter("Studying")); }
-            catch (Exception ex) when (ex is InvalidOperationException or System.IO.IOException or Microsoft.Data.Sqlite.SqliteException or OperationCanceledException)
-            {
-                Msg.Show(this, "The fonts could not be compared:\n\n" + ex.Message, "Find similar fonts");
-                return;
-            }
-            finally { _busy = false; Progress.Visibility = Visibility.Collapsed; }
-        }
-        _similarTo = item.Row;
-        SearchBox.Clear();
-        _similarTo = item.Row; // clearing the search box resets it
-        FaceList.SelectedItems.Clear();
-        LoadFaces();
-        ShowStatus($"Fonts that look most like {item.Name}. Choose anything in the sidebar to leave this view.");
-    }
 
     private void OnShowGlyphs(object sender, RoutedEventArgs e)
     {

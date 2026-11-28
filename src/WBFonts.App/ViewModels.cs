@@ -22,6 +22,8 @@ public sealed class NavNode : INotifyPropertyChanged
     public long? SmartSetId { get; init; }
     public bool BuiltIn { get; init; }
     public string CountText { get; init; } = "";
+    /// <summary>A Find similar search: the font the list is ranked against.</summary>
+    public FaceRow? SimilarTo { get; init; }
     public ObservableCollection<NavNode> Children { get; } = new();
     public bool IsHeader => Kind == NavKind.Header;
     /// <summary>Shows a "+" button after the title, such as New library on the Libraries heading.</summary>
