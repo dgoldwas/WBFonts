@@ -12,7 +12,7 @@ namespace WBFonts.Core.Data;
 /// </summary>
 public sealed class Database : IDisposable
 {
-    public const int SchemaVersion = 2;
+    public const int SchemaVersion = 3;
     private readonly SqliteConnection _db;
     private readonly object _gate = new();
 
@@ -105,13 +105,45 @@ public sealed class Database : IDisposable
             """);
         if (Scalar<long>("SELECT COUNT(*) FROM smart_set") == 0)
         {
-            AddSmartSet("Active fonts", new FaceQuery { Active = true, ManagedOnly = true }, true);
+            // Built-in smart sets span the libraries and the font services (Windows, Adobe, Google).
+            AddSmartSet("Active fonts", new FaceQuery { Active = true }, true);
             AddSmartSet("Favorites", new FaceQuery { Favorite = true }, true);
-            AddSmartSet("Recently added", new FaceQuery { AddedWithinDays = 30, ManagedOnly = true }, true);
-            AddSmartSet("Duplicates", new FaceQuery { DuplicatesOnly = true, ManagedOnly = true }, true);
-            AddSmartSet("Problem fonts", new FaceQuery { ProblemsOnly = true, ManagedOnly = true }, true);
+            AddSmartSet("Recently added", new FaceQuery { AddedWithinDays = 30 }, true);
+            AddSmartSet("Duplicates", new FaceQuery { DuplicatesOnly = true }, true);
+            AddSmartSet("Problem fonts", new FaceQuery { ProblemsOnly = true }, true);
         }
+        else if (version < 3) UpgradeToVersion3();
         Exec($"PRAGMA user_version={SchemaVersion}");
+    }
+
+    /// <summary>
+    /// Version 3 widens the built-in smart sets from the libraries to the font services too, and dates
+    /// Windows and Adobe fonts by when their files arrived on this PC rather than when WBFonts first read them.
+    /// </summary>
+    private void UpgradeToVersion3()
+    {
+        foreach (var s in GetSmartSets().Where(s => s.BuiltIn && s.Query.ManagedOnly))
+            Exec("UPDATE smart_set SET query=@p1 WHERE id=@p0", s.Id, JsonSerializer.Serialize(s.Query with { ManagedOnly = false }, Json));
+        var files = Query("SELECT id, path FROM font_file WHERE storage IN ('System','Adobe')", r => (r.GetInt64(0), r.GetString(1)));
+        InTransaction(() =>
+        {
+            foreach (var (id, path) in files)
+                if (ServiceDateAdded(path) is string added) Exec("UPDATE face SET date_added=@p1 WHERE file_id=@p0", id, added);
+        });
+    }
+
+    /// <summary>When a Windows or Adobe font file arrived on this PC, or null when the file cannot be read.</summary>
+    private static string? ServiceDateAdded(string path)
+    {
+        try
+        {
+            var info = new FileInfo(path);
+            if (!info.Exists) return null;
+            // Copying a font keeps its modified time but gets a new creation time; the earlier of the two is the safer "added".
+            var created = info.CreationTimeUtc < info.LastWriteTimeUtc ? info.CreationTimeUtc : info.LastWriteTimeUtc;
+            return created.ToString("o", CultureInfo.InvariantCulture);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
     }
 
     // ---- plumbing -----------------------------------------------------------
@@ -256,7 +288,9 @@ public sealed class Database : IDisposable
                 VALUES(@p0,@p1,@p2,@p3,@p4,@p5) RETURNING id
                 """, path, faces[0].CompanionPath, info.Exists ? info.Length : 0,
                 info.Exists ? info.LastWriteTimeUtc.ToString("o", CultureInfo.InvariantCulture) : "", storage.ToString(), (int)activation);
-            string now = Now();
+            // Windows and Adobe fonts are dated by when they arrived on this PC, so "Recently added" is not
+            // flooded with every installed font the first time WBFonts reads them.
+            string now = storage is StorageKind.System or StorageKind.Adobe ? ServiceDateAdded(path) ?? Now() : Now();
             foreach (var f in faces)
             {
                 ids.Add(Scalar<long>("""
@@ -424,21 +458,33 @@ public sealed class Database : IDisposable
             where.Add($"f.date_added>={P(DateTime.UtcNow.AddDays(-days).ToString("o", CultureInfo.InvariantCulture))}");
         if (q.ProblemsOnly) where.Add("ff.missing=1");
         if (q.DuplicatesOnly)
-            where.Add("""
+            where.Add($"""
                 f.ps_name COLLATE NOCASE IN (
                     SELECT d.ps_name COLLATE NOCASE FROM face d JOIN font_file df ON df.id=d.file_id
-                    WHERE df.storage IN ('Vault','InPlace') GROUP BY d.ps_name COLLATE NOCASE HAVING COUNT(*)>1)
+                    {(q.ManagedOnly ? "WHERE df.storage IN ('Vault','InPlace')" : "")} GROUP BY d.ps_name COLLATE NOCASE HAVING COUNT(*)>1)
                 """);
         if (!string.IsNullOrWhiteSpace(q.Text))
         {
             foreach (string term in q.Text!.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             {
                 string p = P("%" + EscapeLike(term) + "%");
-                where.Add($"""
-                    (f.family LIKE {p} ESCAPE '\' OR f.style LIKE {p} ESCAPE '\' OR f.ps_name LIKE {p} ESCAPE '\'
-                     OR f.full_name LIKE {p} ESCAPE '\' OR f.foundry LIKE {p} ESCAPE '\' OR f.classification LIKE {p} ESCAPE '\'
-                     OR f.id IN (SELECT ft.face_id FROM face_tag ft JOIN tag t ON t.id=ft.tag_id WHERE t.name LIKE {p} ESCAPE '\'))
-                    """);
+                string Like(string column) => $"{column} LIKE {p} ESCAPE '\\'";
+                string tags = $"f.id IN (SELECT ft.face_id FROM face_tag ft JOIN tag t ON t.id=ft.tag_id WHERE {Like("t.name")})";
+                string[] fields = q.SearchIn switch
+                {
+                    SearchField.Name => [Like("f.full_name"), Like("f.family"), Like("f.style")],
+                    SearchField.PostScriptName => [Like("f.ps_name")],
+                    SearchField.Family => [Like("f.family")],
+                    SearchField.Style => [Like("f.style")],
+                    SearchField.Foundry => [Like("f.foundry")],
+                    SearchField.Classification => [Like("f.classification")],
+                    SearchField.Type => [Like(TypeText)],
+                    SearchField.Tags => [tags],
+                    SearchField.Notes => [Like("f.comment")],
+                    _ => [Like("f.family"), Like("f.style"), Like("f.ps_name"), Like("f.full_name"), Like("f.foundry"),
+                          Like("f.classification"), Like(TypeText), Like("f.comment"), tags],
+                };
+                where.Add("(" + string.Join(" OR ", fields) + ")");
             }
         }
         var sql = new StringBuilder($"SELECT {FaceColumns} FROM face f JOIN font_file ff ON ff.id=f.file_id");
@@ -446,6 +492,12 @@ public sealed class Database : IDisposable
         sql.Append(" ORDER BY f.family COLLATE NOCASE, f.width, f.weight, f.is_italic, f.style COLLATE NOCASE, f.id");
         return Query(sql.ToString(), MapFace, args.ToArray());
     }
+
+    /// <summary>The words a font's type is found by: what the Type column shows, and the usual other names for it.</summary>
+    private const string TypeText = """
+        (CASE f.format WHEN 1 THEN 'TrueType' WHEN 2 THEN 'OpenType TT TrueType' WHEN 3 THEN 'OpenType PS PostScript CFF'
+                       WHEN 4 THEN 'PostScript Type 1' ELSE '' END || CASE WHEN f.is_variable=1 THEN ' variable' ELSE '' END)
+        """;
 
     private static string EscapeLike(string s) => s.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_");
 
@@ -459,11 +511,20 @@ public sealed class Database : IDisposable
         Query("SELECT id, path, companion_path, activation FROM font_file WHERE activation IN (1,2)",
             r => (r.GetInt64(0), r.GetString(1), r.IsDBNull(2) ? null : r.GetString(2), (ActivationMode)r.GetInt32(3)));
 
-    public (int Faces, int Families, int Files, int Active) GetCounts() => (
-        Scalar<int>("SELECT COUNT(*) FROM face f JOIN font_file ff ON ff.id=f.file_id WHERE ff.storage IN ('Vault','InPlace')"),
-        Scalar<int>("SELECT COUNT(DISTINCT f.family COLLATE NOCASE) FROM face f JOIN font_file ff ON ff.id=f.file_id WHERE ff.storage IN ('Vault','InPlace')"),
-        Scalar<int>("SELECT COUNT(*) FROM font_file WHERE storage IN ('Vault','InPlace')"),
-        Scalar<int>("SELECT COUNT(*) FROM font_file WHERE activation IN (1,2)"));
+    /// <summary>
+    /// Counts fonts held in the libraries (the default), or with <paramref name="managedOnly"/> false, every font
+    /// WBFonts knows, Windows and Adobe included; "active" then also counts fonts Windows or Adobe made active.
+    /// Faces, families and active count fonts (faces); Files counts font files.
+    /// </summary>
+    public (int Faces, int Families, int Files, int Active) GetCounts(bool managedOnly = true)
+    {
+        string managed = managedOnly ? "WHERE ff.storage IN ('Vault','InPlace')" : "";
+        return (
+            Scalar<int>($"SELECT COUNT(*) FROM face f JOIN font_file ff ON ff.id=f.file_id {managed}"),
+            Scalar<int>($"SELECT COUNT(DISTINCT f.family COLLATE NOCASE) FROM face f JOIN font_file ff ON ff.id=f.file_id {managed}"),
+            Scalar<int>($"SELECT COUNT(*) FROM font_file ff {managed}"),
+            Scalar<int>($"SELECT COUNT(*) FROM face f JOIN font_file ff ON ff.id=f.file_id WHERE {(managedOnly ? "ff.activation IN (1,2)" : "ff.activation<>0")}"));
+    }
 
     // ---- sets ---------------------------------------------------------------
 

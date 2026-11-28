@@ -275,3 +275,73 @@ public class ActivationTests
         Assert.Equal(1, t.Loader.Loaded[beta.FilePath]);
     }
 }
+
+public class SmartSetScopeTests
+{
+    [Fact]
+    public void Built_in_smart_sets_and_all_counts_include_windows_and_adobe_fonts()
+    {
+        using var t = new TestEngine();
+        var db = t.Engine.Database;
+        var system = db.GetOrCreateServiceLibrary(LibraryKind.System, "Windows Fonts");
+        string path = TestFont.Write(t.Fonts, "win.ttf", "Window Sans");
+        File.SetCreationTimeUtc(path, DateTime.UtcNow.AddYears(-2));
+        File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddYears(-2));
+        db.AddFile(system.Id, FontReader.ReadFile(path), StorageKind.System, ActivationMode.External);
+
+        Assert.Single(db.GetFaces(db.GetSmartSets().Single(s => s.Name == "Active fonts").Query));
+        // Dated by when the file arrived on this PC, not when WBFonts first read it.
+        Assert.Empty(db.GetFaces(db.GetSmartSets().Single(s => s.Name == "Recently added").Query));
+        Assert.Equal((1, 1), (db.GetCounts(managedOnly: false).Faces, db.GetCounts(managedOnly: false).Active));
+        Assert.Equal(0, db.GetCounts().Faces); // the default still counts only fonts held in libraries
+    }
+
+    [Fact]
+    public void Opening_an_older_catalogue_widens_its_built_in_smart_sets()
+    {
+        using var t = new TestEngine();
+        string file = Path.Combine(t.Root, "old.wbfonts");
+        using (var db = new Database(file))
+        {
+            db.AddSmartSet("Mine", new FaceQuery { ManagedOnly = true });
+            using var c = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={file};Pooling=False");
+            c.Open();
+            using var cmd = c.CreateCommand();
+            cmd.CommandText = """UPDATE smart_set SET query='{"Active":true,"ManagedOnly":true}' WHERE builtin=1 AND name='Active fonts'; PRAGMA user_version=2;""";
+            cmd.ExecuteNonQuery();
+        }
+        using (var db = new Database(file))
+        {
+            var sets = db.GetSmartSets();
+            Assert.DoesNotContain(sets, s => s.BuiltIn && s.Query.ManagedOnly);
+            Assert.True(sets.Single(s => s.Name == "Active fonts").Query.Active);
+            Assert.True(sets.Single(s => s.Name == "Mine").Query.ManagedOnly); // the user's own sets are left as saved
+        }
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+    }
+}
+
+public class SearchFieldTests
+{
+    [Fact]
+    public void A_search_can_be_limited_to_one_field()
+    {
+        using var t = new TestEngine();
+        var db = t.Engine.Database;
+        var lib = t.Engine.EnsureDefaultLibrary();
+        TestFont.Write(t.Fonts, "a.ttf", "Bold Sans", "Regular");
+        TestFont.Write(t.Fonts, "b.ttf", "Quiet Serif", "Bold");
+        t.Engine.Library.Import(lib.Id, new[] { t.Fonts }, copyToVault: false);
+        var serif = db.GetFaces(new FaceQuery { Text = "quiet" }).Single();
+        db.SetComment(serif.Id, "for the spring issue");
+        db.AddTag(new[] { serif.Id }, "magazine");
+
+        Assert.Equal(2, db.GetFaces(new FaceQuery { Text = "bold" }).Count);
+        Assert.Equal("Bold Sans", db.GetFaces(new FaceQuery { Text = "bold", SearchIn = SearchField.Family }).Single().Family);
+        Assert.Equal("Quiet Serif", db.GetFaces(new FaceQuery { Text = "bold", SearchIn = SearchField.Style }).Single().Family);
+        Assert.Single(db.GetFaces(new FaceQuery { Text = "spring", SearchIn = SearchField.Notes }));
+        Assert.Empty(db.GetFaces(new FaceQuery { Text = "spring", SearchIn = SearchField.Family }));
+        Assert.Single(db.GetFaces(new FaceQuery { Text = "magazine", SearchIn = SearchField.Tags }));
+        Assert.Equal(2, db.GetFaces(new FaceQuery { Text = "truetype", SearchIn = SearchField.Type }).Count);
+    }
+}

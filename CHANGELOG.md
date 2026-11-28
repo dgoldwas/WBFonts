@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Choose what to search.** The button at the left of the search box picks the field to search: All fields, Name, PostScript name, Family, Style, Foundry, Classification, Type, Tags or Notes. The hint shows the choice ("Search by foundry"), and WBFonts remembers it. A smart set saved from a search keeps the field it searched.
+- **Clear search.** An **×** at the right of the search box clears it, and so does **Esc** while typing.
+- **Hide the details panel.** The panel button beside **Fonts / Families**, **View > Details panel**, or **Ctrl+I** hides the details panel on the right and gives its room to the font list. WBFonts remembers whether it was shown and how wide it was.
+
+### Changed
+
+- **All fonts** now lists every font WBFonts knows: your libraries plus Windows Fonts, Adobe Fonts and downloaded Google Fonts. The counts in the title bar include them too.
+- The built-in smart sets (**Active fonts**, **Recently added**, **Duplicates**, **Problem fonts**) now cover the font services as well as your libraries. Existing library databases are updated when opened. Smart sets you saved yourself are unchanged.
+- Windows and Adobe fonts are dated by when their files arrived on this PC, so **Recently added** isn't filled with every installed font the first time WBFonts reads them.
+- The "active" count in the title bar counts fonts rather than font files, so it matches **Active fonts**.
+- A search in **All fields** now also looks in notes and in the font type.
+
+### Fixed
+
+- A smart set saved from a search showed every font while the search box was empty. It now keeps its own search, and anything typed narrows it further.
+
 ## 2026.11.27.5 — 2026-11-27
 
 ### Added

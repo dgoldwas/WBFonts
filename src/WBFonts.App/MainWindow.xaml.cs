@@ -19,7 +19,8 @@ namespace WBFonts.App;
 public partial class MainWindow : Window, INotifyPropertyChanged
 {
     public static readonly RoutedCommand FocusSearchCommand = new(), ActivateCommand = new(), ActivatePermanentCommand = new(),
-        DeactivateCommand = new(), RefreshCommand = new(), CloseFamilyCommand = new(), SaveCommand = new();
+        DeactivateCommand = new(), RefreshCommand = new(), CloseFamilyCommand = new(), SaveCommand = new(),
+        ToggleDetailsCommand = new();
 
     private const string FaceDragFormat = "WBFonts.FaceIds";
     private const string DefaultPreviewText = "The quick brown fox jumps over the lazy dog";
@@ -68,6 +69,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         CommandBindings.Add(new CommandBinding(ActivatePermanentCommand, (_, _) => Activate(ActivationMode.Permanent)));
         CommandBindings.Add(new CommandBinding(DeactivateCommand, (_, _) => Deactivate()));
         CommandBindings.Add(new CommandBinding(RefreshCommand, (_, _) => RefreshSources()));
+        CommandBindings.Add(new CommandBinding(ToggleDetailsCommand, (_, _) => ShowDetailsPanel(!_detailsShown, remember: true)));
         CommandBindings.Add(new CommandBinding(CloseFamilyCommand, (_, _) => CloseFamily(), (_, e) => e.CanExecute = FamilyPage.IsVisible));
 
         _previewText = _db.GetSetting("ui.previewText") is { Length: > 0 } t ? t : DefaultPreviewText;
@@ -77,6 +79,11 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         _groupByFamily = _db.GetSetting("ui.groupByFamily") == "1";
         ViewFamilies.IsChecked = _groupByFamily;
         ViewFonts.IsChecked = !_groupByFamily;
+        if (double.TryParse(_db.GetSetting("ui.detailsWidth"), NumberStyles.Float, CultureInfo.InvariantCulture, out double detailsWidth))
+            _detailsWidth = Math.Max(detailsWidth, DetailsColumn.MinWidth);
+        ShowDetailsPanel(_db.GetSetting("ui.detailsHidden") != "1", remember: false);
+        if (Enum.TryParse(_db.GetSetting("ui.searchIn"), out SearchField searchIn) && Enum.IsDefined(searchIn)) _searchIn = searchIn;
+        ApplySearchField();
 
         _searchTimer.Tick += (_, _) => { _searchTimer.Stop(); ReloadCurrent(); };
         _engine.Activation.Changed += () => Dispatcher.BeginInvoke(UpdateCounts);
@@ -143,10 +150,11 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         string? selectedKey = _node?.Key;
         var libraries = _db.GetLibraries();
         _libraryNames = libraries.ToDictionary(l => l.Id, l => l.Name);
-        var counts = _db.GetCounts();
+        var counts = _db.GetCounts(managedOnly: false);
         var roots = new List<NavNode>
         {
-            new() { Key = "all", Title = "All fonts", Glyph = "", Query = new FaceQuery { ManagedOnly = true }, CountText = counts.Faces.ToString("N0") },
+            // Everything WBFonts knows: the libraries and the font services (Windows, Adobe, downloaded Google Fonts).
+            new() { Key = "all", Title = "All fonts", Glyph = "", Query = new FaceQuery(), CountText = counts.Faces.ToString("N0") },
         };
 
         var smart = new NavNode { Key = "h:smart", Title = "Smart sets", Kind = NavKind.Header, AddTip = "Save the current search as a smart set" };
@@ -314,10 +322,17 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         int version = ++_loadVersion;
         string text = SearchBox.Text.Trim();
         var selected = FaceList.SelectedItems.Cast<FaceItem>().Select(f => f.Id).ToHashSet();
-        var query = node.Query with { Text = text.Length > 0 ? text : null };
-        // "All fonts" lists only the libraries, but a search there spans the font services too.
+        // A smart set saved from a search keeps its own words; a search typed while it is open narrows it further.
+        var query = node.Query;
+        FaceQuery? narrow = null;
+        if (text.Length > 0)
+        {
+            if (string.IsNullOrWhiteSpace(query.Text)) query = query with { Text = text, SearchIn = _searchIn };
+            else narrow = new FaceQuery { Text = text, SearchIn = _searchIn };
+        }
+        // A search in "All fonts" also counts Google Fonts families that are not downloaded yet (they are found by name only).
         bool searchEverything = node.Key == "all" && text.Length > 0;
-        if (searchEverything) query = query with { ManagedOnly = false };
+        bool searchGoogle = searchEverything && _searchIn is SearchField.All or SearchField.Name or SearchField.Family;
         var names = _libraryNames;
         List<FaceItem> items;
         var similarTo = _similarTo;
@@ -327,8 +342,17 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             items = await Task.Run(() =>
             {
                 // Google Fonts families that match but are not downloaded yet live only in the catalogue.
-                if (searchEverything && similarTo is null) googleToDownload = _db.GetGoogleCatalogue(text).Count(g => !g.Installed);
-                if (similarTo is null) return _db.GetFaces(query).Select(f => new FaceItem(f, names.GetValueOrDefault(f.LibraryId, ""))).ToList();
+                if (searchGoogle && similarTo is null) googleToDownload = _db.GetGoogleCatalogue(text).Count(g => !g.Installed);
+                if (similarTo is null)
+                {
+                    IEnumerable<FaceRow> found = _db.GetFaces(query);
+                    if (narrow is not null)
+                    {
+                        var keep = _db.GetFaces(narrow).Select(f => f.Id).ToHashSet();
+                        found = found.Where(f => keep.Contains(f.Id));
+                    }
+                    return found.Select(f => new FaceItem(f, names.GetValueOrDefault(f.LibraryId, ""))).ToList();
+                }
                 // Closest first; the font being compared leads the list.
                 var ranked = _similarity.Similar(similarTo.Id, 200) ?? Array.Empty<(long FaceId, double Distance)>();
                 var rows = _db.GetFacesByIds(ranked.Select(r => r.FaceId).Append(similarTo.Id).ToList()).ToDictionary(f => f.Id);
@@ -385,6 +409,28 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             groups.Add(group);
         }
         return groups;
+    }
+
+    private bool _detailsShown = true;
+    private double _detailsWidth = 330;
+    private const double DetailsMinWidth = 230;
+
+    /// <summary>Shows or hides the details panel on the right, giving its room to the font list while hidden.</summary>
+    private void ShowDetailsPanel(bool show, bool remember)
+    {
+        if (!show && _detailsShown && DetailsColumn.ActualWidth > 0) _detailsWidth = DetailsColumn.ActualWidth;
+        _detailsShown = show;
+        DetailsPanel.Visibility = DetailsSplitter.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        DetailsColumn.MinWidth = show ? DetailsMinWidth : 0;
+        DetailsColumn.Width = new GridLength(show ? _detailsWidth : 0);
+        DetailsGapColumn.Width = new GridLength(show ? 12 : 0);
+        ShowDetailsMenu.IsChecked = show;
+        string tip = show ? "Hide the details panel" : "Show the details panel";
+        DetailsToggle.ToolTip = tip + " (Ctrl+I)";
+        System.Windows.Automation.AutomationProperties.SetName(DetailsToggle, tip);
+        if (!remember) return;
+        _db.SetSetting("ui.detailsHidden", show ? "0" : "1");
+        _db.SetSetting("ui.detailsWidth", _detailsWidth.ToString(CultureInfo.InvariantCulture));
     }
 
     private void OnViewModeChanged(object sender, RoutedEventArgs e)
@@ -462,9 +508,72 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private List<FaceItem> Selected => FaceList.SelectedItems.Cast<FaceItem>().ToList();
     private List<long> SelectedIds => Selected.Select(f => f.Id).ToList();
 
+    // ---- search field ---------------------------------------------------------
+
+    private SearchField _searchIn;
+
+    /// <summary>The fields a search can be limited to: menu label, the short name shown in the box, and an example.</summary>
+    private static readonly (SearchField Field, string Label, string Short, string Hint)[] SearchFields =
+    {
+        (SearchField.All, "All fields", "All", ""),
+        (SearchField.Name, "Name", "Name", ""),
+        (SearchField.PostScriptName, "PostScript name", "PostScript", ""),
+        (SearchField.Family, "Family", "Family", ""),
+        (SearchField.Style, "Style", "Style", "Bold, Italic…"),
+        (SearchField.Foundry, "Foundry", "Foundry", ""),
+        (SearchField.Classification, "Classification", "Classification", "Serif, Script…"),
+        (SearchField.Type, "Type", "Type", "OpenType, TrueType…"),
+        (SearchField.Tags, "Tags", "Tags", ""),
+        (SearchField.Notes, "Notes", "Notes", ""),
+    };
+
+    private void ApplySearchField()
+    {
+        var f = SearchFields.First(x => x.Field == _searchIn);
+        SearchScopeText.Text = f.Short;
+        SearchHint.Text = f.Field == SearchField.All ? "Search all fonts" : "Search by " + f.Label.ToLowerInvariant();
+        System.Windows.Automation.AutomationProperties.SetName(SearchScopeButton, "Search in: " + f.Label);
+    }
+
+    private void OnSearchScopeClick(object sender, RoutedEventArgs e)
+    {
+        var menu = new ContextMenu { PlacementTarget = SearchScopeButton, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom, VerticalOffset = 4 };
+        menu.Items.Add(new MenuItem { Header = "Search in", IsEnabled = false });
+        foreach (var f in SearchFields)
+        {
+            var item = new MenuItem { Header = f.Label, IsCheckable = true, IsChecked = f.Field == _searchIn, InputGestureText = f.Hint };
+            var field = f.Field;
+            item.Click += (_, _) =>
+            {
+                if (field == _searchIn) return;
+                _searchIn = field;
+                _db.SetSetting("ui.searchIn", field.ToString());
+                ApplySearchField();
+                if (SearchBox.Text.Trim().Length > 0) ReloadCurrent();
+                SearchBox.Focus();
+            };
+            menu.Items.Add(item);
+        }
+        menu.IsOpen = true;
+    }
+
+    private void OnSearchClear(object sender, RoutedEventArgs e)
+    {
+        SearchBox.Clear();
+        SearchBox.Focus();
+    }
+
+    private void OnSearchKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Escape || SearchBox.Text.Length == 0) return;
+        SearchBox.Clear();
+        e.Handled = true;
+    }
+
     private void OnSearchChanged(object sender, TextChangedEventArgs e)
     {
         SearchHint.Visibility = SearchBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        SearchClear.Visibility = SearchBox.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         if (SearchBox.Text.Length > 0) _similarTo = null; // typing a search leaves the "similar fonts" view
         _searchTimer.Stop();
         _searchTimer.Start();
@@ -677,7 +786,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
     private void UpdateCounts()
     {
-        var c = _db.GetCounts();
+        var c = _db.GetCounts(managedOnly: false);
         CountsText.Text = $"{c.Faces:N0} fonts · {c.Families:N0} families · {c.Active:N0} active";
     }
 
@@ -913,7 +1022,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         string text = SearchBox.Text.Trim();
         if (text.Length == 0) { Msg.Show(this, "Type a search first; the smart set will keep showing whatever matches it.", "Smart set", MessageBoxButton.OK, MessageBoxImage.Information); return; }
         if (Dialogs.Ask(this, "Save search as smart set", "Name", text) is not { } name) return;
-        var smart = _db.AddSmartSet(name, (_node?.Query ?? new FaceQuery()) with { Text = text });
+        var smart = _db.AddSmartSet(name, (_node?.Query ?? new FaceQuery()) with { Text = text, SearchIn = _searchIn });
         SearchBox.Clear();
         _node = new NavNode { Key = "smart:" + smart.Id, Title = name };
         BuildNavigation();

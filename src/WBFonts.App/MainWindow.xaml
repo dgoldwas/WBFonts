@@ -16,6 +16,7 @@
     <KeyBinding Key="F5" Command="{x:Static local:MainWindow.RefreshCommand}" />
     <KeyBinding Key="Escape" Command="{x:Static local:MainWindow.CloseFamilyCommand}" />
     <KeyBinding Key="S" Modifiers="Control" Command="{x:Static local:MainWindow.SaveCommand}" />
+    <KeyBinding Key="I" Modifiers="Control" Command="{x:Static local:MainWindow.ToggleDetailsCommand}" />
   </Window.InputBindings>
   <Window.Resources>
     <!-- A labelled value on the family page's Info tab, with a hairline under it. -->
@@ -100,6 +101,10 @@
           <Separator />
           <MenuItem Header="_Settings…" Click="OnSettings" />
         </MenuItem>
+        <MenuItem Header="_View">
+          <MenuItem x:Name="ShowDetailsMenu" Header="_Details panel" IsCheckable="True" IsChecked="True"
+                    Command="{x:Static local:MainWindow.ToggleDetailsCommand}" InputGestureText="Ctrl+I" />
+        </MenuItem>
         <MenuItem Header="_Library">
           <MenuItem Header="New _library…" Click="OnNewLibrary" />
           <MenuItem Header="New _set…" Click="OnNewSet" />
@@ -170,12 +175,41 @@
           <ColumnDefinition Width="3*" MinWidth="170" />
           <ColumnDefinition Width="Auto" />
         </Grid.ColumnDefinitions>
-        <Grid Grid.Column="0" Margin="0,0,8,0">
-          <TextBox x:Name="SearchBox" Padding="30,0,8,0" TextChanged="OnSearchChanged" AutomationProperties.Name="Search fonts"
-                   ToolTip="Search by name, foundry, classification or tag (Ctrl+F)" />
-          <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE721;" Foreground="{DynamicResource MutedBrush}" Margin="11,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False" />
-          <TextBlock x:Name="SearchHint" Text="Search" Foreground="{DynamicResource FaintBrush}" Margin="32,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False" />
-        </Grid>
+        <!-- Search: what to search on the left, the clear button on the right (Esc clears too). -->
+        <Border Grid.Column="0" Margin="0,0,8,0" Height="34" CornerRadius="8" BorderThickness="1">
+          <Border.Style>
+            <Style TargetType="Border">
+              <Setter Property="Background" Value="{DynamicResource WellBrush}" />
+              <Setter Property="BorderBrush" Value="{DynamicResource WellBorderBrush}" />
+              <Style.Triggers>
+                <DataTrigger Binding="{Binding IsKeyboardFocused, ElementName=SearchBox}" Value="True">
+                  <Setter Property="BorderBrush" Value="{DynamicResource AccentInkBrush}" />
+                </DataTrigger>
+              </Style.Triggers>
+            </Style>
+          </Border.Style>
+          <DockPanel LastChildFill="True">
+            <Button x:Name="SearchScopeButton" DockPanel.Dock="Left" Style="{StaticResource QuietButton}" Height="30" Padding="11,0,9,0" Margin="1,0,0,0"
+                    Click="OnSearchScopeClick" ToolTip="Choose what to search" AutomationProperties.Name="Search in: All fields">
+              <StackPanel Orientation="Horizontal">
+                <TextBlock x:Name="SearchScopeText" Text="All" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                <TextBlock FontFamily="{StaticResource Icons}" FontSize="9" Text="&#xE70D;" Margin="7,1,0,0" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+            <Border DockPanel.Dock="Left" Width="1" Height="18" Background="{DynamicResource OutlineStrongBrush}" Opacity="0.35" VerticalAlignment="Center" />
+            <TextBlock DockPanel.Dock="Left" FontFamily="{StaticResource Icons}" Text="&#xE721;" Foreground="{DynamicResource MutedBrush}" Margin="11,0,4,0" VerticalAlignment="Center" IsHitTestVisible="False" />
+            <Button x:Name="SearchClear" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Margin="0,0,2,0" VerticalAlignment="Center"
+                    Visibility="Collapsed" Click="OnSearchClear" ToolTip="Clear search (Esc)" AutomationProperties.Name="Clear search">
+              <TextBlock FontFamily="{StaticResource Icons}" FontSize="10" Text="&#xE711;" />
+            </Button>
+            <Grid>
+              <TextBox x:Name="SearchBox" Background="Transparent" BorderThickness="0" Padding="0" Height="32" TextChanged="OnSearchChanged" PreviewKeyDown="OnSearchKeyDown"
+                       AutomationProperties.Name="Search fonts" ToolTip="Search fonts (Ctrl+F)" />
+              <TextBlock x:Name="SearchHint" Text="Search all fonts" Foreground="{DynamicResource FaintBrush}" Margin="3,0,0,0" VerticalAlignment="Center"
+                         TextTrimming="CharacterEllipsis" IsHitTestVisible="False" />
+            </Grid>
+          </DockPanel>
+        </Border>
         <TextBox x:Name="PreviewTextBox" Grid.Column="1" TextChanged="OnPreviewTextChanged" AutomationProperties.Name="Preview text" ToolTip="Text shown in the previews" />
         <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="12,0,0,0" VerticalAlignment="Center">
           <TextBlock Text="A" FontSize="10" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" />
@@ -190,8 +224,8 @@
         <ColumnDefinition Width="256" MinWidth="180" />
         <ColumnDefinition Width="12" />
         <ColumnDefinition Width="*" MinWidth="320" />
-        <ColumnDefinition Width="12" />
-        <ColumnDefinition Width="330" MinWidth="230" />
+        <ColumnDefinition x:Name="DetailsGapColumn" Width="12" />
+        <ColumnDefinition x:Name="DetailsColumn" Width="330" MinWidth="230" />
       </Grid.ColumnDefinitions>
 
       <!-- Sidebar -->
@@ -243,6 +277,12 @@
           <StackPanel Margin="10,14,10,8">
             <DockPanel>
               <!-- Show every style as its own row, or one heading per family with its styles beneath. -->
+              <!-- Shows or hides the details panel on the right. -->
+              <Button x:Name="DetailsToggle" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Height="32" Width="32" VerticalAlignment="Top" Margin="6,0,0,0"
+                      Command="{x:Static local:MainWindow.ToggleDetailsCommand}"
+                      ToolTip="Hide the details panel (Ctrl+I)" AutomationProperties.Name="Hide the details panel">
+                <TextBlock FontFamily="{StaticResource Icons}" FontSize="15" Text="&#xEA5B;" />
+              </Button>
               <Border x:Name="ViewModeBar" DockPanel.Dock="Right" Style="{StaticResource SegmentGroup}" VerticalAlignment="Top">
                 <StackPanel Orientation="Horizontal">
                   <RadioButton x:Name="ViewFonts" Style="{StaticResource SegmentOption}" GroupName="ViewMode" Content="Fonts" IsChecked="True"
@@ -446,10 +486,10 @@
           </StackPanel>
         </Grid>
       </Border>
-      <GridSplitter Grid.Column="3" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" />
+      <GridSplitter x:Name="DetailsSplitter" Grid.Column="3" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" />
 
       <!-- Details -->
-      <Border Grid.Column="4" Style="{StaticResource GlassPanel}">
+      <Border x:Name="DetailsPanel" Grid.Column="4" Style="{StaticResource GlassPanel}">
         <ScrollViewer VerticalScrollBarVisibility="Auto">
           <StackPanel x:Name="Details" Margin="16,14">
             <TextBlock x:Name="DetailTitle" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" Text="No font selected" />

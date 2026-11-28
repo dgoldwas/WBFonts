@@ -76,12 +76,20 @@ public sealed record FaceRow
 }
 
 /// <summary>Filter for face lists; also the stored form of a smart search.</summary>
+/// <summary>Which part of a font a text search looks in.</summary>
+public enum SearchField
+{
+    All, Name, PostScriptName, Family, Style, Foundry, Classification, Type, Tags, Notes,
+}
+
 public sealed record FaceQuery
 {
     public long? LibraryId { get; init; }
     public long? SetId { get; init; }
     public bool IncludeChildSets { get; init; } = true;
     public string? Text { get; init; }
+    /// <summary>Where <see cref="Text"/> is looked for; every field by default.</summary>
+    public SearchField SearchIn { get; init; }
     public bool? Active { get; init; }
     public bool? Favorite { get; init; }
     public bool DuplicatesOnly { get; init; }
