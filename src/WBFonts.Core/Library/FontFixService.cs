@@ -360,6 +360,20 @@ public static class FaceFixes
         (6, "Semi Expanded"), (7, "Expanded"), (8, "Extra Expanded"), (9, "Ultra Expanded"),
     };
 
+    /// <summary>
+    /// What foundries also call each width class. Compressed is usually narrower than Condensed, so it sits at Extra Condensed;
+    /// Extended is the same as Expanded.
+    /// </summary>
+    public static readonly IReadOnlyDictionary<int, string> WidthAliases = new Dictionary<int, string>
+    {
+        [1] = "Ultra Compressed", [2] = "Compressed", [3] = "Narrow",
+        [6] = "Semi Extended", [7] = "Extended, Wide", [8] = "Extra Extended", [9] = "Ultra Extended",
+    };
+
+    /// <summary>A width class as the editing list shows it: "7 Expanded · Extended, Wide".</summary>
+    public static string WidthLabel(int width) =>
+        $"{width} {WidthName(width)}" + (WidthAliases.TryGetValue(width, out var also) ? " · " + also : "");
+
     public static string WidthName(int width) => Widths.FirstOrDefault(w => w.Value == width).Name ?? width.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>

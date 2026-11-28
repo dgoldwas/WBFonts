@@ -202,7 +202,7 @@ public static class Dialogs
         foreach (var (v, _) in WBFonts.Core.Library.FaceFixes.Weights) weightBox.Items.Add(WeightText(v));
         weightBox.Text = weight is int wv2 ? WeightText(wv2) : "";
         var widthBox = new ComboBox { Style = (Style)Application.Current.FindResource("EditableComboBox"), IsReadOnly = true };
-        foreach (var (v, n) in WBFonts.Core.Library.FaceFixes.Widths) widthBox.Items.Add($"{v} {n}");
+        foreach (var (v, _) in WBFonts.Core.Library.FaceFixes.Widths) widthBox.Items.Add(WBFonts.Core.Library.FaceFixes.WidthLabel(v));
         widthBox.SelectedIndex = width is int wi && wi is >= 1 and <= 9 ? wi - 1 : -1;
         var slopeBox = new ComboBox { Style = (Style)Application.Current.FindResource("EditableComboBox"), IsReadOnly = true, Items = { "Upright", "Italic" }, SelectedIndex = italic is bool b ? (b ? 1 : 0) : -1 };
         var foundryBox = Editable(foundries, foundry);

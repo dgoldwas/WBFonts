@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026.11.28.12 — 2026-11-28
+
+### Changed
+
+- **Width in Correct details… lists the other names foundries use** beside the standard ones: Ultra Compressed, Compressed and Narrow on the condensed side, and Semi Extended, Extended (or Wide), Extra Extended and Ultra Extended on the expanded side. Compressed sits at Extra Condensed, since it's usually narrower than Condensed; Extended is the same as Expanded.
+
 ## 2026.11.28.11 — 2026-11-28
 
 ### Added

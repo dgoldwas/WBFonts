@@ -126,6 +126,12 @@ public class FontRewriterTests
     public void Styles_come_from_the_old_family_name(string target, string family, string style, string expected) =>
         Assert.Equal(expected, FaceFixes.SuggestStyle(target, family, style));
 
+    [Theory]
+    [InlineData(2, "2 Extra Condensed · Compressed")]
+    [InlineData(5, "5 Normal")]
+    [InlineData(7, "7 Expanded · Extended, Wide")]
+    public void Widths_list_their_other_names(int width, string label) => Assert.Equal(label, FaceFixes.WidthLabel(width));
+
     /// <summary>A two-face TrueType collection whose faces share nothing.</summary>
     internal static byte[] Collection(params byte[][] fonts)
     {
