@@ -107,6 +107,7 @@ public static class Theme
             SetBrush("HairlineBrush", Color.FromArgb(20, 255, 255, 255));
             SetBrush("OutlineBrush", Color.FromArgb(40, 255, 255, 255));
             SetBrush("OutlineStrongBrush", Color.FromArgb(110, 255, 255, 255));
+            SetBrush("ScrollThumbBrush", Color.FromArgb(80, 255, 255, 255));
             SetBrush("WellBrush", Color.FromRgb(18, 20, 25));
             SetBrush("WellBorderBrush", Color.FromRgb(44, 48, 56));
             SetBrush("MenuBrush", Color.FromRgb(27, 31, 39));
@@ -133,6 +134,7 @@ public static class Theme
             SetBrush("HairlineBrush", Color.FromArgb(22, 0, 0, 0));
             SetBrush("OutlineBrush", Color.FromArgb(40, 0, 0, 0));
             SetBrush("OutlineStrongBrush", Color.FromArgb(100, 0, 0, 0));
+            SetBrush("ScrollThumbBrush", Color.FromArgb(70, 0, 0, 0));
             SetBrush("WellBrush", Color.FromRgb(232, 232, 236));
             SetBrush("WellBorderBrush", Color.FromRgb(206, 206, 213));
             SetBrush("MenuBrush", Color.FromRgb(252, 252, 253));

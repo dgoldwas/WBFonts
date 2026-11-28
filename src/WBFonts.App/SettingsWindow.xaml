@@ -61,6 +61,16 @@
       <TextBlock Text="Needed for Permanent activation: Windows forgets activated fonts at sign-out, and WBFonts turns them back on when it starts." Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="27,4,0,0" TextWrapping="Wrap" />
       <CheckBox x:Name="CopyBox" Content="Copy added fonts into the WBFonts vault" Margin="0,14,0,0" Click="Copy_Click" />
       <TextBlock Text="When off, WBFonts points at fonts where they are and they stop working here if you move or delete them." Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="27,4,0,0" TextWrapping="Wrap" />
+
+      <StackPanel x:Name="PreviewsPanel">
+        <Border Height="1" Background="{DynamicResource HairlineBrush}" Margin="0,18" />
+        <TextBlock Text="GOOGLE FONTS PREVIEWS" Style="{StaticResource SectionLabel}" />
+        <TextBlock Text="Families you haven't downloaded show your preview sentence in a small sample fetched from Google as you scroll to them." Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="0,10,0,0" TextWrapping="Wrap" />
+        <DockPanel Margin="0,10,0,0">
+          <Button x:Name="ClearPreviewsButton" DockPanel.Dock="Right" Content="Clear previews" Click="ClearPreviews_Click" Margin="12,0,0,0" />
+          <TextBlock x:Name="PreviewsText" VerticalAlignment="Center" FontSize="12" TextWrapping="Wrap" />
+        </DockPanel>
+      </StackPanel>
     </StackPanel>
 
     <Button Grid.Row="2" Content="Done" Style="{StaticResource PrimaryButton}" IsDefault="True" IsCancel="True" Click="Done_Click" HorizontalAlignment="Right" Margin="22,22,22,20" MinWidth="88" />

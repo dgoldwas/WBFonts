@@ -47,7 +47,9 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private string _previewText = DefaultPreviewText;
     private double _previewSize = 26;
     public string PreviewText { get => _previewText; set { _previewText = value; Notify(nameof(PreviewText)); } }
-    public double PreviewSize { get => _previewSize; set { _previewSize = value; Notify(nameof(PreviewSize)); Notify(nameof(HeroSize)); } }
+    public double PreviewSize { get => _previewSize; set { _previewSize = value; Notify(nameof(PreviewSize)); Notify(nameof(HeroSize)); Notify(nameof(PreviewLineHeight)); } }
+    /// <summary>Room for one line of preview, so rows don't change height when a Google sample arrives.</summary>
+    public double PreviewLineHeight => Math.Ceiling(PreviewSize * 1.4);
     /// <summary>The family page's large preview follows the preview size, bigger.</summary>
     public double HeroSize => Math.Clamp(Math.Round(_previewSize * 1.75), 36, 110);
 
@@ -133,6 +135,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         UpdateCounts();
         StartUpdateChecks();
         _studyTimer.Tick += OnStudyTick;
+        InitGooglePreviews();
         StartAdobePluginOffer();
     }
 
@@ -684,6 +687,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         PreviewText = PreviewTextBox.Text.Length > 0 ? PreviewTextBox.Text : DefaultPreviewText;
         _db.SetSetting("ui.previewText", PreviewTextBox.Text);
         UpdateDetails();
+        _googleTextTimer.Stop();
+        _googleTextTimer.Start(); // new Google samples once typing pauses
     }
 
     private void OnSizeChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -736,6 +741,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     /// </summary>
     private void UpdateDetails()
     {
+        if (GoogleList.Visibility == Visibility.Visible) { ShowGoogleDetails(); return; }
+        GoogleDetails.Visibility = Visibility.Collapsed;
         var sel = Selected;
         _loadingDetails = true;
         try
@@ -1573,7 +1580,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
     // ---- libraries, sets, tools --------------------------------------------
 
-    private void OnSettings(object sender, RoutedEventArgs e) => new SettingsWindow(_db) { Owner = this }.ShowDialog();
+    private void OnSettings(object sender, RoutedEventArgs e) => new SettingsWindow(_db, _engine.GooglePreviews, OnClearGooglePreviews) { Owner = this }.ShowDialog();
 
     private void OnAbout(object sender, RoutedEventArgs e)
     {
@@ -1771,6 +1778,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         string? category = GoogleCategory.SelectedIndex > 0 ? GoogleCategory.SelectedItem as string : null;
         var families = _db.GetGoogleCatalogue(SearchBox.Text, category, GoogleInstalledOnly.IsChecked == true);
         ShowGoogleItems(families.Select(f => new GoogleItem(f)).ToList());
+        ShowGoogleDetails();
         ActivateButton.IsEnabled = ActivatePermanentButton.IsEnabled = DeactivateButton.IsEnabled = false;
     }
 
@@ -1784,7 +1792,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
     private async void DownloadGoogle(bool activate)
     {
-        var families = GoogleList.SelectedItems.Cast<GoogleItem>().Select(g => g.Name).ToList();
+        var families = GoogleList.SelectedItems.Cast<GoogleItem>().Select(g => g.FamilyName).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         if (families.Count == 0 || _busy) return;
         if (families.Count > 25 && Msg.Show(this, $"Download {families.Count:N0} families from Google Fonts?", "Google Fonts", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
         var progress = ProgressReporter("Downloading");
@@ -1820,7 +1828,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
     private async void OnGoogleRemove(object sender, RoutedEventArgs e)
     {
-        var families = GoogleList.SelectedItems.Cast<GoogleItem>().Where(g => g.Family.Installed).Select(g => g.Name).ToList();
+        var families = GoogleList.SelectedItems.Cast<GoogleItem>().Where(g => g.Family.Installed).Select(g => g.FamilyName)
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         if (families.Count == 0) return;
         if (Msg.Show(this, $"Remove {families.Count:N0} downloaded Google Fonts families? They are deactivated and their files deleted; you can download them again at any time.",
                 "Google Fonts", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;

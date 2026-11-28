@@ -155,7 +155,11 @@ Windows forgets activated fonts at sign-out. *Keep active* works by turning them
 
 **Google Fonts › Browse all families** lists the catalogue, most popular first, with a category filter. *Download* puts a family in the Google Fonts library; *Download and activate* does both. Static instances are downloaded when Google offers them, since every application understands those; otherwise the variable font is used. Each family's licence file is saved beside it.
 
-Only the family name is sent to Google.
+The **Preview** column shows your preview sentence in each family, downloaded or not. A family's sample is fetched only once you stop scrolling with it on screen, so flicking past a thousand families fetches nothing. It is a cut-down copy of the family holding just the letters of your sentence, a few kilobytes, kept in the "Google previews" folder and reused. Change the sentence and the samples for the rows on screen are fetched again once you stop typing. Until a sample arrives, and when you're offline, the row shows the sentence in the interface font. **Settings › Clear previews** deletes them all, and samples older than four months are deleted on their own.
+
+Click the arrow beside a family (or press Right) to list its styles, each previewed in that style. Selecting a family or a style shows its details on the right: a large sample, the designers, its styles, variable axes, languages, popularity, and when Google added and last updated it, with buttons to download it.
+
+Downloading a family sends Google its name. A preview sends the family name and the letters of your preview sentence.
 
 ### Adobe Fonts
 
@@ -297,6 +301,7 @@ Finding similar fonts and the glyph browser need the app, since they draw the fo
 | Vault | `%LOCALAPPDATA%\WBFonts\Vault\`; for a `.wbfonts` file, "<name> Vault" beside it |
 | Which database is open, and recent ones | `%LOCALAPPDATA%\WBFonts\catalogues.json` |
 | Downloaded Google families | `%LOCALAPPDATA%\WBFonts\Vault\Google Fonts\` |
+| Google Fonts previews | `%LOCALAPPDATA%\WBFonts\Google previews\` |
 | Originals of corrected fonts | `%LOCALAPPDATA%\WBFonts\Vault\.originals\` |
 | Backups made by a restore | `%LOCALAPPDATA%\WBFonts\Backup-<date>\` |
 | Windows fonts turned off | Registry: `SOFTWARE\WarmButter\WBFonts\Windows fonts turned off` (HKLM for all-users fonts, HKCU for yours) |

@@ -12,7 +12,7 @@ namespace WBFonts.Core.Data;
 /// </summary>
 public sealed class Database : IDisposable
 {
-    public const int SchemaVersion = 5;
+    public const int SchemaVersion = 6;
     private readonly SqliteConnection _db;
     private readonly object _gate = new();
 
@@ -106,7 +106,8 @@ public sealed class Database : IDisposable
             CREATE TABLE IF NOT EXISTS google_family(
                 family TEXT PRIMARY KEY COLLATE NOCASE, category TEXT NOT NULL, style_count INTEGER NOT NULL,
                 subsets TEXT NOT NULL, popularity INTEGER NOT NULL, last_modified TEXT NOT NULL,
-                is_variable INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID;
+                is_variable INTEGER NOT NULL DEFAULT 0, styles TEXT NOT NULL DEFAULT '', designers TEXT NOT NULL DEFAULT '',
+                axes TEXT NOT NULL DEFAULT '', date_added TEXT NOT NULL DEFAULT '') WITHOUT ROWID;
             CREATE TABLE IF NOT EXISTS file_original(
                 file_id INTEGER PRIMARY KEY REFERENCES font_file(id) ON DELETE CASCADE,
                 original_path TEXT NOT NULL, backup_path TEXT NOT NULL, original_fingerprints TEXT NOT NULL, made TEXT NOT NULL) WITHOUT ROWID;
@@ -130,6 +131,14 @@ public sealed class Database : IDisposable
         {
             if (version < 3) UpgradeToVersion3();
             if (version < 5) AddSmartSet("Corrected fonts", new FaceQuery { CorrectedOnly = true }, true);
+            if (version < 6)
+            {
+                // Each Google family's styles, designers and axes: fetched with the catalogue, so fetch it again.
+                var columns = Query("SELECT name FROM pragma_table_info('google_family')", r => r.GetString(0)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                foreach (string column in new[] { "styles", "designers", "axes", "date_added" }.Where(c => !columns.Contains(c)))
+                    Exec($"ALTER TABLE google_family ADD COLUMN {column} TEXT NOT NULL DEFAULT ''");
+                Exec("DELETE FROM setting WHERE key='google.catalogue.refreshed'");
+            }
         }
         Exec($"PRAGMA user_version={SchemaVersion}");
     }
@@ -810,9 +819,9 @@ public sealed class Database : IDisposable
         Exec("DELETE FROM google_family");
         foreach (var f in families)
             Exec("""
-                INSERT OR REPLACE INTO google_family(family,category,style_count,subsets,popularity,last_modified,is_variable)
-                VALUES(@p0,@p1,@p2,@p3,@p4,@p5,@p6)
-                """, f.Family, f.Category, f.StyleCount, f.Subsets, f.Popularity, f.LastModified, f.IsVariable);
+                INSERT OR REPLACE INTO google_family(family,category,style_count,subsets,popularity,last_modified,is_variable,styles,designers,axes,date_added)
+                VALUES(@p0,@p1,@p2,@p3,@p4,@p5,@p6,@p7,@p8,@p9,@p10)
+                """, f.Family, f.Category, f.StyleCount, f.Subsets, f.Popularity, f.LastModified, f.IsVariable, f.Styles, f.Designers, f.Axes, f.DateAdded);
     });
 
     public int GoogleCatalogueCount() => Scalar<int>("SELECT COUNT(*) FROM google_family");
@@ -830,11 +839,12 @@ public sealed class Database : IDisposable
         if (!string.IsNullOrWhiteSpace(category)) { args.Add(category); where.Add($"g.category=@p{args.Count - 1} COLLATE NOCASE"); }
         if (installedOnly) where.Add(installed);
         return Query($"""
-            SELECT g.family, g.category, g.style_count, g.subsets, g.popularity, g.last_modified, g.is_variable, {installed}
+            SELECT g.family, g.category, g.style_count, g.subsets, g.popularity, g.last_modified, g.is_variable, {installed},
+                   g.styles, g.designers, g.axes, g.date_added
             FROM google_family g {(where.Count > 0 ? "WHERE " + string.Join(" AND ", where) : "")}
             ORDER BY g.popularity, g.family COLLATE NOCASE
             """, r => new GoogleFamily(r.GetString(0), r.GetString(1), r.GetInt32(2), r.GetString(3), r.GetInt32(4), r.GetString(5),
-                r.GetBoolean(6), r.GetBoolean(7)), args.ToArray());
+                r.GetBoolean(6), r.GetBoolean(7), r.GetString(8), r.GetString(9), r.GetString(10), r.GetString(11)), args.ToArray());
     }
 
     public IReadOnlyList<string> GetGoogleCategories() =>

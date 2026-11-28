@@ -53,12 +53,24 @@ public sealed class GoogleFontsSource
             string subsets = f.TryGetProperty("subsets", out var s) && s.ValueKind == JsonValueKind.Array
                 ? string.Join(", ", s.EnumerateArray().Select(x => x.GetString()).Where(x => x is not null && x != "menu")) : "";
             bool variable = f.TryGetProperty("axes", out var axes) && axes.ValueKind == JsonValueKind.Array && axes.GetArrayLength() > 0;
+            // Styles as Google names them, upright before italic within each weight: "400,400i,700".
+            var styleKeys = fonts.ValueKind == JsonValueKind.Object ? fonts.EnumerateObject().Select(x => x.Name).ToList() : new List<string>();
+            styleKeys = styleKeys.OrderBy(k => int.TryParse(k.TrimEnd('i'), out int w) ? w : 400).ThenBy(k => k.EndsWith('i')).ToList();
+            string designers = f.TryGetProperty("designers", out var d) && d.ValueKind == JsonValueKind.Array
+                ? string.Join(", ", d.EnumerateArray().Select(x => x.GetString()).Where(x => !string.IsNullOrWhiteSpace(x))) : "";
+            string axisText = variable
+                ? string.Join(", ", axes.EnumerateArray().Select(a => string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0} {1:0.##}–{2:0.##}",
+                    a.TryGetProperty("tag", out var tag) ? tag.GetString() : "?",
+                    a.TryGetProperty("min", out var min) && min.TryGetDouble(out double mn) ? mn : 0,
+                    a.TryGetProperty("max", out var max) && max.TryGetDouble(out double mx) ? mx : 0)))
+                : "";
             list.Add(new GoogleFamily(family,
                 f.TryGetProperty("category", out var c) ? c.GetString() ?? "" : "",
                 styles, subsets,
                 f.TryGetProperty("popularity", out var p) && p.TryGetInt32(out int pop) ? pop : int.MaxValue,
                 f.TryGetProperty("lastModified", out var lm) ? lm.GetString() ?? "" : "",
-                variable, false));
+                variable, false, string.Join(",", styleKeys), designers, axisText,
+                f.TryGetProperty("dateAdded", out var da) ? da.GetString() ?? "" : ""));
         }
         return list;
     }

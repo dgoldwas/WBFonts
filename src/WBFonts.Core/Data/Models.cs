@@ -118,6 +118,28 @@ public sealed record FileOriginal(long FileId, string OriginalPath, string Backu
 /// <summary>The names a face had before it was corrected, so documents that use them still find it.</summary>
 public sealed record FaceAlias(long FaceId, string PostScriptName, string Family, string GdiFamily, string Style, string FullName);
 
+/// <summary>
+/// A Google Fonts family from the catalogue. <see cref="Styles"/> lists its styles as Google names them ("400", "400i", "700"),
+/// <see cref="Axes"/> its variable axes ("wght 100-900"), and <see cref="Designers"/> who made it.
+/// </summary>
 public sealed record GoogleFamily(
     string Family, string Category, int StyleCount, string Subsets, int Popularity,
-    string LastModified, bool IsVariable, bool Installed);
+    string LastModified, bool IsVariable, bool Installed,
+    string Styles = "", string Designers = "", string Axes = "", string DateAdded = "")
+{
+    public IReadOnlyList<string> StyleKeys => Styles.Split(',', StringSplitOptions.RemoveEmptyEntries);
+
+    /// <summary>The style that stands for the family: regular when it has one, else the first it has (some are italic only).</summary>
+    public string? RegularStyle => StyleKeys.Contains("400") ? "400" : StyleKeys.FirstOrDefault();
+
+    private static readonly string[] WeightNames = { "Thin", "ExtraLight", "Light", "Regular", "Medium", "SemiBold", "Bold", "ExtraBold", "Black" };
+
+    /// <summary>Google's name for a style key: "400" Regular, "400i" Italic, "700i" Bold Italic.</summary>
+    public static string StyleName(string key)
+    {
+        bool italic = key.EndsWith('i');
+        string name = int.TryParse(key.TrimEnd('i'), out int w) && w is >= 100 and <= 900 && w % 100 == 0 ? WeightNames[w / 100 - 1] : key.TrimEnd('i');
+        if (!italic) return name;
+        return name == "Regular" ? "Italic" : name + " Italic";
+    }
+}

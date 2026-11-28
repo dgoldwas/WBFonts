@@ -20,6 +20,7 @@ namespace WBFonts.Screenshots;
 ///   Screenshots shoot DATAFOLDER OUTFOLDER  render the screenshots
 ///   Screenshots folder-search DATAFOLDER OUTFOLDER SCANFOLDER  try Tools › Search folder for fonts on a folder
 ///   Screenshots correct-dialog DATAFOLDER OUTFOLDER  render the Correct details dialog
+///   Screenshots google-previews DATAFOLDER OUTFOLDER  try the Google Fonts previews and the scroll bar
 /// </summary>
 public static class Program
 {
@@ -33,8 +34,8 @@ public static class Program
         Environment.SetEnvironmentVariable("WBFONTS_DATA", data);
         if (args[0] == "build-demo") return BuildDemo(data).GetAwaiter().GetResult();
         bool folderSearch = args[0] == "folder-search" && args.Length >= 4;
-        bool correct = args[0] == "correct-dialog";
-        if (args[0] != "shoot" && !folderSearch && !correct || args.Length < 3) return 2;
+        bool correct = args[0] == "correct-dialog", google = args[0] == "google-previews";
+        if (args[0] != "shoot" && !folderSearch && !correct && !google || args.Length < 3) return 2;
 
         string output = Path.GetFullPath(args[2]);
         Directory.CreateDirectory(output);
@@ -47,6 +48,7 @@ public static class Program
             {
                 if (folderSearch) await ShootFolderSearch(app, data, output, Path.GetFullPath(args[3]));
                 else if (correct) await ShootCorrectDialog(app, data, output);
+                else if (google) await ShootGooglePreviews(app, data, output);
                 else await Shoot(app, data, output);
             }
             catch (Exception ex) { Console.Error.WriteLine(ex); exit = 1; }
@@ -286,6 +288,77 @@ public static class Program
         Console.WriteLine("status: " + Field<TextBlock>(search, "StatusText").Text);
         Console.WriteLine("count: " + Field<TextBlock>(search, "CountText").Text);
         Console.WriteLine("main status: " + Field<TextBlock>(w, "StatusText").Text);
+    }
+
+    /// <summary>Google Fonts previews: the list at the top, how many samples that fetched, then scrolled halfway down.</summary>
+    static async Task ShootGooglePreviews(App.App app, string data, string output)
+    {
+        var db0 = new Engine(dataFolder: data);
+        db0.Database.SetSetting(SettingsWindow.ThemeKey, "Dark");
+        db0.Database.SetSetting("ui.previewSize", "26");
+        db0.Database.SetSetting("ui.previewText", "Quiet mornings bring sharp, vivid ideas");
+        db0.Dispose();
+        if (!app.OpenCatalogue(Path.Combine(data, CatalogueRegistry.DefaultFileName))) throw new InvalidOperationException("Could not open the catalogue");
+        var w = (MainWindow)Get(app, "_window")!;
+        w.Width = 1400; w.Height = 840;
+        await Wait(2000);
+        await app.Engine!.GoogleFonts.RefreshCatalogueAsync(); // fills in each family's styles, designers and axes
+        SelectNav(w, "Browse all families");
+        string folder = app.Engine!.GooglePreviews.Folder;
+        int Count() => Directory.Exists(folder) ? Directory.GetFiles(folder, "*.ttf", SearchOption.AllDirectories).Length : 0;
+        await Wait(8000);
+        Console.WriteLine($"samples after opening: {Count()} of {Field<ListView>(w, "GoogleList").Items.Count} families");
+        await Save(w, output, "google-top.png", 500);
+        var list = Field<ListView>(w, "GoogleList");
+        var viewer = FindChild<ScrollViewer>(list)!;
+        // Fly past most of the list quickly, then stop halfway.
+        for (int i = 1; i <= 20; i++) { viewer.ScrollToVerticalOffset(viewer.ScrollableHeight * i / 40); await Task.Delay(30); await Dispatcher.Yield(DispatcherPriority.Render); }
+        await Wait(8000);
+        Console.WriteLine($"samples after scrolling halfway: {Count()}");
+        await Save(w, output, "google-middle.png", 500);
+        foreach (var bar in FindAll<System.Windows.Controls.Primitives.ScrollBar>(list).Where(b => b.IsVisible))
+        {
+            var track = FindAll<System.Windows.Controls.Primitives.Track>(bar).First();
+            Console.WriteLine($"  scroll bar {bar.Orientation}: thumb {track.Thumb.ActualWidth:0} x {track.Thumb.ActualHeight:0}, visible: {track.Thumb.IsVisible}");
+        }
+        // Open a family, select one of its styles, and show the details.
+        viewer.ScrollToVerticalOffset(0);
+        var rows = (System.Collections.ObjectModel.ObservableCollection<GoogleItem>)list.ItemsSource;
+        var family = rows.First(r => r.FamilyName == "Playfair Display");
+        family.IsExpanded = true;
+        list.SelectedItem = rows[rows.IndexOf(family) + 5];
+        list.ScrollIntoView(rows[rows.IndexOf(family) + 8]);
+        await Wait(6000);
+        await Save(w, output, "google-expanded.png", 500);
+        list.SelectedItem = family;
+        await Wait(3000);
+        await Save(w, output, "google-family-details.png", 500);
+
+        var settings = new SettingsWindow(app.Engine.Database, app.Engine.GooglePreviews, () => Call(w, "OnClearGooglePreviews")) { Owner = w };
+        settings.Show();
+        await Save(settings, output, "settings-previews.png");
+        settings.Close();
+    }
+
+    static IEnumerable<T> FindAll<T>(DependencyObject parent) where T : DependencyObject
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, i);
+            if (child is T t) yield return t;
+            foreach (var c in FindAll<T>(child)) yield return c;
+        }
+    }
+
+    static T? FindChild<T>(DependencyObject parent) where T : DependencyObject
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, i);
+            if (child is T t) return t;
+            if (FindChild<T>(child) is { } found) return found;
+        }
+        return null;
     }
 
     /// <summary>The Correct details dialog for a few styles of one family, and for one font.</summary>

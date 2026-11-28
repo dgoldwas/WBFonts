@@ -711,9 +711,25 @@
           </ListView>
 
           <ListView x:Name="GoogleList" Grid.Row="1" Grid.RowSpan="2" Visibility="Collapsed" SelectionMode="Extended" MouseDoubleClick="OnGoogleDownload"
-                    VirtualizingPanel.IsVirtualizing="True" AutomationProperties.Name="Google Fonts families">
+                    SelectionChanged="OnGoogleSelectionChanged" KeyDown="OnGoogleListKeyDown"
+                    VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" AutomationProperties.Name="Google Fonts families">
             <ListView.Resources>
+              <!-- The family name with an arrow that lists its styles beneath it; style rows are indented. -->
+              <DataTemplate x:Key="GoogleFamilyCell">
+                <StackPanel Orientation="Horizontal" Margin="{Binding NameMargin}">
+                  <ToggleButton Style="{StaticResource TreeExpander}" ClickMode="Press" IsChecked="{Binding IsExpanded, Mode=TwoWay}" Width="22"
+                                Visibility="{Binding ExpanderVisibility}" VerticalAlignment="Center" AutomationProperties.Name="Show styles" ToolTip="Show its styles" />
+                  <TextBlock Text="{Binding Name}" FontWeight="{Binding NameWeight}" VerticalAlignment="Center" Margin="4,0,0,0" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+              </DataTemplate>
               <DataTemplate x:Key="GoogleStatusCell"><TextBlock Text="{Binding Status}" Foreground="{DynamicResource GoodBrush}" /></DataTemplate>
+              <!-- A sample fetched from Google as the row comes into view; the sentence in the interface font until then. -->
+              <DataTemplate x:Key="GooglePreviewCell">
+                <local:FontPreview FilePath="{Binding PreviewPath}" Text="{Binding DataContext.GoogleSampleText, RelativeSource={RelativeSource AncestorType=Window}}"
+                                   Size="{Binding DataContext.PreviewSize, RelativeSource={RelativeSource AncestorType=Window}}"
+                                   Height="{Binding DataContext.PreviewLineHeight, RelativeSource={RelativeSource AncestorType=Window}}"
+                                   Foreground="{DynamicResource TextBrush}" ClipToBounds="True" OpacityMask="{StaticResource PreviewFade}" />
+              </DataTemplate>
             </ListView.Resources>
             <!-- Columns are built in code (MainWindow.Columns.cs) from the saved order, widths and choice. -->
             <ListView.View>
@@ -737,6 +753,32 @@
             <TextBlock x:Name="DetailKind" Style="{StaticResource SectionLabel}" Visibility="Collapsed" />
             <TextBlock x:Name="DetailTitle" FontSize="19" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,4,0,2" Text="Nothing selected" />
             <TextBlock x:Name="DetailStatus" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Text="Select a font or a family to see its details." />
+            <!-- A Google Fonts family or style, downloaded or not: a sample fetched from Google and what the catalogue says. -->
+            <StackPanel x:Name="GoogleDetails" Visibility="Collapsed">
+              <Border Margin="0,14,0,0" CornerRadius="12" Background="{DynamicResource WellBrush}" BorderBrush="{DynamicResource HairlineBrush}"
+                      BorderThickness="1" Padding="16,14,16,14" ClipToBounds="True">
+                <StackPanel>
+                  <local:FontPreview x:Name="GoogleDetailGlyphs" Size="44" Text="Aa Gg" Foreground="{DynamicResource TextBrush}" />
+                  <local:FontPreview x:Name="GoogleDetailPreview" Size="18" Wrap="True" Margin="0,8,0,0" Foreground="{DynamicResource TextBrush}" />
+                </StackPanel>
+              </Border>
+              <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+                <Button x:Name="GoogleDetailDownload" Content="Download" Style="{StaticResource PrimaryButton}" Click="OnGoogleDownload" />
+                <Button x:Name="GoogleDetailActivate" Content="Download and activate" Click="OnGoogleDownloadActivate" Margin="8,0,0,0" />
+              </StackPanel>
+              <ItemsControl x:Name="GoogleDetailFacts" ItemTemplate="{StaticResource InfoFactTemplate}" Margin="0,10,0,0" />
+              <TextBlock x:Name="GoogleDetailStylesLabel" Text="STYLES" Style="{StaticResource SectionLabel}" Margin="0,16,0,6" />
+              <ItemsControl x:Name="GoogleDetailStyles">
+                <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Border BorderBrush="{DynamicResource OutlineStrongBrush}" BorderThickness="1" CornerRadius="12" Padding="10,2" Margin="0,0,6,6">
+                      <TextBlock Text="{Binding}" FontSize="12.5" />
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
             <StackPanel x:Name="DetailBody" Visibility="Collapsed">
               <Border x:Name="DetailSample" Margin="0,14,0,0" CornerRadius="12" Background="{DynamicResource WellBrush}" BorderBrush="{DynamicResource HairlineBrush}"
                       BorderThickness="1" Padding="16,14,16,14" ClipToBounds="True">

@@ -297,14 +297,40 @@ public sealed class FamilyGroup(string name, IReadOnlyList<FaceItem> faces) : IN
     private void Notify(string n) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(n));
 }
 
-/// <summary>A Google Fonts family as one row of the catalogue.</summary>
-public sealed class GoogleItem(GoogleFamily family)
+/// <summary>
+/// One row of the Google Fonts catalogue: a family, or (when its family is expanded) one of its styles. Style rows sit under
+/// their family, indented, and show only the style's name and preview.
+/// </summary>
+public sealed class GoogleItem(GoogleFamily family, string? style = null) : INotifyPropertyChanged
 {
+    /// <summary>Where a row's sample is drawn from; set by the main window, which fetches samples as rows come into view.</summary>
+    internal static Func<GoogleItem, string>? PreviewSource;
+    public event PropertyChangedEventHandler? PropertyChanged;
+    private void Notify(string n) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(n));
+    /// <summary>The sample font file, or "" until it has been fetched (the row then shows the sentence in the interface font).</summary>
+    public string PreviewPath => PreviewSource?.Invoke(this) ?? "";
+    public void RefreshPreview() => Notify(nameof(PreviewPath));
+
     public GoogleFamily Family { get; } = family;
-    public string Name => Family.Family;
-    public string Category => Family.Category;
-    public string Styles => Family.IsVariable ? $"{Family.StyleCount} · variable" : Family.StyleCount.ToString();
-    public string Subsets => Family.Subsets;
-    public string Updated => Family.LastModified;
-    public string Status => Family.Installed ? "Downloaded" : "";
+    /// <summary>The Google style key of a style row ("700i"); null for a family row.</summary>
+    public string? Style { get; } = style;
+    public bool IsStyle => Style is not null;
+    /// <summary>The style a row's preview is drawn in: its own, or the family's most regular one.</summary>
+    public string? PreviewStyle => Style ?? Family.RegularStyle;
+    public string FamilyName => Family.Family;
+    public string Name => Style is { } s ? StyleName(s) : Family.Family;
+    public string Category => IsStyle ? "" : Family.Category;
+    public string Styles => IsStyle ? "" : Family.IsVariable ? $"{Family.StyleCount} · variable" : Family.StyleCount.ToString();
+    public string Subsets => IsStyle ? "" : Family.Subsets;
+    public string Updated => IsStyle ? "" : Family.LastModified;
+    public string Status => !IsStyle && Family.Installed ? "Downloaded" : "";
+
+    private bool _expanded;
+    public bool IsExpanded { get => _expanded; set { _expanded = value; Notify(nameof(IsExpanded)); } }
+    public System.Windows.Visibility ExpanderVisibility =>
+        !IsStyle && Family.StyleKeys.Count > 1 ? System.Windows.Visibility.Visible : System.Windows.Visibility.Hidden;
+    public System.Windows.Thickness NameMargin => new(IsStyle ? 26 : 0, 0, 0, 0);
+    public System.Windows.FontWeight NameWeight => IsStyle ? System.Windows.FontWeights.Normal : System.Windows.FontWeights.SemiBold;
+
+    public static string StyleName(string key) => GoogleFamily.StyleName(key);
 }

@@ -10,8 +10,9 @@ public class GoogleFontsTests
 {
     private const string Catalogue = ")]}'\n" + """
         {"familyMetadataList":[
-          {"family":"Example Sans","category":"Sans Serif","fonts":{"400":{},"700":{},"400i":{}},"subsets":["menu","latin","greek"],
-           "axes":[{"tag":"wght"}],"popularity":2,"lastModified":"2026-01-01"},
+          {"family":"Example Sans","category":"Sans Serif","fonts":{"700":{},"400i":{},"400":{}},"subsets":["menu","latin","greek"],
+           "axes":[{"tag":"wght","min":100.0,"max":900.0}],"designers":["Ann Example","Bo Type"],"popularity":2,"lastModified":"2026-01-01",
+           "dateAdded":"2020-05-01"},
           {"family":"Example Serif","category":"Serif","fonts":{"400":{}},"subsets":["latin"],"axes":[],"popularity":1,"lastModified":"2025-06-01"}]}
         """;
 
@@ -30,6 +31,51 @@ public class GoogleFontsTests
             Requests.Add(request.RequestUri!.AbsoluteUri);
             return Task.FromResult(respond(request));
         }
+    }
+
+    [Fact]
+    public void Catalogue_keeps_each_familys_styles_designers_and_axes()
+    {
+        var sans = GoogleFontsSource.ParseCatalogue(Catalogue).Single(f => f.Family == "Example Sans");
+        Assert.Equal(new[] { "400", "400i", "700" }, sans.StyleKeys);
+        Assert.Equal("Ann Example, Bo Type", sans.Designers);
+        Assert.Equal("wght 100–900", sans.Axes);
+        Assert.Equal("2020-05-01", sans.DateAdded);
+        Assert.Equal("400", sans.RegularStyle);
+        Assert.Equal(new[] { "Regular", "Italic", "Bold" }, sans.StyleKeys.Select(GoogleFamily.StyleName));
+        Assert.Equal("ExtraBold Italic", GoogleFamily.StyleName("800i"));
+
+        using var t = new TestEngine();
+        t.Engine.Database.ReplaceGoogleCatalogue(GoogleFontsSource.ParseCatalogue(Catalogue));
+        var stored = t.Engine.Database.GetGoogleCatalogue("Example Sans").Single();
+        Assert.Equal((sans.Styles, sans.Designers, sans.Axes, sans.DateAdded), (stored.Styles, stored.Designers, stored.Axes, stored.DateAdded));
+    }
+
+    [Fact]
+    public void An_older_catalogue_gets_the_new_google_columns_and_fetches_the_catalogue_again()
+    {
+        using var t = new TestEngine();
+        string file = Path.Combine(t.Root, "old.wbfonts");
+        using (var db = new WBFonts.Core.Data.Database(file)) db.SetSetting("google.catalogue.refreshed", "2026-11-01T00:00:00Z");
+        using (var c = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={file};Pooling=False"))
+        {
+            c.Open();
+            using var cmd = c.CreateCommand();
+            cmd.CommandText = """
+                DROP TABLE google_family;
+                CREATE TABLE google_family(family TEXT PRIMARY KEY COLLATE NOCASE, category TEXT NOT NULL, style_count INTEGER NOT NULL,
+                    subsets TEXT NOT NULL, popularity INTEGER NOT NULL, last_modified TEXT NOT NULL, is_variable INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID;
+                INSERT INTO google_family VALUES('Old Sans','Sans Serif',2,'latin',5,'2024-01-01',0);
+                PRAGMA user_version=5;
+                """;
+            cmd.ExecuteNonQuery();
+        }
+        using (var db = new WBFonts.Core.Data.Database(file))
+        {
+            Assert.Equal("", db.GetGoogleCatalogue("Old Sans").Single().Styles);
+            Assert.Null(db.GetSetting("google.catalogue.refreshed"));
+        }
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
     }
 
     [Fact]
@@ -250,5 +296,98 @@ public class MonotypeImportTests
         var again = t.Engine.MonotypeImporter.Import(vault, copy);
         Assert.Equal((0, 0), (again.Files, again.Sets));
         Assert.Equal(3, Directory.GetFiles(vault, "*.TTF", SearchOption.AllDirectories).Length);
+    }
+}
+
+public class GooglePreviewTests
+{
+    private sealed class Handler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
+    {
+        public List<string> Requests { get; } = new();
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Requests.Add(request.RequestUri!.AbsoluteUri);
+            return Task.FromResult(respond(request));
+        }
+    }
+
+    private static HttpResponseMessage Css(string url) => new(System.Net.HttpStatusCode.OK)
+    {
+        Content = new StringContent("@font-face {\n  font-family: 'X';\n  src: url(" + url + ") format('truetype');\n}\n"),
+    };
+
+    [Fact]
+    public async Task A_sample_is_fetched_once_for_the_letters_of_the_text_and_kept()
+    {
+        using var t = new TestEngine();
+        byte[] font = TestFont.Build("Example Sans");
+        var handler = new Handler(r => r.RequestUri!.Host == "fonts.googleapis.com"
+            ? Css("https://fonts.gstatic.com/l/font?kit=abc")
+            : new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new ByteArrayContent(font) });
+        var previews = new WBFonts.Core.Sources.GooglePreviews(t.Root, handler);
+
+        string? path = await previews.GetAsync("Example Sans", "Quiet ideas");
+        Assert.NotNull(path);
+        Assert.True(File.Exists(path));
+        Assert.Contains("family=Example+Sans", handler.Requests[0]);
+        Assert.Contains("text=", handler.Requests[0]);
+        // The same letters in another order use the same sample, without asking Google again.
+        Assert.Equal(path, await previews.GetAsync("Example Sans", "ideas Quiet"));
+        Assert.Equal(2, handler.Requests.Count);
+        Assert.Equal(path, previews.Cached("Example Sans", "Quiet ideas"));
+        Assert.Equal(1, previews.Usage().Files);
+
+        Assert.True(previews.Clear() > 0);
+        Assert.Null(previews.Cached("Example Sans", "Quiet ideas"));
+    }
+
+    [Fact]
+    public async Task Only_fonts_from_Google_are_kept()
+    {
+        using var t = new TestEngine();
+        var handler = new Handler(r => r.RequestUri!.Host == "fonts.googleapis.com"
+            ? Css("https://example.com/evil.ttf")
+            : new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new ByteArrayContent(new byte[100]) });
+        var previews = new WBFonts.Core.Sources.GooglePreviews(t.Root, handler);
+        Assert.Null(await previews.GetAsync("Example Sans", "Quiet"));
+        Assert.Single(handler.Requests); // never fetched from elsewhere
+        Assert.True(previews.HasFailed("Example Sans", "Quiet"));
+    }
+
+    [Fact]
+    public async Task Something_that_is_not_a_font_is_not_kept()
+    {
+        using var t = new TestEngine();
+        var handler = new Handler(r => r.RequestUri!.Host == "fonts.googleapis.com"
+            ? Css("https://fonts.gstatic.com/l/font?kit=abc")
+            : new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent("<html>not a font</html>") });
+        var previews = new WBFonts.Core.Sources.GooglePreviews(t.Root, handler);
+        Assert.Null(await previews.GetAsync("Example Sans", "Quiet"));
+        Assert.Equal(0, previews.Usage().Files);
+    }
+
+    [Fact]
+    public async Task A_style_is_asked_for_by_weight_and_slope_and_kept_apart()
+    {
+        using var t = new TestEngine();
+        byte[] font = TestFont.Build("Example Sans");
+        var handler = new Handler(r => r.RequestUri!.Host == "fonts.googleapis.com"
+            ? Css("https://fonts.gstatic.com/l/font?kit=abc")
+            : new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new ByteArrayContent(font) });
+        var previews = new WBFonts.Core.Sources.GooglePreviews(t.Root, handler);
+        string? bold = await previews.GetAsync("Example Sans", "Quiet", "700i");
+        Assert.Contains("family=Example+Sans:ital,wght@1,700", handler.Requests[0]);
+        string? regular = await previews.GetAsync("Example Sans", "Quiet", "400");
+        Assert.DoesNotContain(":ital", handler.Requests[2]); // the regular style is the family's default
+        Assert.NotEqual(bold, regular);
+        Assert.Equal(regular, previews.Cached("Example Sans", "Quiet"));
+    }
+
+    [Fact]
+    public void Characters_are_distinct_and_capped()
+    {
+        Assert.Equal(" Qeitu", WBFonts.Core.Sources.GooglePreviews.Characters("Quiet Quiet\n"));
+        Assert.True(WBFonts.Core.Sources.GooglePreviews.Characters(new string(Enumerable.Range(0x100, 500).Select(c => (char)c).ToArray())).Length
+                    <= WBFonts.Core.Sources.GooglePreviews.MaxCharacters);
     }
 }

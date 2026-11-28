@@ -309,14 +309,15 @@ public partial class MainWindow
 
     private static readonly GoogleColumnSpec[] GoogleColumnSpecs =
     {
-        new("family", "FAMILY", 240, "Name", g => g.Name),
+        new("family", "FAMILY", 240, null, g => g.Name),
+        new("preview", "PREVIEW", 420, null, g => null),
         new("category", "CATEGORY", 120, "Category", g => NullIfEmpty(g.Category)),
         new("styles", "STYLES", 110, "Styles", g => g.Family.StyleCount),
         new("status", "STATUS", 110, null, g => g.Family.Installed ? 0 : 1), // downloaded first
         new("updated", "UPDATED", 100, "Updated", g => NullIfEmpty(g.Updated)),
         new("languages", "LANGUAGES", 380, "Subsets", g => NullIfEmpty(g.Subsets)),
     };
-    private const string GoogleDefaultColumns = "family,category,styles,status,updated,languages";
+    private const string GoogleDefaultColumns = "family,preview,category,styles,status,updated,languages";
 
     private readonly Dictionary<GridViewColumn, GoogleColumnSpec> _googleColumns = new();
     private string _googleSortKey = "";
@@ -339,7 +340,20 @@ public partial class MainWindow
         string[] sort = (_db.GetSetting("ui.google.sort") ?? "").Split(':');
         _googleSortKey = sort[0];
         _googleSortDescending = sort.Length > 1 && sort[1] == "desc";
-        BuildGoogleColumns(_db.GetSetting("ui.google.columns") ?? GoogleDefaultColumns);
+        string layout = _db.GetSetting("ui.google.columns") ?? GoogleDefaultColumns;
+        if (_db.GetSetting("ui.google.previewAdded") is null)
+        {
+            // Layouts saved before the preview column existed get it once, after the family name.
+            _db.SetSetting("ui.google.previewAdded", "1");
+            if (!layout.Split(',').Any(p => p.StartsWith("preview", StringComparison.Ordinal)))
+            {
+                var parts = layout.Split(',', StringSplitOptions.RemoveEmptyEntries).ToList();
+                int at = parts.FindIndex(p => p.StartsWith("family", StringComparison.Ordinal));
+                parts.Insert(at + 1, "preview");
+                layout = string.Join(",", parts);
+            }
+        }
+        BuildGoogleColumns(layout);
     }
 
     /// <summary>Shows the columns a layout names ("family:240,category,..."), in its order and at its widths.</summary>
@@ -363,7 +377,8 @@ public partial class MainWindow
     private void AddGoogleColumn(GoogleColumnSpec spec, double width, int? at = null)
     {
         var column = new GridViewColumn { Width = width };
-        if (spec.Path is null) column.CellTemplate = (DataTemplate)GoogleList.Resources["GoogleStatusCell"];
+        if (spec.Path is null)
+            column.CellTemplate = (DataTemplate)GoogleList.Resources[spec.Key switch { "preview" => "GooglePreviewCell", "family" => "GoogleFamilyCell", _ => "GoogleStatusCell" }];
         else column.DisplayMemberBinding = new System.Windows.Data.Binding(spec.Path);
         _googleColumns[column] = spec;
         GoogleGrid.Columns.Insert(at ?? GoogleGrid.Columns.Count, column);
@@ -405,7 +420,8 @@ public partial class MainWindow
 
     private void OnGoogleHeaderClick(object sender, RoutedEventArgs e)
     {
-        if (e.OriginalSource is GridViewColumnHeader { Role: not GridViewColumnHeaderRole.Padding, Column: { } column } && _googleColumns.TryGetValue(column, out var spec))
+        if (e.OriginalSource is GridViewColumnHeader { Role: not GridViewColumnHeaderRole.Padding, Column: { } column } && _googleColumns.TryGetValue(column, out var spec)
+            && spec.Key != "preview")
             SortGoogleBy(spec.Key, toggle: true);
     }
 
@@ -416,7 +432,7 @@ public partial class MainWindow
         else { _googleSortKey = key; _googleSortDescending = false; }
         UpdateGoogleSortMarks();
         SaveGoogleColumns();
-        if (GoogleList.ItemsSource is List<GoogleItem> items) ShowGoogleItems(items);
+        ShowGoogleItems(_googleFamilies);
     }
 
     private void UpdateGoogleSortMarks()
@@ -440,7 +456,8 @@ public partial class MainWindow
             }
             popular = popular.OrderBy(spec.SortKey, Comparer<IComparable?>.Create(Compare)).ToList();
         }
-        GoogleList.ItemsSource = popular;
+        _googleFamilies = items;
+        ShowGoogleRows(popular);
         int downloaded = items.Count(i => i.Family.Installed);
         ListSubtitle.Text = $"{items.Count:N0} families · {downloaded:N0} downloaded · " +
                             (spec is null ? "most popular first" : $"by {ColumnTitle(spec.Header).ToLowerInvariant()}{(_googleSortDescending ? ", reversed" : "")}");

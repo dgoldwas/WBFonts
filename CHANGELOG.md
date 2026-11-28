@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026.11.28.11 — 2026-11-28
+
+### Added
+
+- **Previews of Google Fonts you haven't downloaded.** Browse all families has a **Preview** column showing your preview sentence in each family. Google sends a cut-down copy of the family with just the sentence's letters, a few kilobytes, so nothing is installed and WBFonts itself is no bigger. Samples are fetched only for the rows on screen once scrolling stops, never for rows scrolled past, and they're kept and reused, so a sentence with the same letters doesn't fetch again. A new sentence fetches samples for the visible rows once typing pauses. Until a sample arrives, or while offline, the row shows the sentence in the interface font. Layouts saved before this get the column once, after the family name.
+- **Google families open to show their styles.** Click the arrow beside a family, or press Right (Left closes it), to list every style it has (Thin to Black, with the italics), each previewed in that style. A family's row is previewed in its regular style, or its first style when it has no regular, such as an italic-only family.
+- **Details for Google families.** Selecting a family or one of its styles fills the details pane: a large "Aa Gg" and your sentence in that style, Download and Download and activate buttons, the category, designers, number of styles, variable axes ("wght 100–900"), languages, popularity, when Google added it, when it was last updated, and every style. WBFonts now keeps each family's styles, designers and axes from Google's catalogue, which is fetched again once after updating.
+- **Settings › Clear previews** shows how many samples are kept and how much room they take, and deletes them. Samples older than four months are deleted on their own.
+
+### Fixed
+
+- **Scroll bar thumbs stay big enough to grab.** In long lists, such as the 1,961 Google families, the thumb shrank to a few pixels. It is now at least 40 pixels, and dragging it still reaches both ends of the list. It is also a little easier to see.
+
 ## 2026.11.28.10 — 2026-11-28
 
 ### Added

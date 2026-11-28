@@ -22,6 +22,7 @@ public sealed class Engine : IDisposable
     public SystemFontsSource SystemFonts { get; }
     public AdobeFontsSource AdobeFonts { get; }
     public GoogleFontsSource GoogleFonts { get; }
+    public GooglePreviews GooglePreviews { get; }
     public MonotypeVaultImporter MonotypeImporter { get; }
     public RelinkService Relink { get; }
     public FontFixService Fixes { get; }
@@ -71,6 +72,7 @@ public sealed class Engine : IDisposable
         SystemFonts = new SystemFontsSource(Database, fontRegistry);
         AdobeFonts = new AdobeFontsSource(Database, adobeSyncRoot);
         GoogleFonts = new GoogleFontsSource(Database, Library);
+        GooglePreviews = new GooglePreviews(DataFolder);
         MonotypeImporter = new MonotypeVaultImporter(Database, Library);
     }
 
