@@ -609,6 +609,33 @@ public sealed class Database : IDisposable
         return removed;
     }
 
+    /// <summary>
+    /// Gives a replacement font everything the user set up on another: its sets, tags, favourite, note and library links.
+    /// Wherever the replacement would sit in a set or library it is not held by, it is linked there (a set holds only its
+    /// library's fonts). Used when a PostScript font is retired for, or converted into, another font.
+    /// </summary>
+    public void TransferUsage(long fromFaceId, long toFaceId)
+    {
+        if (fromFaceId == toFaceId) return;
+        InTransaction(() =>
+        {
+            long toLibrary = Scalar<long>("SELECT library_id FROM face WHERE id=@p0", toFaceId);
+            // Libraries the old font belonged to: its own, the ones it was linked into, and those of its sets.
+            var libraries = Query("""
+                SELECT library_id FROM face WHERE id=@p0
+                UNION SELECT library_id FROM library_link WHERE face_id=@p0
+                UNION SELECT s.library_id FROM set_face sf JOIN font_set s ON s.id=sf.set_id WHERE sf.face_id=@p0
+                """, r => r.GetInt64(0), fromFaceId);
+            foreach (long library in libraries.Where(l => l != toLibrary))
+                if (Scalar<string>("SELECT kind FROM library WHERE id=@p0", library) == nameof(LibraryKind.Local))
+                    Exec("INSERT OR IGNORE INTO library_link(library_id, face_id) VALUES(@p0,@p1)", library, toFaceId);
+            Exec("INSERT OR IGNORE INTO set_face(set_id, face_id) SELECT set_id, @p1 FROM set_face WHERE face_id=@p0", fromFaceId, toFaceId);
+            Exec("INSERT OR IGNORE INTO face_tag(face_id, tag_id) SELECT @p1, tag_id FROM face_tag WHERE face_id=@p0", fromFaceId, toFaceId);
+            Exec("UPDATE face SET favorite=1 WHERE id=@p1 AND (SELECT favorite FROM face WHERE id=@p0)=1", fromFaceId, toFaceId);
+            Exec("UPDATE face SET comment=(SELECT comment FROM face WHERE id=@p0) WHERE id=@p1 AND comment=''", fromFaceId, toFaceId);
+        });
+    }
+
     /// <summary>Which of these fonts a library links to, rather than holds.</summary>
     public HashSet<long> GetLinkedFaces(long libraryId, IReadOnlyCollection<long> faceIds) => faceIds.Count == 0 ? new() :
         Query($"SELECT face_id FROM library_link WHERE library_id=@p0 AND face_id IN ({In(faceIds)})", r => r.GetInt64(0), libraryId).ToHashSet();

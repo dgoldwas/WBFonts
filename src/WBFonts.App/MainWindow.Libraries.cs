@@ -146,7 +146,7 @@ public partial class MainWindow
         if (e.Data.GetData(SetDragFormat) is long setId)
             e.Effects = CanDropSet(setId, node) ? DragDropEffects.Move : DragDropEffects.None;
         else if (e.Data.GetData(FaceDragFormat) is long[] ids)
-            e.Effects = FaceDropEffect(ids, node);
+            e.Effects = FaceDropEffect(ids, node, CopyHeld(e));
         else if (e.Data.GetDataPresent(DataFormats.FileDrop))
             e.Effects = node is { LibraryId: not null, LibraryKind: LibraryKind.Local } ? DragDropEffects.Copy : DragDropEffects.None;
         else return;

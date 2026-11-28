@@ -1,5 +1,25 @@
 # Changelog
 
+## 2026.11.27.9 — 2026-11-27
+
+### Added
+
+- **Clean up PostScript fonts** (Library menu). Finds the PostScript Type 1 fonts in your libraries (or among the selected fonts) and shows what it will do before doing it:
+  - **Fonts with an OpenType or TrueType copy are retired.** A copy is matched by PostScript name, or by family and style. The copy takes the PostScript font's place in your sets, libraries, tags, favourites and notes, and is activated if the PostScript font was active.
+  - **Fonts with no modern copy can be converted to OpenType (.otf).** The new file is written into the folder the font is in now and replaces it in WBFonts. Outlines, widths, accented letters, kerning (from the .afm or .pfm), and the names and Bold/Italic grouping Windows used for the font all carry over. Screen hinting doesn't.
+  - **Nothing is deleted.** The PostScript files (.pfb, .pfm, .afm, .inf) move to a dated folder under "Retired PostScript fonts" in the data folder, with a list of where each came from. **Open retired PostScript fonts** in the Library menu opens it.
+  - PostScript fonts installed in Windows are left alone.
+- `wbfonts-cli convert-type1 FONT.pfb [OUT.otf]` writes an OpenType copy of a Type 1 font without changing anything else.
+- **Ctrl copies when you drop fonts on a set.** Dragging fonts from one set to another moves them: they leave the set you dragged from. Hold **Ctrl** as you drop to copy them instead, so they stay in both. Copying fonts from another library links them there and leaves them in their own library.
+
+### Fixed
+
+- **Right-click on libraries and sets.** Right-clicking a library or set showed the menu for the **Libraries** heading (New library, New library database) instead of its own. Libraries now offer New set, Add fonts, Relink, Rename and Delete library. Sets offer New set inside, Rename, Move to, Activate, Deactivate and Delete set.
+- **The sidebar no longer offers New library database.** It's still in the **File** menu.
+- **Dragging a selection.** Pressing on a selected family heading no longer cuts a multi-family selection down to one family. Pressing on a selected row with Ctrl no longer drops it from the selection. Either way, the whole selection drags. A plain click still selects just what you clicked.
+- **Delete inside a set** takes the selected fonts out of that set only. They stay in the library. Before, Delete removed them from WBFonts. **Remove from this set** in the right-click menu does the same.
+- Pointing at a library or set in the sidebar no longer makes its row taller, which nudged every row below it. The **+** that appears now fits inside the row.
+
 ## 2026.11.27.8 — 2026-11-27
 
 ### Added

@@ -322,7 +322,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     {
         if (sender is not TreeViewItem { DataContext: NavNode node } item) return;
         // The event tunnels through every ancestor item; act only for the item actually clicked.
-        if (e.OriginalSource is DependencyObject source && !ReferenceEquals(ItemsControl.ContainerFromElement(Nav, source) ?? FindAncestorItem(source), item)) return;
+        // (ContainerFromElement would name the top-level heading holding the row, so find the nearest row instead.)
+        if (e.OriginalSource is DependencyObject source && !ReferenceEquals(FindAncestorItem(source), item)) return;
         var menu = new ContextMenu();
         void Add(string header, Action action) { var mi = new MenuItem { Header = header }; mi.Click += (_, _) => action(); menu.Items.Add(mi); }
         if (node.SetId is long setId)
@@ -353,7 +354,6 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         else if (node.Key == "h:libraries")
         {
             Add("New library…", () => OnNewLibrary(this, new RoutedEventArgs()));
-            Add("New library database…", () => CatalogueCommands.New(this));
         }
         else if (node.Key == "h:smart") Add("Save the current search as a smart set…", () => OnSaveSmartSet(this, new RoutedEventArgs()));
         if (menu.Items.Count == 0) return;
@@ -406,7 +406,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         // In one of your libraries or its sets, Windows, Adobe and Google fonts are there by a link.
         var local = _localLibraryIds;
         bool linkView = node is { LibraryId: not null, LibraryKind: LibraryKind.Local };
-        FaceItem Item(FaceRow f) => new(f, names.GetValueOrDefault(f.LibraryId, "")) { IsLink = linkView && !local.Contains(f.LibraryId) };
+        long? viewLibrary = node.LibraryId;
+        FaceItem Item(FaceRow f) => new(f, names.GetValueOrDefault(f.LibraryId, "")) { IsLink = linkView && f.LibraryId != viewLibrary };
         List<FaceItem> items;
         var similarTo = _similarTo;
         int googleToDownload = 0;
@@ -525,7 +526,11 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         e.Handled = true;
         if (e.ClickCount == 2) { group.IsExpanded = !group.IsExpanded; return; }
         bool ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
-        SelectFamily(group, ctrl ? !group.IsSelected : true, keepOthers: ctrl);
+        // Pressing a family that is already selected may be the start of a drag of the whole selection.
+        if (group.IsSelected && (ctrl || FaceList.SelectedItems.Count > group.Faces.Count))
+            _pendingSelection = () => SelectFamily(group, !ctrl, keepOthers: ctrl);
+        else
+            SelectFamily(group, ctrl ? !group.IsSelected : true, keepOthers: ctrl);
         FaceList.Focus();
     }
 
@@ -699,7 +704,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
     private void OnFaceListKeyDown(object sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Delete) { OnRemoveFaces(sender, e); e.Handled = true; }
+        if (e.Key == Key.Delete) { if (_node?.SetId is not null) OnRemoveFromSet(sender, e); else OnRemoveFaces(sender, e); e.Handled = true; }
         else if (e.Key == Key.A && Keyboard.Modifiers == ModifierKeys.Control) { FaceList.SelectAll(); e.Handled = true; }
     }
 
@@ -1064,7 +1069,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         if (e.Data.GetData(FaceDragFormat) is long[] ids)
         {
             e.Handled = true;
-            if (DropFaces(ids, node) is { } message) { _dropped = true; ShowStatus(message); AfterChange(); }
+            if (DropFaces(ids, node, CopyHeld(e)) is { } message) { _dropped = true; ShowStatus(message); AfterChange(); }
         }
         else if (e.Data.GetData(DataFormats.FileDrop) is string[] files && node is { LibraryId: long libraryId, LibraryKind: LibraryKind.Local })
         {
@@ -1073,39 +1078,58 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         }
     }
 
-    // What a drop on each row would do, worked out once per row for the drag in progress.
+    // What a drop on each row would do, worked out once per row (and Ctrl state) for the drag in progress.
     private readonly Dictionary<string, DragDropEffects> _dropPreview = new();
+    private long? _dragFromSet; // the set being viewed when the drag started: a plain drop into another set moves fonts out of it
+
+    private static bool CopyHeld(DragEventArgs e) => (e.KeyStates & DragDropKeyStates.ControlKey) != 0;
 
     /// <summary>What dropping these fonts on a sidebar row does, or None when it would change nothing.</summary>
-    private DragDropEffects FaceDropEffect(long[] ids, NavNode node)
+    private DragDropEffects FaceDropEffect(long[] ids, NavNode node, bool copy)
     {
         if (node is not { LibraryId: long library, LibraryKind: LibraryKind.Local }) return DragDropEffects.None;
-        if (_dropPreview.TryGetValue(node.Key, out var known)) return known;
+        string key = node.Key + (copy ? "+copy" : "");
+        if (_dropPreview.TryGetValue(key, out var known)) return known;
         var faces = _db.GetFacesByIds(ids);
-        bool moves = faces.Any(f => _localLibraryIds.Contains(f.LibraryId) && f.LibraryId != library);
-        var service = faces.Where(f => !_localLibraryIds.Contains(f.LibraryId)).Select(f => f.Id).ToList();
-        bool links = service.Count > _db.GetLinkedFaces(library, service).Count;
+        var linked = _db.GetLinkedFaces(library, faces.Select(f => f.Id).ToList());
+        bool inLibrary(FaceRow f) => f.LibraryId == library || linked.Contains(f.Id);
+        bool changesLibrary = faces.Any(f => !inLibrary(f));
         bool joins = node.SetId is long set
                      && faces.Count > _db.GetFaces(new FaceQuery { SetId = set, IncludeChildSets = false }).Count(f => ids.Contains(f.Id));
-        var effect = moves ? DragDropEffects.Move : links || joins ? DragDropEffects.Link : DragDropEffects.None;
-        _dropPreview[node.Key] = effect;
+        bool leavesSource = !copy && node.SetId is long target && _dragFromSet is long from && from != target;
+        var effect = !changesLibrary && !joins && !leavesSource ? DragDropEffects.None
+            : copy ? DragDropEffects.Copy
+            : faces.Any(f => _localLibraryIds.Contains(f.LibraryId) && f.LibraryId != library) || leavesSource ? DragDropEffects.Move
+            : DragDropEffects.Link;
+        _dropPreview[key] = effect;
         return effect;
     }
 
-    /// <summary>Drops fonts on a library or set (see <see cref="LibraryService.Place"/>). Returns what happened, or null.</summary>
-    private string? DropFaces(long[] ids, NavNode node)
+    /// <summary>
+    /// Drops fonts on a library or set (see <see cref="LibraryService.Place"/>). Dragged from one set to another, they
+    /// move out of the first set; with Ctrl held they are copied and stay in both. Returns what happened, or null.
+    /// </summary>
+    private string? DropFaces(long[] ids, NavNode node, bool copy)
     {
         if (node is not { LibraryId: long library, LibraryKind: LibraryKind.Local }) return null;
-        var result = _engine.Library.Place(ids, library, node.SetId);
-        return result.Changed ? PlacedText(result, node.Title, node.SetId is not null) : null;
+        var result = _engine.Library.Place(ids, library, node.SetId, copy);
+        int leftSource = 0;
+        if (!copy && node.SetId is long target && _dragFromSet is long from && from != target)
+        {
+            leftSource = ids.Length;
+            _db.RemoveFacesFromSet(from, ids);
+        }
+        string text = PlacedText(result, node.Title, node.SetId is not null, copy);
+        if (leftSource > 0) text += " They were taken out of the set they were dragged from.";
+        return result.Changed || leftSource > 0 ? text : null;
     }
 
-    private static string PlacedText(PlaceResult r, string target, bool isSet)
+    private static string PlacedText(PlaceResult r, string target, bool isSet, bool copy = false)
     {
         var parts = new List<string>();
-        if (isSet && r.AddedToSet > 0) parts.Add($"Added {r.AddedToSet:N0} font(s) to {target}.");
+        if (isSet && r.AddedToSet > 0) parts.Add($"{(copy ? "Copied" : "Added")} {r.AddedToSet:N0} font(s) to {target}.");
         if (r.Moved > 0) parts.Add(isSet ? $"{r.Moved:N0} moved from another library into this set's library." : $"Moved {r.Moved:N0} font(s) to {target}.");
-        if (r.Linked > 0) parts.Add($"{r.Linked:N0} Windows, Adobe or Google font(s) linked{(isSet ? "" : " into " + target)}; they stay where they are.");
+        if (r.Linked > 0) parts.Add($"{r.Linked:N0} font(s) from other libraries or from Windows, Adobe or Google linked{(isSet ? "" : " into " + target)}; they stay where they are.");
         return parts.Count > 0 ? string.Join(" ", parts) : $"Those fonts are already in {target}.";
     }
 
@@ -1153,36 +1177,34 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         ShowDropTarget(null);
     }
 
-    private FaceItem? _collapseTo; // a press on a row of a multi-selection: on release without a drag, select just that row
+    // A press on a selected row or family would change the selection at once (to just that row, or, with Ctrl, without
+    // it), leaving the wrong fonts to drag. The change waits for the release instead, and is dropped if a drag starts.
+    private Action? _pendingSelection;
 
     private void OnFaceListMouseDown(object sender, MouseButtonEventArgs e)
     {
         _dragStart = e.GetPosition(null);
-        _collapseTo = null;
+        _pendingSelection = null;
         var source = (DependencyObject)e.OriginalSource;
         // Buttons in a row (the family arrow, the expander) keep their clicks.
         _dragArmed = FindAncestor<System.Windows.Controls.Primitives.ButtonBase>(source) is null
                      && (ItemsControl.ContainerFromElement(FaceList, source) is ListViewItem || FindFamilyGroup(source) is not null);
-        // Pressing a row of a multi-selection would normally select only that row, which would leave nothing to drag.
-        // Keep the selection until the button is released, and collapse it then if no drag started.
-        if (_dragArmed && Keyboard.Modifiers == ModifierKeys.None && FaceList.SelectedItems.Count > 1
-            && ItemsControl.ContainerFromElement(FaceList, source) is ListViewItem { IsSelected: true, DataContext: FaceItem pressed })
-        {
-            _collapseTo = pressed;
-            FaceList.Focus();
-            e.Handled = true;
-        }
+        if (!_dragArmed || ItemsControl.ContainerFromElement(FaceList, source) is not ListViewItem { IsSelected: true, DataContext: FaceItem pressed }) return;
+        bool ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0, shift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
+        if (shift) return;
+        if (ctrl) _pendingSelection = () => FaceList.SelectedItems.Remove(pressed);
+        else if (FaceList.SelectedItems.Count > 1) _pendingSelection = () => { FaceList.SelectedItems.Clear(); FaceList.SelectedItem = pressed; };
+        else return;
+        FaceList.Focus();
+        e.Handled = true;
     }
 
     private void OnFaceListMouseUp(object sender, MouseButtonEventArgs e)
     {
-        if (_collapseTo is { } item)
-        {
-            _collapseTo = null;
-            FaceList.SelectedItems.Clear();
-            FaceList.SelectedItem = item;
-        }
+        var pending = _pendingSelection;
+        _pendingSelection = null;
         _dragArmed = false;
+        pending?.Invoke();
     }
 
     private static T? FindAncestor<T>(DependencyObject? d) where T : DependencyObject
@@ -1205,15 +1227,16 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         var delta = e.GetPosition(null) - _dragStart;
         if (Math.Abs(delta.X) < SystemParameters.MinimumHorizontalDragDistance && Math.Abs(delta.Y) < SystemParameters.MinimumVerticalDragDistance) return;
         _dragArmed = false;
-        _collapseTo = null;
+        _pendingSelection = null; // dragging keeps the selection as it is
         var sel = Selected;
         var ids = sel.Select(f => f.Id).ToArray();
         if (ids.Length == 0) return;
         string before = StatusText.Text;
-        ShowStatus($"Drop {ids.Length:N0} font(s) on a library or set. Your library fonts move there; Windows, Adobe and Google fonts are linked and stay where they are.");
+        ShowStatus($"Drop {ids.Length:N0} font(s) on a library or set to move them there; hold Ctrl to copy instead. Windows, Adobe and Google fonts are always linked and stay where they are.");
         _dropped = false;
         _dropPreview.Clear();
-        try { DragDrop.DoDragDrop(FaceList, new DataObject(FaceDragFormat, ids), DragDropEffects.Move | DragDropEffects.Link); }
+        _dragFromSet = _node?.SetId;
+        try { DragDrop.DoDragDrop(FaceList, new DataObject(FaceDragFormat, ids), DragDropEffects.Move | DragDropEffects.Copy | DragDropEffects.Link); }
         finally
         {
             ClearDropTarget();
@@ -1296,7 +1319,10 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private void OnRemoveFromSet(object sender, RoutedEventArgs e)
     {
         if (_node?.SetId is not long setId) return;
-        _db.RemoveFacesFromSet(setId, SelectedIds);
+        var ids = SelectedIds;
+        if (ids.Count == 0) return;
+        _db.RemoveFacesFromSet(setId, ids);
+        ShowStatus($"Took {ids.Count:N0} font(s) out of {_node.Title}. They are still in the library.");
         AfterChange();
     }
 
@@ -1375,6 +1401,70 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         _node = null;
         _engine.EnsureDefaultLibrary();
         AfterChange();
+    }
+
+    // ---- PostScript clean-up ------------------------------------------------------
+
+    /// <summary>
+    /// Retires PostScript Type 1 fonts that have an OpenType or TrueType twin, and converts the others to OpenType in
+    /// their own folders. Works on the selected fonts when the selection includes PostScript fonts, otherwise on all.
+    /// </summary>
+    private async void OnCleanUpPostScript(object sender, RoutedEventArgs e)
+    {
+        var selected = Selected.Where(f => f.Row.Format == WBFonts.Core.Fonts.FontFormat.PostScriptType1).Select(f => f.Id).ToList();
+        var plan = _engine.PostScript.Plan(selected.Count > 0 ? selected : null);
+        string scope = selected.Count > 0 ? "the selected fonts" : "your libraries";
+        if (plan.Twins.Count == 0 && plan.ToConvert.Count == 0)
+        {
+            Msg.Show(this, $"There are no PostScript Type 1 fonts in {scope} to clean up." +
+                           (plan.InstalledInWindows > 0 ? $"\n\n{plan.InstalledInWindows:N0} PostScript fonts are installed in Windows; WBFonts leaves those to Windows." : ""),
+                "Clean up PostScript fonts", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        string Examples(IEnumerable<string> names) =>
+            string.Join("\n", names.Take(6).Select(n => "    " + n)) + (names.Count() > 6 ? $"\n    …and {names.Count() - 6:N0} more" : "");
+        var text = new System.Text.StringBuilder($"PostScript Type 1 fonts in {scope}:\n\n");
+        if (plan.Twins.Count > 0)
+            text.Append($"{plan.Twins.Count:N0} have an OpenType or TrueType copy. They will be retired, and the copy takes their place in your sets:\n")
+                .Append(Examples(plan.Twins.Select(t => $"{t.PostScript.FullName}  →  {t.Twin.FullName} ({t.Twin.Format switch { WBFonts.Core.Fonts.FontFormat.OpenTypePS => "OpenType", WBFonts.Core.Fonts.FontFormat.OpenTypeTT => "OpenType", _ => "TrueType" }})"))).Append("\n\n");
+        if (plan.ToConvert.Count > 0)
+            text.Append($"{plan.ToConvert.Count:N0} have no modern copy. They can be converted to OpenType (.otf), written into the folder they are in now:\n")
+                .Append(Examples(plan.ToConvert.Select(f => f.FullName))).Append("\n\n");
+        text.Append("Nothing is deleted: the PostScript files move to a dated folder you can open from the Library menu. " +
+                    "Converted fonts keep their outlines, widths, kerning and names, but not their screen hinting.");
+        if (plan.ToConvert.Count > 0) text.Append(" Some font licences do not allow converting fonts to another format; check yours.");
+        if (plan.InstalledInWindows > 0) text.Append($"\n\n{plan.InstalledInWindows:N0} PostScript fonts installed in Windows are left as they are.");
+
+        var choices = new List<string>();
+        if (plan.ToConvert.Count > 0) choices.Add(plan.Twins.Count > 0 ? "Retire and convert" : "Convert to OpenType");
+        if (plan.Twins.Count > 0) choices.Add(plan.ToConvert.Count > 0 ? "Retire copies only" : "Retire PostScript copies");
+        int choice = Dialogs.Choose(this, "Clean up PostScript fonts", text.ToString(), choices.ToArray());
+        if (choice < 0) return;
+        bool convert = plan.ToConvert.Count > 0 && choice == 0;
+        var progress = ProgressReporter(convert ? "Converting" : "Retiring");
+        var result = await Run(() => _engine.PostScript.Run(plan, convert, progress), convert ? "Converting PostScript fonts…" : "Retiring PostScript fonts…");
+        if (result is null) return;
+        var parts = new List<string>();
+        if (result.Retired > 0) parts.Add($"Retired {result.Retired:N0} PostScript font(s) that had a modern copy.");
+        if (result.Converted > 0) parts.Add($"Converted {result.Converted:N0} to OpenType.");
+        if (result.Failed.Count > 0) parts.Add($"{result.Failed.Count:N0} could not be changed.");
+        ShowStatus(parts.Count > 0 ? string.Join(" ", parts) : "Nothing was changed.");
+        if (result.Failed.Count > 0)
+            Msg.Show(this, string.Join("\n", result.Failed.Take(12).Select(f => $"• {f.Font}: {f.Reason}")) +
+                           (result.Failed.Count > 12 ? $"\n…and {result.Failed.Count - 12:N0} more" : "") +
+                           "\n\nThese fonts were left exactly as they were.", "Some PostScript fonts were not changed", MessageBoxButton.OK, MessageBoxImage.Information);
+        AfterChange();
+    }
+
+    private void OnOpenRetiredPostScript(object sender, RoutedEventArgs e)
+    {
+        string folder = _engine.PostScript.RetiredRoot;
+        if (!Directory.Exists(folder))
+        {
+            Msg.Show(this, "No PostScript fonts have been retired or converted yet.", "Retired PostScript fonts", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(folder) { UseShellExecute = true });
     }
 
     private void OnOpenDataFolder(object sender, RoutedEventArgs e) =>

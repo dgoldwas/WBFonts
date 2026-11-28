@@ -375,6 +375,27 @@ public class PlaceTests
     }
 
     [Fact]
+    public void Copying_fonts_from_another_library_links_them_and_leaves_them_where_they_are()
+    {
+        using var t = new TestEngine();
+        var db = t.Engine.Database;
+        var from = t.Engine.EnsureDefaultLibrary();
+        var to = db.CreateLibrary("Studio");
+        TestFont.Write(t.Fonts, "a.ttf", "Alpha Sans");
+        t.Engine.Library.Import(from.Id, new[] { t.Fonts }, copyToVault: false);
+        var ids = db.GetFaces(new FaceQuery { LibraryId = from.Id }).Select(f => f.Id).ToList();
+        var mine = db.CreateSet(from.Id, "Mine");
+        db.AddFacesToSet(mine.Id, ids);
+        var theirs = db.CreateSet(to.Id, "Theirs");
+
+        Assert.Equal(new PlaceResult(Moved: 0, Linked: 1, AddedToSet: 1), t.Engine.Library.Place(ids, to.Id, theirs.Id, copy: true));
+        Assert.Equal(from.Id, db.GetFace(ids[0])!.LibraryId);          // still held by its own library
+        Assert.Single(db.GetFaces(new FaceQuery { SetId = mine.Id }));   // and still in its own set
+        Assert.Single(db.GetFaces(new FaceQuery { SetId = theirs.Id }));
+        Assert.Single(db.GetFaces(new FaceQuery { LibraryId = to.Id, IncludeLinks = true }));
+    }
+
+    [Fact]
     public void Windows_fonts_are_linked_into_a_library_and_its_sets_and_never_moved()
     {
         using var t = new TestEngine();

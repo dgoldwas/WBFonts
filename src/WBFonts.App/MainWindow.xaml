@@ -114,6 +114,9 @@
           <Separator />
           <MenuItem Header="_Re-read Windows and Adobe fonts" Click="OnRefreshSources" InputGestureText="F5" />
           <MenuItem Header="_Check for missing font files" Click="OnVerify" />
+          <MenuItem Header="Clean up _PostScript fonts…" Click="OnCleanUpPostScript"
+                    ToolTip="Retire PostScript Type 1 fonts that have an OpenType or TrueType copy, and convert the rest to OpenType" />
+          <MenuItem Header="Open retired PostScript _fonts" Click="OnOpenRetiredPostScript" />
           <MenuItem Header="Relin_k fonts to a folder…" Click="OnRelink" />
           <Separator />
           <MenuItem Header="Turn selected _Windows fonts off…" Click="OnWindowsFontsOff" />
@@ -231,7 +234,8 @@
                 <TextBlock x:Name="glyph" Style="{StaticResource Glyph}" Text="{Binding Glyph}" Foreground="{DynamicResource MutedBrush}" />
                 <TextBlock x:Name="title" Text="{Binding Title}" ToolTip="{Binding Title}" MaxWidth="150" TextTrimming="CharacterEllipsis" />
                 <TextBlock Text="{Binding CountText}" Foreground="{DynamicResource FaintBrush}" FontSize="11" Margin="8,0,0,0" VerticalAlignment="Center" />
-                <Button x:Name="add" Style="{StaticResource IconButton}" Width="22" Height="22" Margin="8,0,0,0" Visibility="Collapsed" Click="OnNavAdd"
+                <!-- Overhangs the row by 3 px top and bottom, so showing it never changes the row's height. -->
+                <Button x:Name="add" Style="{StaticResource IconButton}" Width="22" Height="22" Margin="8,-3,0,-3" Visibility="Collapsed" Click="OnNavAdd"
                         ToolTip="{Binding AddTip}" AutomationProperties.Name="{Binding AddTip}">
                   <TextBlock FontFamily="{StaticResource Icons}" FontSize="11" Text="&#xE710;" />
                 </Button>
@@ -394,7 +398,8 @@
                 <Separator />
                 <MenuItem Header="Favourite" Click="OnToggleFavorite" />
                 <MenuItem x:Name="AddToSetMenu" Header="Add to set" />
-                <MenuItem x:Name="RemoveFromSetItem" Header="Remove from this set" Click="OnRemoveFromSet" />
+                <MenuItem x:Name="RemoveFromSetItem" Header="Remove from this set" Click="OnRemoveFromSet" InputGestureText="Del"
+                          ToolTip="Takes the fonts out of this set only; they stay in the library" />
                 <MenuItem x:Name="MoveToLibraryMenu" Header="Move to library" />
                 <MenuItem Header="Add tag…" Click="OnAddTag" />
                 <MenuItem x:Name="ClassifyMenu" Header="Classify as" />

@@ -51,6 +51,18 @@ try
         return 0;
     }
 
+    if (command == "convert-type1")
+    {
+        // convert-type1 FONT.pfb [OUT.otf]: writes an OpenType (CFF) copy; the Type 1 files are not touched.
+        if (argList.Count == 0) { Console.Error.WriteLine("Usage: wbfonts-cli convert-type1 FONT.pfb [OUT.otf]"); return 2; }
+        string source = argList[0];
+        var result = Type1Converter.Convert(source);
+        string output = argList.Count > 1 ? argList[1] : Path.Combine(Path.GetDirectoryName(Path.GetFullPath(source))!, result.PostScriptName + ".otf");
+        File.WriteAllBytes(output, result.Data);
+        Console.WriteLine($"{output}: {result.Family} {result.Style} ({result.PostScriptName}), {result.GlyphCount} glyphs, {result.KerningPairs} kerning pairs");
+        return 0;
+    }
+
     if (command == "archive" && argList.Count >= 2 && argList[0] == "restore")
     {
         var restored = ArchiveService.Restore(argList[1], dataFolder ?? Engine.DefaultDataFolder);
@@ -316,6 +328,7 @@ static void PrintHelp() => Console.WriteLine("""
       archive create FILE [--include-in-place] | archive restore FILE
       system-fonts list | off FILE... | on FILE... | restore-all
       verify                               flag managed fonts whose files are missing
+      convert-type1 FONT.pfb [OUT.otf]     write an OpenType (CFF) copy of a PostScript Type 1 font
       check-update [--download]            ask GitHub for the latest release
       info FILE...                         read a font file without adding it
 

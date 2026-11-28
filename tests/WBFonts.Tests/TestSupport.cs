@@ -195,3 +195,119 @@ internal sealed class TestEngine : IDisposable
         try { Directory.Delete(Root, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
     }
 }
+
+/// <summary>
+/// Writes a small PostScript Type 1 font (.pfb, with a .pfm beside it) for tests: a square "A", an "acute", an "Aacute"
+/// built with seac, a "B" drawn through a subroutine, and an "O" made of curves.
+/// </summary>
+internal static class TestType1
+{
+    public static string Write(string folder, string fileName, string fontName, string family, string weight = "Regular", int pfmWeight = 400)
+    {
+        Directory.CreateDirectory(folder);
+        var charStrings = new (string Name, byte[] Code)[]
+        {
+            (".notdef", Cs(0, 500, "hsbw", "endchar")),
+            ("space", Cs(0, 250, "hsbw", "endchar")),
+            ("A", Cs(50, 600, "hsbw", 0, 0, "rmoveto", 500, 0, "rlineto", 0, 700, "rlineto", -500, 0, "rlineto", "closepath", "endchar")),
+            ("acute", Cs(100, 300, "hsbw", 0, 750, "rmoveto", 100, 0, "rlineto", 0, 100, "rlineto", -100, 0, "rlineto", "closepath", "endchar")),
+            ("Aacute", Cs(50, 600, "hsbw", 100, 250, 0, 65, 194, "seac")),
+            ("B", Cs(40, 560, "hsbw", 0, 0, "rmoveto", 0, "callsubr", 0, 600, "rlineto", -480, 0, "rlineto", "closepath", "endchar")),
+            ("O", Cs(30, 640, "hsbw", 290, 0, "rmoveto", 160, 0, 130, 130, 0, 160, "rrcurveto", 0, 160, -130, 130, -160, 0, "rrcurveto",
+                     -160, 0, -130, -130, 0, -160, "rrcurveto", 0, -160, 130, -130, 160, 0, "rrcurveto", "closepath", "endchar")),
+        };
+        byte[] subr0 = Cs(480, 0, "rlineto", "return");
+
+        var priv = new MemoryStream();
+        void Text(string s) => priv.Write(System.Text.Encoding.Latin1.GetBytes(s));
+        Text("dup /Private 8 dict dup begin\n/RD{string currentfile exch readstring pop}executeonly def\n/ND{noaccess def}executeonly def\n" +
+             "/NP{noaccess put}executeonly def\n/lenIV 4 def\n/BlueValues [-15 0 700 715] def\n/StdHW [50] def\n/StdVW [80] def\n/Subrs 1 array\n");
+        Text($"dup 0 {subr0.Length} RD "); priv.Write(subr0); Text(" NP\nND\n");
+        Text($"2 index /CharStrings {charStrings.Length} dict dup begin\n");
+        foreach (var (name, code) in charStrings) { Text($"/{name} {code.Length} RD "); priv.Write(code); Text(" ND\n"); }
+        Text("end\nend\nreadonly put\nnoaccess put\ndup/FontName get exch definefont pop\nmark currentfile closefile\n");
+
+        string clear = $"%!PS-AdobeFont-1.0: {fontName} 001.000\n12 dict begin\n/FontInfo 8 dict dup begin\n/version (001.000) readonly def\n" +
+                       $"/Notice (Test font) readonly def\n/FullName ({family}{(weight == "Regular" ? "" : " " + weight)}) readonly def\n" +
+                       $"/FamilyName ({family}) readonly def\n/Weight ({weight}) readonly def\n/ItalicAngle 0 def\n/isFixedPitch false def\n" +
+                       "/UnderlinePosition -100 def\n/UnderlineThickness 50 def\nend readonly def\n" +
+                       $"/FontName /{fontName} def\n/Encoding StandardEncoding def\n/PaintType 0 def\n/FontType 1 def\n" +
+                       "/FontMatrix [0.001 0 0 0.001 0 0] readonly def\n/FontBBox {0 -15 640 850} readonly def\ncurrentdict end\ncurrentfile eexec\n";
+        byte[] encrypted = Encrypt(priv.ToArray(), 55665);
+        byte[] trailer = System.Text.Encoding.Latin1.GetBytes(new string('0', 512) + "\ncleartomark\n");
+
+        var pfb = new MemoryStream();
+        void Segment(int type, byte[] data) { pfb.WriteByte(0x80); pfb.WriteByte((byte)type); pfb.Write(BitConverter.GetBytes(data.Length)); pfb.Write(data); }
+        Segment(1, System.Text.Encoding.Latin1.GetBytes(clear));
+        Segment(2, encrypted);
+        Segment(1, trailer);
+        pfb.WriteByte(0x80); pfb.WriteByte(3);
+        string path = Path.Combine(folder, fileName);
+        File.WriteAllBytes(path, pfb.ToArray());
+        File.WriteAllBytes(Path.ChangeExtension(path, ".pfm"), Pfm(family + (weight == "Regular" ? "" : " " + weight), pfmWeight));
+        return path;
+    }
+
+    /// <summary>A minimal .pfm: the Windows face name and weight, and one kerning pair (A, B).</summary>
+    private static byte[] Pfm(string face, int weight)
+    {
+        var d = new byte[117 + 30 + 64 + 2 + 4];
+        BitConverter.GetBytes((short)700).CopyTo(d, 74);   // ascent
+        BitConverter.GetBytes((ushort)weight).CopyTo(d, 83);
+        BitConverter.GetBytes((short)1000).CopyTo(d, 88);  // pixel height
+        int faceAt = 117 + 30;
+        BitConverter.GetBytes(faceAt).CopyTo(d, 105);
+        System.Text.Encoding.Latin1.GetBytes(face).CopyTo(d, faceAt);
+        int kernAt = faceAt + 64;
+        BitConverter.GetBytes(kernAt).CopyTo(d, 117 + 14);
+        BitConverter.GetBytes((ushort)1).CopyTo(d, kernAt);
+        d[kernAt + 2] = (byte)'A'; d[kernAt + 3] = (byte)'B';
+        BitConverter.GetBytes((short)-40).CopyTo(d, kernAt + 4);
+        return d;
+    }
+
+    private static byte[] Cs(params object[] program)
+    {
+        var b = new List<byte> { 0, 0, 0, 0 }; // lenIV bytes
+        foreach (var item in program)
+        {
+            if (item is int v)
+            {
+                if (v is >= -107 and <= 107) b.Add((byte)(v + 139));
+                else if (v is >= 108 and <= 1131) { int w = v - 108; b.Add((byte)(247 + (w >> 8))); b.Add((byte)w); }
+                else if (v is >= -1131 and <= -108) { int w = -v - 108; b.Add((byte)(251 + (w >> 8))); b.Add((byte)w); }
+                else { b.Add(255); b.AddRange(BitConverter.GetBytes(v).Reverse()); }
+                continue;
+            }
+            switch ((string)item)
+            {
+                case "hsbw": b.Add(13); break;
+                case "rmoveto": b.Add(21); break;
+                case "rlineto": b.Add(5); break;
+                case "rrcurveto": b.Add(8); break;
+                case "closepath": b.Add(9); break;
+                case "callsubr": b.Add(10); break;
+                case "return": b.Add(11); break;
+                case "endchar": b.Add(14); break;
+                case "seac": b.Add(12); b.Add(6); break;
+                default: throw new ArgumentException((string)item);
+            }
+        }
+        return Encrypt(b.ToArray(), 4330);
+    }
+
+    private static byte[] Encrypt(byte[] plain, ushort key)
+    {
+        const ushort c1 = 52845, c2 = 22719;
+        ushort r = key;
+        var input = key == 55665 ? new byte[4].Concat(plain).ToArray() : plain;
+        var output = new byte[input.Length];
+        for (int i = 0; i < input.Length; i++)
+        {
+            byte c = (byte)(input[i] ^ (r >> 8));
+            r = (ushort)((c + r) * c1 + c2);
+            output[i] = c;
+        }
+        return output;
+    }
+}

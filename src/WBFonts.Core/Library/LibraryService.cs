@@ -48,17 +48,19 @@ public sealed class LibraryService(Database db, string vaultRoot, ActivationServ
     /// <summary>
     /// Puts fonts in one of the user's libraries, or in a set of it. The user's own fonts move to that library (a set
     /// holds only its own library's fonts). Windows, Adobe and Google fonts are linked instead: they stay where they
-    /// are, nothing is copied, and the library and set refer to them.
+    /// are, nothing is copied, and the library and set refer to them. With <paramref name="copy"/>, the user's fonts
+    /// from another library are linked too, so they also stay where they are (a drag with Ctrl held).
     /// </summary>
-    public PlaceResult Place(IReadOnlyCollection<long> faceIds, long libraryId, long? setId = null)
+    public PlaceResult Place(IReadOnlyCollection<long> faceIds, long libraryId, long? setId = null, bool copy = false)
     {
         var local = db.GetLibraries().Where(l => l.Kind == LibraryKind.Local).Select(l => l.Id).ToHashSet();
         if (!local.Contains(libraryId)) throw new ArgumentException("Fonts can only be placed in one of your own libraries.", nameof(libraryId));
         if (setId is long set && db.GetSets(libraryId).All(s => s.Id != set)) throw new ArgumentException("The set is not in that library.", nameof(setId));
         var faces = db.GetFacesByIds(faceIds);
-        var moving = faces.Where(f => local.Contains(f.LibraryId) && f.LibraryId != libraryId).Select(f => f.Id).ToList();
-        var service = faces.Where(f => !local.Contains(f.LibraryId)).Select(f => f.Id).ToList();
-        var linking = service.Except(db.GetLinkedFaces(libraryId, service)).ToList();
+        var otherLibrary = faces.Where(f => local.Contains(f.LibraryId) && f.LibraryId != libraryId).Select(f => f.Id).ToList();
+        var moving = copy ? new List<long>() : otherLibrary;
+        var linkable = faces.Where(f => !local.Contains(f.LibraryId)).Select(f => f.Id).Concat(copy ? otherLibrary : Enumerable.Empty<long>()).ToList();
+        var linking = linkable.Except(db.GetLinkedFaces(libraryId, linkable)).ToList();
         int joined = 0;
         db.InTransaction(() =>
         {
