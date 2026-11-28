@@ -1,4 +1,4 @@
-using System.Buffers.Binary;
+﻿using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -185,6 +185,10 @@ public static partial class FontReader
         }
         return Convert.ToHexString(sha.GetHashAndReset(), 0, 16).ToLowerInvariant();
     }
+
+    /// <summary>The PostScript name (name ID 6) in a 'name' table on its own, as Windows' GetFontData returns it.</summary>
+    internal static string? PostScriptNameFromNameTable(byte[] name) =>
+        ReadNames(name, new Table(0, name.Length)).GetValueOrDefault(6);
 
     private static Dictionary<int, string> ReadNames(byte[] d, Table t)
     {

@@ -25,7 +25,7 @@ namespace WBFonts.Core.Bridge;
 ///   ← { "id": 3, "ok": true, "activated": 2, "results": [ … ] }
 ///
 /// Statuses: found (in a library, not active), available (active, in Windows, or synced by Adobe), activated,
-/// turnedOffInWindows, fileMissing, notFound. "resolve" never changes anything; "activate" activates (Temporary)
+/// turnedOffInWindows, fileMissing, notFound. "resolve" never changes anything; "activate" activates (Permanent)
 /// what was found.
 /// </summary>
 public sealed class FontBridge : IDisposable
@@ -232,13 +232,12 @@ public sealed class FontBridge : IDisposable
                 {
                     if (op == "resolve") return Results(_finder.Find(fonts), activated: null);
                     var result = WBFonts.Core.Activation.ActivationService.ForPlugin(() => _finder.ActivateFor(fonts));
+                    WBFonts.Core.Activation.SessionFonts.Forget(); // what Windows has loaded just changed
                     var reply = Results(result.Matches, result.Activated);
                     if (result.Problems.Count > 0) reply["problems"] = new JsonArray(result.Problems.Select(p => (JsonNode?)p).ToArray());
                     var activated = result.Matches.Where(m => m.Status == FindStatus.Found && m.Face is not null).ToList();
                     var names = activated.Select(m => m.Face!.FullName).Distinct().ToList();
-                    if (names.Count > 0)
-                        Activated?.Invoke(new BridgeActivation(Text(request, "document") ?? "", client, names,
-                            activated.Any(m => m.Face!.Format == FontFormat.OpenTypePS)));
+                    if (names.Count > 0) Activated?.Invoke(new BridgeActivation(Text(request, "document") ?? "", client, names));
                     return reply;
                 }
                 finally { _work.Release(); }
@@ -276,6 +275,15 @@ public sealed class FontBridge : IDisposable
                 item["how"] = m.How;
                 // Photoshop loads OpenType PS (CFF) fonts only when it starts, so the plug-in needs the format too.
                 item["cff"] = m.Face.Format == FontFormat.OpenTypePS;
+                // Another program (or another copy) may have a different file loaded under the same names, which apps
+                // would then use instead: Monotype Connect's FMCore.exe did that with old Type 1 copies.
+                if (m.Status is FindStatus.Found or FindStatus.Available && WBFonts.Core.Activation.SessionFonts.Find(m.Face) is { } conflict)
+                    item["conflict"] = new JsonObject
+                    {
+                        ["text"] = conflict.Describe(m.Face.PostScriptName.Length > 0 ? m.Face.PostScriptName : m.Face.FullName),
+                        ["type1"] = conflict.Type1,
+                        ["loader"] = conflict.LikelyLoader,
+                    };
             }
             list.Add(item);
         }
@@ -293,4 +301,4 @@ public sealed class FontBridge : IDisposable
 }
 
 /// <summary>Fonts a plug-in had WBFonts activate for a document.</summary>
-public sealed record BridgeActivation(string Document, string Client, IReadOnlyList<string> Fonts, bool AnyOpenTypePs = false);
+public sealed record BridgeActivation(string Document, string Client, IReadOnlyList<string> Fonts);

@@ -110,7 +110,7 @@ public class FontFinderTests
         var result = t.Engine.Finder.ActivateFor(new[] { new DocumentFont("AlphaSans-Bold", null, null), new DocumentFont("WindowSans-Regular", null, null) });
 
         Assert.Equal(1, result.Activated);
-        Assert.Equal(ActivationMode.Temporary, t.Engine.Database.GetFace(face)!.Activation);
+        Assert.Equal(ActivationMode.Permanent, t.Engine.Database.GetFace(face)!.Activation);
     }
 }
 
@@ -154,7 +154,7 @@ public class FontBridgeTests
         Assert.Equal("activated", activate["results"]![0]!["status"]!.GetValue<string>());
         Assert.Equal("AlphaSans-Bold", activate["results"]![0]!["matchPs"]!.GetValue<string>());
         Assert.False(activate["results"]![0]!["cff"]!.GetValue<bool>()); // TrueType: Photoshop picks it up without a restart
-        Assert.Equal(ActivationMode.Temporary, t.Engine.Database.GetFaces(new FaceQuery()).Single().Activation);
+        Assert.Equal(ActivationMode.Permanent, t.Engine.Database.GetFaces(new FaceQuery()).Single().Activation);
         Assert.NotNull(raised); // the event names what was activated, for the notification
         Assert.Equal(("poster.indd", "photoshop"), (raised!.Document, raised.Client));
         Assert.Equal(new[] { "Alpha Sans Bold" }, raised.Fonts);
@@ -277,5 +277,65 @@ public class FilesSwitchedTests
         Assert.False(seen[0].ForPlugin);
         Assert.Equal("AlphaSans-Bold", seen[1].Off.Single().PostScriptName);
         Assert.True(seen[1].ForPlugin);
+    }
+}
+
+public class SessionFontTests
+{
+    [System.Runtime.InteropServices.DllImport("gdi32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern int AddFontResourceExW(string name, uint flags, IntPtr reserved);
+    [System.Runtime.InteropServices.DllImport("gdi32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern bool RemoveFontResourceExW(string name, uint flags, IntPtr reserved);
+    private const uint FR_PRIVATE = 0x10;
+
+    [Fact]
+    public void A_different_copy_loaded_by_another_program_is_reported_as_a_conflict()
+    {
+        // As with Badhouse: another font manager has a different file loaded under the same names, so apps may pick it.
+        // (The Type 1 case is recognised by Windows' font type; the test kit's Type 1 files are too minimal for Windows.)
+        using var t = new TestEngine();
+        var lib = t.Engine.EnsureDefaultLibrary();
+        string family = "WBConflict" + Guid.NewGuid().ToString("N")[..8];
+        // A font Windows will load: WBFonts' own conversion of the test kit's Type 1 font.
+        string pfb = TestType1.Write(Path.Combine(t.Root, "type1"), "CONFB.PFB", family + "-Bold", family, "Bold", pfmWeight: 700);
+        Directory.CreateDirectory(t.Fonts);
+        string ours = Path.Combine(t.Fonts, "ours.otf");
+        File.WriteAllBytes(ours, Type1Converter.Convert(pfb).Data);
+        t.Engine.Library.Import(lib.Id, new[] { t.Fonts }, copyToVault: false);
+        var face = t.Engine.Database.GetFaces(new FaceQuery()).Single();
+
+        // Another file with the same names: change its 'head' (as any other build of a font would differ).
+        string other = Path.Combine(t.Root, "other.otf");
+        var bytes = File.ReadAllBytes(ours);
+        var head = SessionFonts.SfntTable(ours, 0, "head")!;
+        int at = bytes.AsSpan().IndexOf(head);
+        bytes[at + 4] ^= 0x5A; // fontRevision
+        File.WriteAllBytes(other, bytes);
+
+        try
+        {
+            SessionFonts.Forget();
+            Assert.Null(SessionFonts.Find(face)); // nothing else loaded
+
+            Assert.True(AddFontResourceExW(ours, FR_PRIVATE, IntPtr.Zero) > 0);
+            SessionFonts.Forget();
+            Assert.Null(SessionFonts.Find(face)); // our own file loaded is fine
+            RemoveFontResourceExW(ours, FR_PRIVATE, IntPtr.Zero);
+
+            Assert.True(AddFontResourceExW(other, FR_PRIVATE, IntPtr.Zero) > 0);
+            SessionFonts.Forget();
+            var conflict = SessionFonts.Find(face);
+            Assert.True(conflict is not null, $"family '{face.Family}' gdi '{face.GdiFamily}' weight {face.Weight} ps {face.PostScriptName}: "
+                + string.Join("; ", new[] { face.Family, face.GdiFamily }.Distinct().SelectMany(SessionFonts.InFamily)
+                    .Select(f => $"{f.Family} w{f.Weight} i{f.Italic} t1{f.Type1} ps {f.PostScriptName} head {(f.Head is null ? "none" : f.Head.Length.ToString())}")));
+            Assert.False(conflict!.Type1);
+            Assert.Contains("different " + face.PostScriptName, conflict.Describe(face.PostScriptName));
+        }
+        finally
+        {
+            RemoveFontResourceExW(ours, FR_PRIVATE, IntPtr.Zero);
+            RemoveFontResourceExW(other, FR_PRIVATE, IntPtr.Zero);
+            SessionFonts.Forget();
+        }
     }
 }

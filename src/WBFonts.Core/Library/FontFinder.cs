@@ -1,4 +1,4 @@
-using WBFonts.Core.Activation;
+﻿using WBFonts.Core.Activation;
 using WBFonts.Core.Data;
 using WBFonts.Core.Fonts;
 
@@ -109,7 +109,10 @@ public sealed class FontFinder(Database db, ActivationService activation)
         return m.Success && double.TryParse(m.Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double d) ? d : 0;
     }
 
-    /// <summary>Finds a document's fonts and activates (Temporary) the ones found in your libraries that are not active.</summary>
+    /// <summary>
+    /// Finds a document's fonts and activates the ones found in your libraries that are not active. They are activated
+    /// Permanent, so a document that needed them keeps working after a restart (while WBFonts starts at sign-in).
+    /// </summary>
     public DocumentActivation ActivateFor(IEnumerable<DocumentFont> wanted)
     {
         var matches = Find(wanted);
@@ -118,7 +121,7 @@ public sealed class FontFinder(Database db, ActivationService activation)
         int activated = 0;
         if (ids.Count > 0)
         {
-            var result = activation.Activate(ids, ActivationMode.Temporary);
+            var result = activation.Activate(ids, ActivationMode.Permanent);
             activated = result.FilesChanged;
             problems.AddRange(result.Issues.Select(i => i.Describe()));
         }

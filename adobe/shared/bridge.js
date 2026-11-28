@@ -146,15 +146,19 @@ function uniqueFonts(fonts) {
 function summarize(fonts, appName, lead) {
   const count = status => fonts.filter(f => f.status === status).length;
   const inactive = count("inactive"), restart = count("restart"), renamed = count("otherName");
-  const problems = fonts.filter(f => !["activated", "available", "inApp", "inactive", "restart", "otherName"].includes(f.status)).length;
+  const conflicts = fonts.filter(f => f.status === "conflict");
+  const problems = fonts.filter(f => !["activated", "available", "inApp", "inactive", "restart", "otherName", "conflict"].includes(f.status)).length;
   const parts = [];
   if (lead) parts.push(lead);
+  // The full sentence for the first clash (it names the program), and a count for the rest.
+  if (conflicts.length) parts.push((conflicts[0].detail ? conflicts[0].detail.replace("apps may", `${appName} may`) : "Another copy of a font is loaded") + "." +
+    (conflicts.length > 1 ? ` ${conflicts.length - 1} more font(s) have another copy loaded.` : ""));
   if (inactive) parts.push(`${inactive} font(s) are in WBFonts but not active.`);
   if (restart) parts.push(`${restart} OpenType PS font(s) need ${appName} restarted: save your work, quit ${appName} and open it again.`);
   if (renamed) parts.push(`${renamed} font(s) are in WBFonts under a different name; ${appName} needs the text switched to them.`);
   if (problems) parts.push(`${problems} font(s) can't be used; see below.`);
   if (!parts.length || (parts.length === 1 && lead)) parts.push(`All ${fonts.length} font(s) are available.`);
-  return { text: parts.join(" "), kind: inactive || restart || renamed || problems ? "warn" : "ok" };
+  return { text: parts.join(" "), kind: inactive || restart || renamed || problems || conflicts.length ? "warn" : "ok" };
 }
 
 const statusLabels = {
@@ -166,6 +170,7 @@ const statusLabels = {
   notFound: "Not in WBFonts",
   inApp: "Comes with the app",
   otherName: "Different name in WBFonts",
+  conflict: "Another copy loaded",
   inactive: "Not active",
   restart: "Restart the app to use it",
   notListed: "Not in the app's list yet",

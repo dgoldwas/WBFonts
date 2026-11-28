@@ -1,5 +1,22 @@
 # Changelog
 
+## 2026.11.28.6 — 2026-11-28
+
+### Added
+
+- **WBFonts spots another program's copy of the same font.** When a plug-in asks for a document's fonts, or you activate fonts in WBFonts, it checks the fonts Windows has loaded. Another file with the same names (or an old PostScript Type 1 copy of the same style) is reported, because apps may pick that file instead. The panel shows "Another copy loaded", the summary and log give the full reason, and WBFonts shows a dialog the first time for each font. If Monotype Connect or Extensis Connect (FMCore.exe) or another font manager is running, the message says it is probably the one. This was the cause of Badhouse Bold not drawing in Photoshop: Monotype Connect's Photoshop plug-in had loaded an old Type 1 copy with the same name.
+
+### Changed
+
+- **Fonts activated for a document are Permanent,** from a Photoshop or InDesign plug-in or File › Activate fonts for document, so the document still has them after a restart (while WBFonts starts at sign-in, which WBFonts offers once).
+- **The family dot shows each state.** All styles Permanent: green. All Temporary: yellow. Mixed: the dot is split into a slice per state, empty part last, so some Permanent and some off is half green, some Temporary and some off is half yellow, and Permanent with Temporary is half green, half yellow.
+- **Converted PostScript Type 1 fonts get the usual Windows names.** Regular, Italic, Bold and Bold Italic share the family name (Bold is "Badhouse" / Bold, with the bold flags set); other weights are families of their own ("Badhouse Light" / Regular). Before, a Bold could come out as "Badhouse Bold" / Regular at weight 700. PostScript names don't change. Fonts converted earlier keep their names until converted again.
+
+### Fixed
+
+- **Fonts activated Temporary looked active after a restart** but weren't loaded. WBFonts tells a new sign-in from a restart of WBFonts itself by a registry key, which Windows doesn't always remove. The key now also records the boot time and the logon session, so Temporary fonts are marked not active after a restart or a new sign-in, as intended.
+- **"Restart Photoshop to use it" appeared for OpenType PS fonts that Photoshop was using fine.** Photoshop picks up OpenType PS fonts activated while it runs; the plug-in now waits for them like any other font, and only asks for a restart if one never appears in Photoshop's list. The warning WBFonts showed when switching OpenType PS fonts with Photoshop open is gone for the same reason.
+
 ## 2026.11.28.5 — 2026-11-28
 
 ### Changed

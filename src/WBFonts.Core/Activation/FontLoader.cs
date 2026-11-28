@@ -1,4 +1,4 @@
-using System.Runtime.InteropServices;
+﻿using System.Runtime.InteropServices;
 using Microsoft.Win32;
 
 namespace WBFonts.Core.Activation;
@@ -52,24 +52,74 @@ public sealed class GdiFontLoader : IFontLoader
 /// Uses a volatile registry key under HKCU. Windows discards it when the user signs out, which is
 /// also when session-loaded fonts disappear, so its presence means "fonts loaded earlier are still loaded".
 /// </summary>
+/// <summary>
+/// Marks the sign-in session in HKCU\Software\WBFonts\Session. The key is volatile, so Windows normally drops it at
+/// sign-out, but that isn't enough on its own: a key that once existed as an ordinary key stays ordinary, and the user's
+/// registry hive can stay loaded after sign-out. So the key also records the boot time and the logon session, and only
+/// counts when both still match; a stale key is replaced. Without this, fonts activated Temporary looked active after a
+/// restart although nothing had loaded them.
+/// </summary>
 public sealed class RegistrySessionMarker : ISessionMarker
 {
-    private const string KeyPath = @"Software\WBFonts\Session";
+    private readonly string _keyPath;
+    private readonly Func<DateTime> _bootTime;
+    private readonly Func<string> _logon;
+
+    public RegistrySessionMarker(string keyPath = @"Software\WBFonts\Session", Func<DateTime>? bootTime = null, Func<string>? logon = null)
+    {
+        _keyPath = keyPath;
+        _bootTime = bootTime ?? (() => DateTime.UtcNow - TimeSpan.FromMilliseconds(Environment.TickCount64));
+        _logon = logon ?? CurrentLogon;
+    }
 
     public bool IsMarked
     {
-        get { using var key = Registry.CurrentUser.OpenSubKey(KeyPath); return key is not null; }
+        get
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(_keyPath);
+            if (key is null) return false;
+            // Written before this session began: left over from before a restart.
+            if (key.GetValue("Started") is not string started
+                || !DateTime.TryParse(started, null, System.Globalization.DateTimeStyles.RoundtripKind, out var when)
+                || when.ToUniversalTime() < _bootTime().AddMinutes(-2)) return false;
+            // Another sign-in (keys from before this check have no logon value; the boot time covers those).
+            return key.GetValue("Logon") is not string logon || logon == _logon();
+        }
     }
 
     public void Mark()
     {
-        using var key = Registry.CurrentUser.CreateSubKey(KeyPath, true, RegistryOptions.Volatile);
+        if (!IsMarked)
+        {
+            // Start again with a fresh volatile key, so an old non-volatile one doesn't carry over.
+            try { Registry.CurrentUser.DeleteSubKeyTree(_keyPath, throwOnMissingSubKey: false); } catch (UnauthorizedAccessException) { }
+        }
+        using var key = Registry.CurrentUser.CreateSubKey(_keyPath, true, RegistryOptions.Volatile);
         // Keep the first value: it is the session's token, and catalogues closed earlier in the session compare against it.
         if (key?.GetValue("Started") is null) key?.SetValue("Started", DateTime.UtcNow.ToString("o"));
+        if (key?.GetValue("Logon") is null) key?.SetValue("Logon", _logon());
     }
 
     public string? Token
     {
-        get { using var key = Registry.CurrentUser.OpenSubKey(KeyPath); return key?.GetValue("Started") as string; }
+        get { using var key = Registry.CurrentUser.OpenSubKey(_keyPath); return key?.GetValue("Started") as string; }
     }
+
+    /// <summary>The logon session's identifier (its LUID), which changes with every sign-in.</summary>
+    private static string CurrentLogon()
+    {
+        try
+        {
+            using var identity = System.Security.Principal.WindowsIdentity.GetCurrent();
+            var buffer = new byte[64];
+            if (GetTokenInformation(identity.Token, TokenStatistics, buffer, buffer.Length, out _))
+                return BitConverter.ToUInt64(buffer, 8).ToString("x"); // TOKEN_STATISTICS.AuthenticationId follows TokenId
+        }
+        catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException) { }
+        return "";
+    }
+
+    private const int TokenStatistics = 10;
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool GetTokenInformation(IntPtr token, int infoClass, byte[] info, int length, out int returned);
 }

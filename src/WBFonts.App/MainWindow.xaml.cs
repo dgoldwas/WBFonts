@@ -1195,6 +1195,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         var result = await Run(() => _engine.Finder.ActivateFor(fonts), $"Finding the fonts for {name}…");
         if (result is null) return;
         AfterChange();
+        if (result.Activated > 0) OfferAutoStart(); // they were activated Permanent
 
         string List(IEnumerable<string> names)
         {

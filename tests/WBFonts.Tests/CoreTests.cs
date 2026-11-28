@@ -1,4 +1,4 @@
-using WBFonts.Core.Activation;
+﻿using WBFonts.Core.Activation;
 using WBFonts.Core.Data;
 using WBFonts.Core.Fonts;
 using WBFonts.Core.Library;
@@ -426,5 +426,64 @@ public class PlaceTests
         Assert.Single(db.GetFaces(new FaceQuery { LibraryId = system.Id }));
 
         Assert.Throws<ArgumentException>(() => t.Engine.Library.Place(ids, system.Id));
+    }
+}
+
+public class SessionMarkerTests
+{
+    [Fact]
+    public void A_marker_from_before_a_restart_or_from_another_sign_in_does_not_count()
+    {
+        string path = @"Software\WBFonts-Tests\" + Guid.NewGuid().ToString("N");
+        try
+        {
+            var boot = DateTime.UtcNow.AddHours(-1);
+            string logon = "1a2b";
+            var marker = new WBFonts.Core.Activation.RegistrySessionMarker(path, () => boot, () => logon);
+            Assert.False(marker.IsMarked);
+            marker.Mark();
+            Assert.True(marker.IsMarked);
+            string? token = marker.Token;
+            marker.Mark();
+            Assert.Equal(token, marker.Token); // the session's token stays the same while it lasts
+
+            logon = "3c4d"; // signed out and in again, but the key survived
+            Assert.False(marker.IsMarked);
+            marker.Mark();
+            Assert.True(marker.IsMarked);
+
+            boot = DateTime.UtcNow.AddMinutes(10); // restarted, and the key survived (it was not volatile)
+            Assert.False(marker.IsMarked);
+
+            // A key written by an older WBFonts, with no logon value: the boot time still decides.
+            using (var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(path))
+            {
+                key.DeleteValue("Logon", false);
+                key.SetValue("Started", DateTime.UtcNow.ToString("o"));
+            }
+            boot = DateTime.UtcNow.AddHours(-1);
+            Assert.True(marker.IsMarked);
+            boot = DateTime.UtcNow.AddMinutes(10);
+            Assert.False(marker.IsMarked);
+        }
+        finally { Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(path, false); }
+    }
+}
+
+public class SessionMarkerLogonTests
+{
+    [Fact]
+    public void The_marker_records_this_sign_in()
+    {
+        string path = @"Software\WBFonts-Tests\" + Guid.NewGuid().ToString("N");
+        try
+        {
+            var marker = new WBFonts.Core.Activation.RegistrySessionMarker(path);
+            marker.Mark();
+            Assert.True(marker.IsMarked);
+            using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(path)!;
+            Assert.Matches("^[0-9a-f]+$", (string)key.GetValue("Logon")!);
+        }
+        finally { Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(path, false); }
     }
 }

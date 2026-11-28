@@ -1,4 +1,4 @@
-using WBFonts.Core.Activation;
+﻿using WBFonts.Core.Activation;
 using WBFonts.Core.Data;
 using WBFonts.Core.Fonts;
 
@@ -42,9 +42,30 @@ public class Type1ConversionTests
         Assert.Equal("Test Sans Bold", face.FullName);
         Assert.Equal(700, face.Weight);
         Assert.Equal(7, face.GlyphCount);
-        // The PFM names the Windows family "Test Sans Bold" with weight 700: Windows shows it as the Bold of that face name.
-        Assert.Equal(("Test Sans Bold", "Bold"), (result.Family, result.Style));
+        // Bold is one of the four styles that share the family name: Windows shows it as the Bold of "Test Sans".
+        Assert.Equal(("Test Sans", "Bold"), (result.Family, result.Style));
         Assert.Equal(1, result.KerningPairs);
+    }
+}
+
+public class Type1NamingTests
+{
+    [Theory]
+    // PostScript name, family, Weight entry, PFM weight → Windows family and style, weight class
+    [InlineData("TestSans-Bold", "Test Sans", "Bold", 400, "Test Sans", "Bold", 700)]          // a PFM that says 400 (as Badhouse's did)
+    [InlineData("TestSans-Light", "Test Sans", "Light", 300, "Test Sans Light", "Regular", 300)]
+    [InlineData("TestSans-Black", "Test Sans", "Black", 900, "Test Sans Black", "Regular", 900)]
+    [InlineData("TestSans-Regular", "Test Sans", "Regular", 400, "Test Sans", "Regular", 400)]
+    public void Windows_names_follow_the_regular_italic_bold_rule(string ps, string family, string weight, int pfmWeight,
+        string winFamily, string winStyle, int weightClass)
+    {
+        using var t = new TestEngine();
+        string pfb = TestType1.Write(t.Fonts, ps + ".PFB", ps, family, weight, pfmWeight);
+        var result = Type1Converter.Convert(pfb);
+        var face = Assert.Single(FontReader.ReadBytes(result.Data, "converted.otf"));
+        Assert.Equal((winFamily, winStyle), (result.Family, result.Style));
+        Assert.Equal(weightClass, face.Weight);
+        Assert.Equal(ps, face.PostScriptName); // documents refer to this; it never changes
     }
 }
 

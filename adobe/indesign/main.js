@@ -80,7 +80,12 @@ function describeResults(results, missing, idNames) {
     const font = { label: label(r), status: r.status };
     const key = label(r).toLowerCase();
     const isMissingHere = missing.has(key);
-    if (r.status === "found") font.status = "inactive";
+    if (r.conflict) {
+      // Another program has a different file loaded under the same names; InDesign may use that one.
+      font.status = "conflict";
+      font.note = r.conflict.type1 ? "Another copy loaded (Type 1)" : "Another copy loaded";
+      font.detail = r.conflict.text;
+    } else if (r.status === "found") font.status = "inactive";
     else if (r.status === "notFound") { if (!isMissingHere) font.status = "inApp"; } // comes with InDesign or Adobe Fonts
     else if ((r.status === "activated" || r.status === "available") && isMissingHere) {
       const differs = r.matchPs && r.ps ? !sameName(r.matchPs, r.ps)

@@ -1,3 +1,4 @@
+﻿using System.Text.RegularExpressions;
 using System.Buffers.Binary;
 using System.Globalization;
 using System.Text;
@@ -57,23 +58,30 @@ public static class Type1Converter
             if (gid.TryGetValue("space", out int sp)) cmap.TryAdd(0x20, sp);
         }
 
-        // Names: Windows grouped the Type 1 font by the PFM face name and its bold/italic flags; keep that.
+        // Names. The typographic family and style come from the AFM or the font itself; the style is what the full name
+        // adds to the family. A full name that adds nothing (or only "Italic") is the family's regular weight, whatever
+        // the font's Weight entry says ("Medium", "Roman" and "Book" are common).
         string ps = font.FontName.Length > 0 ? font.FontName : (afm?.FontName ?? "Untitled");
         string typoFamily = FirstNonEmpty(afm?.FamilyName, font.FamilyName, ps);
         string fullName = FirstNonEmpty(afm?.FullName, font.FullName, ps);
         string weightName = FirstNonEmpty(afm?.Weight, font.Weight, "Regular");
         bool italic = (pfm?.Italic ?? false) || font.ItalicAngle != 0 || (afm?.ItalicAngle ?? 0) != 0;
         int weightClass = WeightClass(weightName, pfm?.Weight);
-        // Windows style-links a PFM as the Bold of its face name when its weight is 700 or more (Semibold stays its own family).
-        bool bold = pfm is not null ? pfm.Weight >= 700 : weightClass >= 700;
-        string winFamily = pfm?.FaceName is { Length: > 0 } face ? face : (bold || weightClass == 400 ? typoFamily : $"{typoFamily} {weightName}".Trim());
-        string winStyle = (bold, italic) switch { (true, true) => "Bold Italic", (true, false) => "Bold", (false, true) => "Italic", _ => "Regular" };
-        // The style is what the full name adds to the family. A full name that adds nothing (or only "Italic") is the
-        // family's regular weight, whatever the font's Weight entry says ("Medium", "Roman" and "Book" are common).
         string typoStyle = fullName.StartsWith(typoFamily, StringComparison.OrdinalIgnoreCase)
             ? fullName[typoFamily.Length..].Trim(' ', '-') : "";
         if (typoStyle.Length == 0) typoStyle = italic ? "Italic" : "Regular";
         if (typoStyle is "Regular" or "Italic" or "Roman" or "Oblique") weightClass = 400;
+        // Windows names follow the usual rule: Regular, Italic, Bold and Bold Italic share the family name and are told
+        // apart by the style (Bold with the bold flags set); any other weight is a family of its own ("Badhouse Light",
+        // Regular). Copying the PFM's grouping instead gave fonts like "Badhouse Bold" / Regular at weight 700, which
+        // matched an old Type 1 copy as closely as itself. The PostScript name, which documents refer to, never changes.
+        string weightPart = Regex.Replace(typoStyle, @"\b(Italic|Oblique)\b", "", RegexOptions.IgnoreCase).Trim();
+        if (weightPart.Equals("Roman", StringComparison.OrdinalIgnoreCase)) weightPart = "";
+        bool bold = weightPart.Equals("Bold", StringComparison.OrdinalIgnoreCase);
+        bool ribbi = weightPart.Length == 0 || bold || weightPart.Equals("Regular", StringComparison.OrdinalIgnoreCase);
+        string winFamily = ribbi ? typoFamily : $"{typoFamily} {weightPart}";
+        string winStyle = (bold, italic) switch { (true, true) => "Bold Italic", (true, false) => "Bold", (false, true) => "Italic", _ => "Regular" };
+        if (bold && weightClass < 700) weightClass = 700;
         string version = NormaliseVersion(FirstNonEmpty(afm?.Version, font.Version, "1.000"));
 
         // Metrics.

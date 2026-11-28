@@ -5,7 +5,7 @@ WBFonts can make the fonts an Adobe document needs active before (or while) the 
 ## 1. Activate fonts for document (built)
 
 File › Activate fonts for document… (or drop the file on the window) reads the font names a document stores, finds
-them in the catalogue and activates the ones in your libraries (Temporary), then offers to open the document. The app
+them in the catalogue and activates the ones in your libraries (Permanent), then offers to open the document. The app
 then finds the fonts ready and shows no Missing Fonts dialog.
 
 | Format | Where the names come from | Notes |
@@ -101,20 +101,28 @@ Adobe UXP plug-ins (manifest v5) in `adobe/`, using only Adobe's public APIs and
 Tested on Photoshop 2027 (28.0) and InDesign 2027 (22.0) with a font in a WBFonts library that was not active: in
 both, opening a document that used it activated it, and the app then listed it as installed.
 
-**Photoshop and OpenType PS (CFF) fonts** (tested on Photoshop 2027): Photoshop picks up TrueType fonts activated
-while it runs, but reads OpenType PS fonts only when it starts. This applies however the font is added, whether
-loaded into the session with `AddFontResourceEx` or installed per user (Fonts folder plus registry). A CFF font that
-was active when Photoshop started, then turned off and on again, stays listed, but Photoshop can't use it: "program
-error", "Selected font failed", wrong previews in the font menu. So when the bridge reports `cff: true` for a font
-it activated, the Photoshop plug-in doesn't wait for it, doesn't update the text layers or offer a switch to it, and
-says to restart Photoshop. Temporary fonts stay active, so after the restart they load normally. WBFonts itself warns
-when you switch OpenType PS fonts while Photoshop.exe is running: `ActivationService.FilesSwitched` reports the files
-loaded or unloaded, and the window shows a dialog once per Photoshop process (unless `warn.photoshopOpenTypePs` is
-`off`) plus a status-bar line each time. Switches the bridge makes are marked with `ActivationService.ForPlugin` and
-skipped there, since the plug-in's panel and the notification already say to restart. InDesign doesn't
-have this problem: `app.updateFonts()` finds CFF fonts activated while it runs. Photoshop on a font WBFonts converted
-from Type 1 behaves the same as on any other CFF font; the converted file itself is fine (OTS accepts it, every
-glyph draws, and Photoshop draws it correctly after a restart).
+**Another copy of the same font** (found on 2026-11-28, Photoshop 2027): Badhouse Bold, a WBFonts conversion from
+Type 1, didn't draw in Photoshop ("program error", "Selected font failed", blank previews). The cause was Monotype
+Connect's native Photoshop plug-in (`Plug-ins\Automate\ConnectFontManagementPS2027.8li`): it starts FMCore.exe, which
+loaded old Type 1 copies of Badhouse from the Suitcase vault into the Windows session. The Type 1 Bold has the same
+PostScript name, so Photoshop resolved Bold to that file, which current Photoshop can't draw. With that plug-in gone,
+both OpenType files draw fine when activated while Photoshop runs, with no restart. Photoshop picks up OpenType PS
+fonts activated while it runs just like TrueType ones; an earlier note here said it read them only at start-up, but
+that came from tests on a PC with the same Monotype plug-in installed, and was wrong.
+
+So the bridge now looks for such clashes. `WBFonts.Core.Activation.SessionFonts` lists the session's fonts of a
+face's families with `EnumFontFamiliesEx`, and reports a conflict (`conflict: { text, type1, loader }` on a
+`resolve` or `activate` result) when a font that isn't WBFonts' file looks like the same font:
+- a Type 1 font (recognised by `NTM_TYPE1`; `GetFontData` returns nothing for those) with the same weight and slant,
+  or whose family name ends with the style (old Type 1 fonts often put "Bold" in the family name at weight 400);
+- any other font with the same PostScript name (read from its `name` table) whose `head` table differs from ours.
+
+If FMCore.exe (Monotype or Extensis Connect) or another font manager is running, the message names it as the likely
+loader. The plug-ins show "Another copy loaded" for the font, and the full sentence in the summary and the log. The
+WBFonts window checks the same after you activate fonts (`ActivationService.FilesSwitched`; a plug-in's own switches,
+marked with `ActivationService.ForPlugin`, are left to its panel) and shows a dialog the first time for each font.
+The Photoshop plug-in still says "Restart Photoshop to use it" for an OpenType PS font that is active but missing
+from Photoshop's font list after waiting about 20 seconds, which shouldn't normally happen.
 
 Known limits: a plug-in acts after the document opens, so the host may show its Missing Fonts dialog first (part 1
 avoids that); variable-font instances and Type 1 fonts are reported as found but may not be usable in current Adobe

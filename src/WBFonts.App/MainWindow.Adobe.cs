@@ -25,63 +25,53 @@ public partial class MainWindow
             ? string.Join(", ", activation.Fonts)
             : string.Join(", ", activation.Fonts.Take(3)) + $" and {activation.Fonts.Count - 3} more";
         ShowStatus($"Activated {fonts} for {document}{(app.Length > 0 ? " in " + app : "")}.");
-        string restart = activation.AnyOpenTypePs && activation.Client == "photoshop"
-            ? " Restart Photoshop to use the OpenType PS ones." : "";
         ((App)Application.Current).Notify(
             $"{activation.Fonts.Count} font{(activation.Fonts.Count == 1 ? "" : "s")} activated for {document}",
-            fonts + (app.Length > 0 ? $" — from your WBFonts libraries, for {app}." : " — from your WBFonts libraries.") + restart);
+            fonts + (app.Length > 0 ? $" — from your WBFonts libraries, for {app}." : " — from your WBFonts libraries.")
+            // They are activated Permanent, which needs WBFonts running at sign-in to survive a restart.
+            + (Shell.StartsAtSignIn ? "" : " Turn on Start at sign-in in WBFonts' settings to keep them after a restart."));
         AfterChange();
     }
 
-    // ---- OpenType PS fonts and a running Photoshop --------------------------------------------------------------
+    // ---- another copy of a font loaded by another program -----------------------------------------------------------
 
-    public const string PhotoshopWarningKey = "warn.photoshopOpenTypePs";
-    private readonly HashSet<int> _photoshopsWarned = new();
-    private bool _photoshopWarningOpen;
+    private readonly HashSet<long> _conflictsShown = new();
 
     /// <summary>
-    /// Photoshop reads OpenType PS (CFF) fonts only when it starts: one turned on while it runs isn't seen, and one
-    /// turned off and on again stays listed but broken ("program error", blank previews) until it restarts. So when
-    /// fonts of that kind are switched while Photoshop is open, say so: once per Photoshop session as a dialog (unless
-    /// turned off), and every time in the status bar. A plug-in's own switches are left to its panel and notification.
+    /// After you activate fonts here, checks whether another program has a different file loaded under the same names
+    /// (as Monotype Connect's FMCore.exe did with old Type 1 copies), since apps may then use that one. Says so in the
+    /// status bar, and in a dialog the first time for each font while WBFonts runs. A plug-in's own activations are
+    /// reported in its panel instead.
     /// </summary>
     private void OnFilesSwitched(WBFonts.Core.Activation.FilesSwitched switched)
     {
-        if (switched.ForPlugin) return;
-        bool Cff(WBFonts.Core.Data.FaceRow f) => f.Format == WBFonts.Core.Fonts.FontFormat.OpenTypePS;
-        var on = switched.On.Where(Cff).ToList();
-        var off = switched.Off.Where(Cff).ToList();
-        if (on.Count + off.Count == 0) return;
-        Dispatcher.BeginInvoke(() =>
+        // Raised on whichever thread activated the fonts (often a background one); the check runs off the window's thread.
+        if (switched.ForPlugin || switched.On.Count == 0) return;
+        var faces = switched.On.ToList();
+        Task.Run(() =>
         {
-            if (_exiting) return;
-            var photoshops = System.Diagnostics.Process.GetProcessesByName("Photoshop");
-            int[] ids = photoshops.Select(p => p.Id).ToArray();
-            foreach (var p in photoshops) p.Dispose();
-            if (ids.Length == 0) return;
-
-            var names = on.Concat(off).Select(f => f.DisplayName).Distinct().ToList();
-            string list = names.Count <= 3 ? string.Join(", ", names) : string.Join(", ", names.Take(2)) + $" and {names.Count - 2} more";
-            string verb = on.Count > 0 && off.Count == 0 ? "turned on" : off.Count > 0 && on.Count == 0 ? "turned off" : "switched";
-            ShowStatus($"Photoshop is open: restart it to use the OpenType PS fonts just {verb} ({list}).");
-
-            if (_photoshopWarningOpen || ids.All(_photoshopsWarned.Contains) || _db.GetSetting(PhotoshopWarningKey) == "off") return;
-            foreach (int id in ids) _photoshopsWarned.Add(id);
-            _photoshopWarningOpen = true;
-            try
-            {
-                int choice = Dialogs.Choose(this, "Photoshop is open",
-                    $"{(names.Count == 1 ? "The font" : "Fonts")} you just {verb} ({list}) {(names.Count == 1 ? "is" : "are")} OpenType PS. " +
-                    "Photoshop reads that kind of font only when it starts, so it won't use this change until you restart it.\n\n" +
-                    "Until then, a font turned off and back on while Photoshop is open stays listed but doesn't work there: " +
-                    "its preview in the font menu is wrong, and using it gives \"Could not complete your request because of a program error\" " +
-                    "or \"Selected font failed\". Save your work, quit Photoshop and open it again.\n\n" +
-                    "TrueType fonts and InDesign aren't affected.",
-                    false, 0, "OK", "Don't warn me again");
-                if (choice == 1) _db.SetSetting(PhotoshopWarningKey, "off");
-            }
-            finally { _photoshopWarningOpen = false; }
+            WBFonts.Core.Activation.SessionFonts.Forget();
+            var found = faces.Select(f => (Face: f, Conflict: WBFonts.Core.Activation.SessionFonts.Find(f)))
+                .Where(x => x.Conflict is not null).ToList();
+            if (found.Count > 0) Dispatcher.BeginInvoke(() => ShowConflicts(found));
         });
+    }
+
+    private void ShowConflicts(List<(WBFonts.Core.Data.FaceRow Face, WBFonts.Core.Activation.FontConflict? Conflict)> found)
+    {
+        if (_exiting) return;
+        string Line((WBFonts.Core.Data.FaceRow Face, WBFonts.Core.Activation.FontConflict? Conflict) x) =>
+            x.Conflict!.Describe(x.Face.PostScriptName.Length > 0 ? x.Face.PostScriptName : x.Face.FullName);
+        ShowStatus(Line(found[0]) + (found.Count > 1 ? $" (and {found.Count - 1} more)." : "."));
+        var fresh = found.Where(x => _conflictsShown.Add(x.Face.Id)).ToList();
+        if (fresh.Count == 0) return;
+        Msg.Show(this,
+            string.Join("\n\n", fresh.Take(6).Select(x => "• " + Line(x) + ".")) +
+            (fresh.Count > 6 ? $"\n\n…and {fresh.Count - 6} more." : "") +
+            "\n\nWindows now has two different fonts with the same name, and Photoshop, InDesign and other apps may pick " +
+            "the other one (Adobe apps can't draw PostScript Type 1 fonts at all). Turn that copy off in the other " +
+            "program, or quit it, then restart the apps that use the font.",
+            "Another copy of a font is loaded");
     }
 
     private void StartAdobePluginOffer()

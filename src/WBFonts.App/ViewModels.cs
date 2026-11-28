@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Windows.Media;
 using WBFonts.Core.Data;
@@ -220,25 +220,64 @@ public sealed class FamilyGroup(string name, IReadOnlyList<FaceItem> faces) : IN
     public string Foundry => Joined(Faces.Select(f => f.Foundry));
     public string Library => Joined(Faces.Select(f => f.Library));
 
-    // The state dot: hollow when no style is active, half filled when some are, filled when all are.
+    // The state dot, in the same colours as each style's dot: green Permanent, accent Temporary, grey for Windows or
+    // Adobe, empty when off. When every style is in the same state it is one solid dot; otherwise it is split into a
+    // slice per state, left to right, with the empty part last: half green for some Permanent and some off, half accent
+    // for some Temporary and some off, green and accent for a mix of Permanent and Temporary.
     public int ActiveCount => Faces.Count(f => f.Row.IsActive);
-    public string StateText => ActiveCount == 0 ? "None active" : ActiveCount == Faces.Count ? "All active" : $"{ActiveCount:N0} of {Faces.Count:N0} active";
-    public Brush DotStroke => ActiveCount == 0 ? Res("OutlineStrongBrush") : Res("AccentInkBrush");
+
+    private static readonly ActivationMode[] DotOrder =
+        { ActivationMode.Permanent, ActivationMode.Temporary, ActivationMode.External, ActivationMode.Inactive };
+    private List<(ActivationMode Mode, int Count)> States =>
+        DotOrder.Select(m => (m, Faces.Count(f => f.Row.Activation == m))).Where(x => x.Item2 > 0).ToList();
+
+    private static Brush ModeBrush(ActivationMode mode) => mode switch
+    {
+        ActivationMode.Permanent => Res("GoodBrush"),
+        ActivationMode.Temporary => Res("AccentInkBrush"),
+        ActivationMode.External => Res("MutedBrush"),
+        _ => Brushes.Transparent,
+    };
+
+    public string StateText
+    {
+        get
+        {
+            var states = States;
+            string Word(ActivationMode m) => m switch
+            {
+                ActivationMode.Permanent => "Permanent", ActivationMode.Temporary => "Temporary",
+                ActivationMode.External => "active through Windows or Adobe", _ => "not active",
+            };
+            if (states.Count == 1) return states[0].Mode == ActivationMode.Inactive ? "None active" : "All " + Word(states[0].Mode);
+            return string.Join(", ", states.Select(s => $"{s.Count:N0} {Word(s.Mode)}"));
+        }
+    }
+
+    public Brush DotStroke
+    {
+        get
+        {
+            var first = States.FirstOrDefault(s => s.Mode != ActivationMode.Inactive);
+            return first.Count == 0 ? Res("OutlineStrongBrush") : ModeBrush(first.Mode);
+        }
+    }
+
     public Brush DotFill
     {
         get
         {
-            int active = ActiveCount;
-            if (active == 0) return Brushes.Transparent;
-            var accent = Res("AccentInkBrush");
-            if (active == Faces.Count) return accent;
-            var color = accent is SolidColorBrush solid ? solid.Color : Colors.Goldenrod;
-            var half = new LinearGradientBrush { StartPoint = new(0, 0), EndPoint = new(1, 0) };
-            half.GradientStops.Add(new GradientStop(color, 0));
-            half.GradientStops.Add(new GradientStop(color, 0.5));
-            half.GradientStops.Add(new GradientStop(Colors.Transparent, 0.5));
-            half.Freeze();
-            return half;
+            var states = States;
+            if (states.Count == 1) return ModeBrush(states[0].Mode);
+            var slices = new LinearGradientBrush { StartPoint = new(0, 0), EndPoint = new(1, 0) };
+            for (int i = 0; i < states.Count; i++)
+            {
+                var color = ModeBrush(states[i].Mode) is SolidColorBrush solid ? solid.Color : Colors.Transparent;
+                slices.GradientStops.Add(new GradientStop(color, (double)i / states.Count));
+                slices.GradientStops.Add(new GradientStop(color, (double)(i + 1) / states.Count));
+            }
+            slices.Freeze();
+            return slices;
         }
     }
     private static Brush Res(string key) => (Brush)System.Windows.Application.Current.Resources[key];

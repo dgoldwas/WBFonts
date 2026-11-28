@@ -101,19 +101,24 @@ async function usedFonts(doc, fresh) {
 
 /**
  * What the panel shows for each font, from WBFonts' answers and the fonts Photoshop lists, and the switch it can offer.
- * Photoshop reads OpenType PS (CFF) fonts only when it starts, so one WBFonts has just activated (or that is active but
- * missing from Photoshop's list) needs Photoshop restarted; even one Photoshop still lists may be broken until then.
+ * Photoshop normally picks up fonts activated while it runs, OpenType PS (CFF) ones included (Photoshop 2027). Only a
+ * CFF font that is active in WBFonts but still missing from Photoshop's list after waiting is reported as needing a
+ * restart.
  */
-function describe(results, seen, justActivated) {
+function describe(results, seen) {
   const has = ps => !!ps && seen.has(ps);
   const replacements = {};
   const fonts = results.map(r => {
     const font = { label: label(r), status: r.status };
-    if (r.status === "found") font.status = "inactive";
+    if (r.conflict) {
+      // Another program has a different file loaded under the same names; Photoshop may use that one.
+      font.status = "conflict";
+      font.note = r.conflict.type1 ? "Another copy loaded (Type 1)" : "Another copy loaded";
+      font.detail = r.conflict.text;
+    } else if (r.status === "found") font.status = "inactive";
     else if (r.status === "notFound") { if (has(r.ps)) font.status = "inApp"; } // comes with Photoshop
     else if (r.status === "activated" || r.status === "available") {
-      if (justActivated && r.status === "activated" && r.cff) { font.status = "restart"; font.note = "Restart Photoshop to use it"; }
-      else if (has(r.ps)) { /* Photoshop has it: fine */ }
+      if (has(r.ps)) { /* Photoshop has it: fine */ }
       else if (r.type1) font.status = "type1";
       else if (r.matchPs && !sameName(r.matchPs, r.ps) && has(r.matchPs)) {
         // WBFonts has this font under another PostScript name; Photoshop won't use it until the text is switched to it.
@@ -148,7 +153,7 @@ async function peek(fresh) {
   let reply;
   try { reply = await bridge.resolve(used); }
   catch (error) { return offline(doc, used, installed, error); }
-  const { fonts, replacements } = describe(reply.results || [], installed, false);
+  const { fonts, replacements } = describe(reply.results || [], installed);
   return view(doc, fonts, replacements, "");
 }
 
@@ -177,11 +182,11 @@ async function check() {
   catch (error) { return offline(doc, used, installed, error); }
   const results = reply.results || [];
 
-  // Photoshop picks up new TrueType fonts a moment after Windows announces them; one it listed already (stale) needs the
-  // same moment to load its file again. It looks fonts up by exact PostScript name, so wait for the names WBFonts chose.
-  // OpenType PS fonts aren't waited for: Photoshop reads those only when it starts.
+  // Photoshop picks up new fonts (TrueType and OpenType PS alike) a moment after Windows announces them; one it listed
+  // already (stale) needs the same moment to load its file again. It looks fonts up by exact PostScript name, so wait
+  // for the names WBFonts chose. One still missing after the wait is reported by describe() (a restart, for CFF).
   let seen = installed;
-  const expected = results.filter(r => r.status === "activated" && r.matchPs && !r.cff).map(r => r.matchPs);
+  const expected = results.filter(r => r.status === "activated" && r.matchPs).map(r => r.matchPs);
   if (expected.length) {
     for (let i = 0; i < 40 && expected.some(ps => !seen.has(ps)); i++) {
       await delay(500);
@@ -190,7 +195,7 @@ async function check() {
     await delay(500);
     await updateTextLayers(doc);
   }
-  const { fonts, replacements } = describe(results, seen, true);
+  const { fonts, replacements } = describe(results, seen);
   const activated = fonts.filter(f => f.status === "activated").length;
   return view(doc, fonts, replacements, activated ? `Activated ${activated} font(s).` : "");
 }

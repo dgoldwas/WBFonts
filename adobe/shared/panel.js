@@ -55,7 +55,7 @@ function start(host) {
     heading.textContent = current.document;
     list.appendChild(heading);
     // Fonts that need attention first, then what was activated, then the rest; each group by name.
-    const ranks = { notFound: 0, missing: 0, fileMissing: 0, turnedOffInWindows: 0, type1: 0, otherName: 0, notListed: 0,
+    const ranks = { conflict: 0, notFound: 0, missing: 0, fileMissing: 0, turnedOffInWindows: 0, type1: 0, otherName: 0, notListed: 0,
       restart: 0, inactive: 0, activated: 1 };
     const rank = status => (status in ranks ? ranks[status] : 2);
     const sorted = (current.fonts || []).slice().sort((a, b) => rank(a.status) - rank(b.status) || a.label.localeCompare(b.label));
@@ -69,6 +69,7 @@ function start(host) {
       state.className = "state";
       state.setAttribute("data-status", font.status);
       state.textContent = font.note || statusLabels[font.status] || font.status;
+      if (font.detail) row.title = font.detail;
       row.appendChild(name);
       row.appendChild(state);
       list.appendChild(row);
