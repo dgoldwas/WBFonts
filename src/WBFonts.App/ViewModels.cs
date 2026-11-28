@@ -98,6 +98,21 @@ public sealed class FaceItem(FaceRow row, string libraryName)
     };
 
     public string StarGlyph => Row.Favorite ? "" : "";
+    /// <summary>A small star shows after the name of a favourite.</summary>
+    public System.Windows.Visibility FavoriteVisibility => Row.Favorite ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
+    /// <summary>Styles listed under a family heading are indented.</summary>
+    public System.Windows.Thickness NameMargin => new(Group is null ? 2 : 16, 0, 12, 0);
+
+    // The state dot: filled when active, hollow when not. Accent for WBFonts activations, green when kept active,
+    // grey when Windows or Adobe made it active, amber when the file is missing.
+    public Brush DotFill => Row.Missing ? Themed("CautionBrush") : Row.Activation switch
+    {
+        ActivationMode.Permanent => Themed("GoodBrush"),
+        ActivationMode.Temporary => Themed("AccentInkBrush"),
+        ActivationMode.External => Themed("MutedBrush"),
+        _ => Brushes.Transparent,
+    };
+    public Brush DotStroke => Row.IsActive || Row.Missing ? DotFill : Themed("OutlineStrongBrush");
     public Brush StarBrush => Themed(Row.Favorite ? "AccentInkBrush" : "OutlineStrongBrush");
 
     // ---- the family page -------------------------------------------------------
@@ -168,6 +183,46 @@ public sealed class FamilyGroup(string name, IReadOnlyList<FaceItem> faces) : IN
                    + (libraries.Length > 0 ? " · " + libraries : "");
         }
     }
+
+    /// <summary>"40 styles · 10 active", under the family name.</summary>
+    public string Meta
+    {
+        get
+        {
+            int active = Faces.Count(f => f.Row.IsActive);
+            return $"{Faces.Count:N0} {(Faces.Count == 1 ? "style" : "styles")}"
+                   + (active == 0 ? "" : active == Faces.Count ? " · all active" : $" · {active:N0} active");
+        }
+    }
+
+    private static string Joined(IEnumerable<string> values) =>
+        string.Join(", ", values.Where(v => v.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase));
+    public string Format => Joined(Faces.Select(f => f.Format));
+    public string Foundry => Joined(Faces.Select(f => f.Foundry));
+    public string Library => Joined(Faces.Select(f => f.Library));
+
+    // The state dot: hollow when no style is active, half filled when some are, filled when all are.
+    public int ActiveCount => Faces.Count(f => f.Row.IsActive);
+    public string StateText => ActiveCount == 0 ? "None active" : ActiveCount == Faces.Count ? "All active" : $"{ActiveCount:N0} of {Faces.Count:N0} active";
+    public Brush DotStroke => ActiveCount == 0 ? Res("OutlineStrongBrush") : Res("AccentInkBrush");
+    public Brush DotFill
+    {
+        get
+        {
+            int active = ActiveCount;
+            if (active == 0) return Brushes.Transparent;
+            var accent = Res("AccentInkBrush");
+            if (active == Faces.Count) return accent;
+            var color = accent is SolidColorBrush solid ? solid.Color : Colors.Goldenrod;
+            var half = new LinearGradientBrush { StartPoint = new(0, 0), EndPoint = new(1, 0) };
+            half.GradientStops.Add(new GradientStop(color, 0));
+            half.GradientStops.Add(new GradientStop(color, 0.5));
+            half.GradientStops.Add(new GradientStop(Colors.Transparent, 0.5));
+            half.Freeze();
+            return half;
+        }
+    }
+    private static Brush Res(string key) => (Brush)System.Windows.Application.Current.Resources[key];
 
     // Filled circle when any style is active (muted when only some are), hollow when none is.
     public string StatusGlyph => Faces.Any(f => f.Row.IsActive) ? "" : "";

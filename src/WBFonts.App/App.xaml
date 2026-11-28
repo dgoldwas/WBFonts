@@ -114,6 +114,21 @@
       <Setter Property="Height" Value="28" />
     </Style>
 
+    <!-- The arrow at the end of a font-list row that opens the family page; shown while the row is pointed at or selected. -->
+    <Style x:Key="RowArrowButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+      <Setter Property="Width" Value="28" />
+      <Setter Property="Height" Value="28" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Content" Value="" />
+      <Setter Property="ContentTemplate">
+        <Setter.Value>
+          <DataTemplate><TextBlock FontFamily="{DynamicResource Icons}" FontSize="12" Text="&#xE72A;" /></DataTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
     <!-- A segment inside a SegmentGroup: a small pill in a shared track. -->
     <Style x:Key="SegmentGroup" TargetType="Border">
       <Setter Property="Background" Value="{DynamicResource ControlBrush}" />

@@ -5,6 +5,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Threading;
 using Microsoft.Win32;
 using WBFonts.Core;
@@ -48,6 +49,61 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     public double PreviewSize { get => _previewSize; set { _previewSize = value; Notify(nameof(PreviewSize)); Notify(nameof(HeroSize)); } }
     /// <summary>The family page's large preview follows the preview size, bigger.</summary>
     public double HeroSize => Math.Clamp(Math.Round(_previewSize * 1.75), 36, 110);
+
+    // Font list columns. The preview takes what is left; the fact columns drop out, last first, as the list narrows.
+    private GridLength _nameColumn = new(240), _typeColumn = new(110), _foundryColumn = new(140), _libraryColumn = new(110);
+    public GridLength NameColumnWidth { get => _nameColumn; private set { _nameColumn = value; Notify(nameof(NameColumnWidth)); Notify(nameof(NameTextMaxWidth)); } }
+    /// <summary>Room for a name in its column, leaving space for the indent under a family and the favourite star.</summary>
+    public double NameTextMaxWidth => Math.Max(60, _nameColumn.Value - 48);
+    public GridLength TypeColumnWidth { get => _typeColumn; private set { _typeColumn = value; Notify(nameof(TypeColumnWidth)); } }
+    public GridLength FoundryColumnWidth { get => _foundryColumn; private set { _foundryColumn = value; Notify(nameof(FoundryColumnWidth)); } }
+    public GridLength LibraryColumnWidth { get => _libraryColumn; private set { _libraryColumn = value; Notify(nameof(LibraryColumnWidth)); } }
+
+    private bool _compactActions;
+    private double _fullActionsWidth;
+
+    /// <summary>
+    /// Fits the action bar to the list's width. The list is measured rather than the bar itself, because a panel whose
+    /// content is too wide reports the content's width, not the room it was given.
+    /// </summary>
+    private void LayoutActionBar(double width)
+    {
+        // Too narrow for the labelled buttons: Keep active and Deactivate become icons (their tooltips still say what they do),
+        // and the selection count gives up its room.
+        if (!_compactActions) _fullActionsWidth = ActionButtons.ActualWidth;
+        bool compact = width < _fullActionsWidth;
+        if (compact != _compactActions)
+        {
+            _compactActions = compact;
+            var labels = compact ? Visibility.Collapsed : Visibility.Visible;
+            KeepActiveLabel.Visibility = DeactivateLabel.Visibility = SelectionPill.Visibility = labels;
+            KeepActiveGlyph.Margin = DeactivateGlyph.Margin = compact ? new Thickness(0) : new Thickness(0, 0, 7, 0);
+            ActionButtons.UpdateLayout();
+        }
+        // The preview box needs about 200 px beside the size readout and slider; otherwise it moves to its own line.
+        bool wrap = width < ActionButtons.ActualWidth + 16 + 200 + 56 + 110;
+        Grid.SetRow(PreviewControls, wrap ? 1 : 0);
+        Grid.SetColumn(PreviewControls, wrap ? 0 : 1);
+        Grid.SetColumnSpan(PreviewControls, wrap ? 2 : 1);
+        PreviewControls.Margin = wrap ? new Thickness(0, 10, 0, 0) : new Thickness(16, 0, 0, 0);
+        PreviewBox.HorizontalAlignment = wrap ? HorizontalAlignment.Stretch : HorizontalAlignment.Right;
+        PreviewBox.MaxWidth = wrap ? double.PositiveInfinity : 280; // on its own line it takes the width the slider leaves
+    }
+
+    private void OnFaceListSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        double w = e.NewSize.Width;
+        LayoutActionBar(w - 24); // the header is inset 14 + 10 px from the list's edges
+        // Keep at least ~260 px for the preview.
+        var name = new GridLength(w < 640 ? 180 : 240);
+        var library = new GridLength(w >= 940 ? 110 : 0);
+        var foundry = new GridLength(w >= 800 ? 140 : 0);
+        var type = new GridLength(w >= 680 ? 110 : 0);
+        if (name != _nameColumn) NameColumnWidth = name;
+        if (library != _libraryColumn) LibraryColumnWidth = library;
+        if (foundry != _foundryColumn) FoundryColumnWidth = foundry;
+        if (type != _typeColumn) TypeColumnWidth = type;
+    }
     public event PropertyChangedEventHandler? PropertyChanged;
     private void Notify(string name) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
 
@@ -58,7 +114,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         _similarity = new SimilarityIndex(engine.Database);
         InitializeComponent();
         DataContext = this;
-        WindowFrame.Attach(this, Root, MinimizeButton, MaximizeButton, CloseButton, 40);
+        WindowFrame.Attach(this, Root, MinimizeButton, MaximizeButton, CloseButton, 48);
         // Rows carry their own status colours, so they are rebuilt when the theme or accent changes.
         Theme.Changed += OnThemeChanged;
         ShowCatalogueName();
@@ -76,6 +132,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         if (double.TryParse(_db.GetSetting("ui.previewSize"), NumberStyles.Float, CultureInfo.InvariantCulture, out double size)) _previewSize = Math.Clamp(size, 12, 72);
         PreviewTextBox.Text = _previewText;
         SizeSlider.Value = _previewSize;
+        SizeText.Text = $"{_previewSize:0} px";
+        FaceList.SizeChanged += OnFaceListSizeChanged;
         _groupByFamily = _db.GetSetting("ui.groupByFamily") == "1";
         ViewFamilies.IsChecked = _groupByFamily;
         ViewFonts.IsChecked = !_groupByFamily;
@@ -318,6 +376,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         if (node is null) return;
         GoogleList.Visibility = Visibility.Collapsed;
         GoogleBar.Visibility = Visibility.Collapsed;
+        ActionBar.Visibility = ColumnHeader.Visibility = Visibility.Visible;
         FaceList.Visibility = Visibility.Visible;
         int version = ++_loadVersion;
         string text = SearchBox.Text.Trim();
@@ -386,7 +445,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         ListSubtitle.Text = similarTo is not null
             ? (items.Count > 1 ? $"The {items.Count - 1:N0} closest matches across every library, most alike first" : "This font has no letters to compare")
             : (items.Count == 0 ? "" : (grouped ? $"{families:N0} families, {items.Count:N0} fonts" : $"{items.Count:N0} fonts in {families:N0} families")
-                                         + (text.Length > 0 ? $" matching \"{text}\"" : ""))
+                                         + (text.Length > 0 ? $" matching \u201c{text}\u201d" + (_searchIn == SearchField.All ? "" : " in " + SearchFields.First(x => x.Field == _searchIn).Label.ToLowerInvariant()) : ""))
               + (googleToDownload > 0 ? (items.Count > 0 ? " · " : "") + GoogleMoreText(googleToDownload) : "");
         ShowEmptyState(items.Count == 0, node, text);
         if (items.Count == 0 && googleToDownload > 0) { EmptyTitle.Text = "Not downloaded yet"; EmptyBody.Text = GoogleMoreText(googleToDownload) + "."; }
@@ -425,6 +484,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         DetailsColumn.Width = new GridLength(show ? _detailsWidth : 0);
         DetailsGapColumn.Width = new GridLength(show ? 12 : 0);
         ShowDetailsMenu.IsChecked = show;
+        DetailsToggle.Foreground = (Brush)FindResource(show ? "AccentInkBrush" : "MutedBrush");
+        DetailsToggle.Background = show ? (Brush)FindResource("ControlBrush") : Brushes.Transparent;
         string tip = show ? "Hide the details panel" : "Show the details panel";
         DetailsToggle.ToolTip = tip + " (Ctrl+I)";
         System.Windows.Automation.AutomationProperties.SetName(DetailsToggle, tip);
@@ -591,6 +652,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     {
         if (!IsInitialized) return;
         PreviewSize = Math.Round(e.NewValue);
+        SizeText.Text = $"{PreviewSize:0} px";
         _db.SetSetting("ui.previewSize", PreviewSize.ToString(CultureInfo.InvariantCulture));
     }
 
@@ -605,6 +667,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private void UpdateButtons()
     {
         var sel = Selected;
+        SelectionText.Text = sel.Count == 0 ? "Nothing selected" : $"{sel.Count:N0} selected";
+        MoreButton.IsEnabled = sel.Count > 0;
         bool anyManaged = sel.Any(f => !f.Row.IsReadOnly);
         ActivateButton.IsEnabled = anyManaged && sel.Any(f => !f.Row.IsReadOnly && !f.Row.IsActive);
         ActivatePermanentButton.IsEnabled = anyManaged && sel.Any(f => !f.Row.IsReadOnly && f.Row.Activation != ActivationMode.Permanent);
@@ -627,59 +691,167 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
     // ---- details ------------------------------------------------------------
 
+    /// <summary>
+    /// Fills the details panel for what is selected: one font, every style of one family, or a mix.
+    /// </summary>
     private void UpdateDetails()
     {
         var sel = Selected;
         _loadingDetails = true;
         try
         {
-            // In the Fonts view, a link to the family page of the selected font.
-            int familySize = sel.Count == 1 ? FamilyFacesInList(sel[0]).Count : 0;
-            DetailFamilyLink.Visibility = familySize > 0 ? Visibility.Visible : Visibility.Collapsed;
-            if (familySize > 0) DetailFamilyLink.Content = $"View the {sel[0].Family} family · {familySize:N0} {(familySize == 1 ? "style" : "styles")}";
-            if (sel.Count != 1)
+            NewTagBox.Visibility = Visibility.Collapsed;
+            if (sel.Count == 0)
             {
-                DetailTitle.Text = sel.Count == 0 ? "No font selected" : $"{sel.Count:N0} fonts selected";
-                DetailStatus.Text = sel.Count == 0 ? "Select a font to see its details." :
-                    $"{sel.Count(f => f.Row.IsActive):N0} active · " + (sel.Select(f => f.Family).Distinct(StringComparer.OrdinalIgnoreCase).Count() is var n && n == 1 ? "1 family" : $"{n:N0} families");
+                DetailKind.Visibility = Visibility.Collapsed;
+                DetailTitle.Text = "Nothing selected";
+                DetailStatus.Text = "Select a font or a family to see its details.";
                 DetailBody.Visibility = Visibility.Collapsed;
                 return;
             }
-            var item = sel[0];
-            var f = item.Row;
-            DetailTitle.Text = item.Name;
-            DetailStatus.Text = item.StatusText;
+            DetailKind.Visibility = Visibility.Visible;
             DetailBody.Visibility = Visibility.Visible;
-            DetailPreview.FilePath = f.FilePath;
-            DetailPreview.FaceIndex = f.FaceIndex;
-            DetailPreview.Text = PreviewText;
-            DetailPreview.FallbackText = item.PreviewFallback;
-            DetailPreview.GdiSource = item.GdiSource;
-            DetailPreview.GdiFamily = item.GdiFamily;
-            DetailPreview.GdiWeight = item.GdiWeight;
-            DetailPreview.GdiItalic = item.GdiItalic;
-            Waterfall.ItemsSource = f.Missing ? null : new[] { 12.0, 16, 20, 28 }.Select(s => new
+            var families = sel.Select(f => f.Family).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var familyFaces = families.Count == 1 ? FamilyFacesInList(sel[0]) : new List<FaceItem>();
+            bool wholeFamily = sel.Count > 1 && families.Count == 1 && familyFaces.Count == sel.Count;
+            var managed = sel.Where(f => !f.Row.IsReadOnly && !f.Row.Missing).ToList();
+            int active = sel.Count(f => f.Row.IsActive);
+            string Libraries(IEnumerable<FaceItem> faces) => string.Join(", ", faces.Select(f => f.Library).Where(l => l.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase));
+
+            // The sample: the selected font, or the family's most regular style.
+            var sample = sel.Count == 1 ? sel[0] : wholeFamily ? new FamilyGroup(families[0], sel).Representative : null;
+            DetailSample.Visibility = sample is null ? Visibility.Collapsed : Visibility.Visible;
+            if (sample is not null)
             {
-                Size = s, f.FilePath, f.FaceIndex, Text = "AaBbCc 0123 &?!", item.GdiSource, item.GdiFamily, item.GdiWeight, item.GdiItalic,
-            }).ToList();
-            var facts = new List<KeyValuePair<string, string>>
-            {
-                new("Family", f.Family), new("Style", f.Style), new("PostScript name", f.PostScriptName), new("Type", item.Format),
-                new("Version", f.Version), new("Foundry", f.Foundry), new("Designer", f.Designer), new("Classification", f.Classification),
-                new("Weight / width", $"{f.Weight} / {f.Width}"), new("Glyphs", f.GlyphCount > 0 ? f.GlyphCount.ToString("N0") : ""),
-                new("Library", item.Library), new("Stored", f.Storage switch
+                foreach (var preview in new[] { DetailGlyphs, DetailPreview })
                 {
-                    StorageKind.Vault => "In the WBFonts vault", StorageKind.InPlace => "Left in place",
-                    StorageKind.Adobe => "Managed by Adobe Creative Cloud", _ => "Installed in Windows",
-                }),
-                new("Added", f.DateAdded.ToLocalTime().ToString("d")), new("File", f.FilePath), new("Copyright", f.Copyright),
-            };
+                    preview.FilePath = sample.FilePath;
+                    preview.FaceIndex = sample.FaceIndex;
+                    preview.FallbackText = sample.PreviewFallback;
+                    preview.GdiSource = sample.GdiSource;
+                    preview.GdiFamily = sample.GdiFamily;
+                    preview.GdiWeight = sample.GdiWeight;
+                    preview.GdiItalic = sample.GdiItalic;
+                }
+                DetailPreview.Text = PreviewText;
+            }
+
+            DetailActiveColumn.Width = new GridLength(active, GridUnitType.Star);
+            DetailInactiveColumn.Width = new GridLength(sel.Count - active, GridUnitType.Star);
+            DetailActiveText.Text = sel.Count == 1 ? (active == 1 ? " Active" : " Not active") : $" {active:N0} active";
+
+            // Activate does the next useful thing: activate, or keep active after restart once it is active.
+            bool keep = managed.Count > 0 && managed.All(f => f.Row.IsActive);
+            DetailActivate.Tag = keep ? ActivationMode.Permanent : ActivationMode.Temporary;
+            DetailActivate.Content = keep ? (managed.All(f => f.Row.Activation == ActivationMode.Permanent) ? "Kept active" : "Keep active")
+                : wholeFamily ? "Activate family" : "Activate";
+            DetailActivate.IsEnabled = managed.Any(f => keep ? f.Row.Activation != ActivationMode.Permanent : !f.Row.IsActive);
+            DetailDeactivate.IsEnabled = managed.Any(f => f.Row.IsActive);
+            int controlled = sel.Count(f => f.Row.IsReadOnly);
+            DetailControlNote.Visibility = controlled > 0 ? Visibility.Visible : Visibility.Collapsed;
+            DetailControlNote.Text = sel.All(f => f.Row.Storage == StorageKind.Adobe) ? "Adobe Creative Cloud controls these fonts. Switch them on or off in Creative Cloud."
+                : sel.All(f => f.Row.Storage == StorageKind.System) ? "Windows controls these fonts. Use \u201cTurn off in Windows\u201d in the \u2026 menu to switch them off."
+                : controlled > 0 ? $"{controlled:N0} of these are Windows or Adobe fonts, which WBFonts does not switch on or off." : "";
+            DetailFamilyLink.Visibility = families.Count == 1 ? Visibility.Visible : Visibility.Collapsed;
+
+            var facts = new List<KeyValuePair<string, string>>();
+            if (sel.Count == 1)
+            {
+                var item = sel[0];
+                var f = item.Row;
+                DetailKind.Text = "FONT";
+                DetailTitle.Text = item.Name;
+                DetailStatus.Text = item.StatusText;
+                DetailInactiveText.Text = $"{f.Family} family";
+                facts.AddRange(new KeyValuePair<string, string>[]
+                {
+                    new("Family", f.Family), new("Style", f.Style), new("PostScript name", f.PostScriptName), new("Type", item.Format),
+                    new("Version", f.Version), new("Foundry", f.Foundry), new("Designer", f.Designer), new("Classification", f.Classification),
+                    new("Weight / width", $"{f.Weight} / {f.Width}"), new("Glyphs", f.GlyphCount > 0 ? f.GlyphCount.ToString("N0") : ""),
+                    new("Library", item.Library), new("Stored", f.Storage switch
+                    {
+                        StorageKind.Vault => "In the WBFonts vault", StorageKind.InPlace => "Left in place",
+                        StorageKind.Adobe => "Managed by Adobe Creative Cloud", _ => "Installed in Windows",
+                    }),
+                    new("Added", f.DateAdded.ToLocalTime().ToString("d")), new("File", f.FilePath), new("Copyright", f.Copyright),
+                });
+                CommentBox.Text = f.Comment;
+                CommentBox.Tag = f.Id;
+                NotesSection.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                DetailKind.Text = wholeFamily ? "FAMILY" : "SELECTION";
+                DetailTitle.Text = wholeFamily ? families[0] : $"{sel.Count:N0} fonts";
+                string libraries = Libraries(sel);
+                DetailStatus.Text = wholeFamily ? $"{sel.Count:N0} styles" + (libraries.Length > 0 ? " · " + libraries : "")
+                    : $"From {families.Count:N0} {(families.Count == 1 ? "family" : "families")}";
+                DetailInactiveText.Text = $"{sel.Count - active:N0} not active";
+                string Joined(Func<FaceItem, string> pick) => string.Join(", ", sel.Select(pick).Where(v => v.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase));
+                if (wholeFamily)
+                {
+                    var styles = sel.Select(f => f.Style).ToList();
+                    facts.Add(new("Foundry", Joined(f => f.Foundry)));
+                    facts.Add(new("Designer", Joined(f => f.Row.Designer)));
+                    facts.Add(new("Type", Joined(f => f.Format)));
+                    facts.Add(new("Classification", Joined(f => f.Classification)));
+                    facts.Add(new("Libraries", libraries));
+                    facts.Add(new("Styles", string.Join(", ", styles.Take(6)) + (styles.Count > 6 ? $", and {styles.Count - 6:N0} more" : "")));
+                }
+                else
+                {
+                    facts.Add(new("Families", families.Count <= 4 ? string.Join(", ", families) : $"{string.Join(", ", families.Take(4))}, and {families.Count - 4:N0} more"));
+                    facts.Add(new("Libraries", libraries));
+                    facts.Add(new("Types", Joined(f => f.Format)));
+                }
+                NotesSection.Visibility = Visibility.Collapsed;
+                CommentBox.Tag = null;
+            }
             DetailFacts.ItemsSource = facts.Where(k => !string.IsNullOrWhiteSpace(k.Value)).ToList();
-            DetailTags.ItemsSource = _db.GetTagsForFace(f.Id);
-            CommentBox.Text = f.Comment;
-            CommentBox.Tag = f.Id;
+            // Tags every selected font has; removing one removes it from all of them.
+            var tags = sel.Take(500).Select(f => (IEnumerable<string>)_db.GetTagsForFace(f.Id)).Aggregate((a, b) => a.Intersect(b, StringComparer.OrdinalIgnoreCase)).ToList();
+            DetailTags.ItemsSource = tags;
         }
         finally { _loadingDetails = false; }
+    }
+
+    private void OnDetailActivate(object sender, RoutedEventArgs e) =>
+        Activate(DetailActivate.Tag is ActivationMode mode ? mode : ActivationMode.Temporary);
+
+    private void OnShowNewTag(object sender, RoutedEventArgs e)
+    {
+        NewTagBox.Visibility = Visibility.Visible;
+        NewTagBox.Focus();
+    }
+
+    private void OnNewTagLostFocus(object sender, RoutedEventArgs e)
+    {
+        if (NewTagBox.Text.Trim().Length == 0) NewTagBox.Visibility = Visibility.Collapsed;
+    }
+
+    /// <summary>The "…" button in the action bar opens the same menu as right-clicking the selection.</summary>
+    private void OnMoreActions(object sender, RoutedEventArgs e)
+    {
+        if (FaceList.ContextMenu is not { } menu) return;
+        menu.PlacementTarget = MoreButton;
+        menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
+        menu.VerticalOffset = 4;
+        menu.IsOpen = true;
+        menu.Closed += Reset;
+        void Reset(object? s, RoutedEventArgs a)
+        {
+            menu.Closed -= Reset;
+            menu.ClearValue(ContextMenu.PlacementTargetProperty);
+            menu.ClearValue(ContextMenu.PlacementProperty);
+            menu.ClearValue(ContextMenu.VerticalOffsetProperty);
+        }
+    }
+
+    /// <summary>The arrow at the end of a font row opens its family page.</summary>
+    private void OnRowOpenFamily(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: FaceItem face }) OpenFamily(FamilyFacesInList(face), face);
+        e.Handled = true;
     }
 
     private void OnNewTagKeyDown(object sender, KeyEventArgs e)
@@ -687,6 +859,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         if (e.Key != Key.Enter || NewTagBox.Text.Trim().Length == 0) return;
         _db.AddTag(SelectedIds, NewTagBox.Text);
         NewTagBox.Clear();
+        NewTagBox.Visibility = Visibility.Collapsed;
         UpdateDetails();
     }
 
@@ -787,7 +960,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private void UpdateCounts()
     {
         var c = _db.GetCounts(managedOnly: false);
-        CountsText.Text = $"{c.Faces:N0} fonts · {c.Families:N0} families · {c.Active:N0} active";
+        CountsText.Text = $"{c.Faces:N0} fonts · {c.Families:N0} families · ";
+        ActiveCountText.Text = $"{c.Active:N0} active";
     }
 
     /// <summary>Runs engine work off the UI thread with the progress bar showing; returns default on failure after telling the user.</summary>
@@ -1099,6 +1273,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         HideFamilyPage();
         GoogleList.Visibility = Visibility.Visible;
         GoogleBar.Visibility = Visibility.Visible;
+        ActionBar.Visibility = ColumnHeader.Visibility = Visibility.Collapsed;
         ListTitle.Text = "Google Fonts";
         if (_db.GoogleCatalogueCount() == 0)
         {

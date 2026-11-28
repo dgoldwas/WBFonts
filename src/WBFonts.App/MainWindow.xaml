@@ -47,10 +47,10 @@
   </Window.Resources>
   <Grid x:Name="Root" Background="{DynamicResource BaseBrush}">
     <Grid.RowDefinitions>
-      <RowDefinition Height="40" />
-      <RowDefinition Height="Auto" />
+      <RowDefinition Height="48" />
+      <RowDefinition Height="2" />
       <RowDefinition Height="*" />
-      <RowDefinition Height="34" />
+      <RowDefinition Height="32" />
     </Grid.RowDefinitions>
 
     <!-- A soft wash of the accent behind everything, for the glass panels to sit on. -->
@@ -64,7 +64,7 @@
         <ColumnDefinition Width="*" />
         <ColumnDefinition Width="Auto" />
       </Grid.ColumnDefinitions>
-      <Path Margin="14,0,8,0" Width="17" Height="17" Stretch="Uniform" Stroke="{DynamicResource AccentInkBrush}" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+      <Path Margin="16,0,8,0" Width="17" Height="17" Stretch="Uniform" Stroke="{DynamicResource AccentInkBrush}" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
             StrokeLineJoin="Round" VerticalAlignment="Center" Data="M4,20 L12,3 L20,20 M7.2,13.5 H16.8" />
       <Menu x:Name="MenuBar" Grid.Column="1" shell:WindowChrome.IsHitTestVisibleInChrome="True">
         <MenuItem Header="_File" SubmenuOpened="OnFileMenuOpened">
@@ -127,12 +127,53 @@
           <MenuItem Header="_About WBFonts" Click="OnAbout" />
         </MenuItem>
       </Menu>
-      <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="12,0">
-        <TextBlock Text="WBFonts" FontWeight="SemiBold" />
-        <TextBlock x:Name="CatalogueText" Foreground="{DynamicResource MutedBrush}" Margin="8,0,0,0" TextTrimming="CharacterEllipsis" MaxWidth="260" />
-        <TextBlock x:Name="CountsText" Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="10,0,0,0" TextTrimming="CharacterEllipsis" VerticalAlignment="Bottom" />
-      </StackPanel>
+      <!-- Search: what to search on the left, the clear button on the right (Esc clears too). -->
+      <Border x:Name="SearchFieldBox" Grid.Column="2" MaxWidth="560" Margin="16,0" Height="34" CornerRadius="10" BorderThickness="1"
+              shell:WindowChrome.IsHitTestVisibleInChrome="True">
+        <Border.Style>
+          <Style TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource WellBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource WellBorderBrush}" />
+            <Style.Triggers>
+              <DataTrigger Binding="{Binding IsKeyboardFocused, ElementName=SearchBox}" Value="True">
+                <Setter Property="BorderBrush" Value="{DynamicResource AccentInkBrush}" />
+              </DataTrigger>
+            </Style.Triggers>
+          </Style>
+        </Border.Style>
+        <DockPanel LastChildFill="True">
+          <Button x:Name="SearchScopeButton" DockPanel.Dock="Left" Style="{StaticResource QuietButton}" Height="30" Padding="11,0,9,0" Margin="1,0,0,0"
+                  Click="OnSearchScopeClick" ToolTip="Choose what to search" AutomationProperties.Name="Search in: All fields">
+            <StackPanel Orientation="Horizontal">
+              <TextBlock x:Name="SearchScopeText" Text="All" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+              <TextBlock FontFamily="{StaticResource Icons}" FontSize="9" Text="&#xE70D;" Margin="7,1,0,0" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+          <Border DockPanel.Dock="Left" Width="1" Height="18" Background="{DynamicResource OutlineStrongBrush}" Opacity="0.35" VerticalAlignment="Center" />
+          <TextBlock DockPanel.Dock="Left" FontFamily="{StaticResource Icons}" Text="&#xE721;" Foreground="{DynamicResource MutedBrush}" Margin="11,0,4,0" VerticalAlignment="Center" IsHitTestVisible="False" />
+          <Button x:Name="SearchClear" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Margin="0,0,2,0" VerticalAlignment="Center"
+                  Visibility="Collapsed" Click="OnSearchClear" ToolTip="Clear search (Esc)" AutomationProperties.Name="Clear search">
+            <TextBlock FontFamily="{StaticResource Icons}" FontSize="10" Text="&#xE711;" />
+          </Button>
+          <Border x:Name="SearchKeyHint" DockPanel.Dock="Right" BorderBrush="{DynamicResource WellBorderBrush}" BorderThickness="1" CornerRadius="5" Padding="6,1"
+                  Margin="4,0,10,0" VerticalAlignment="Center" IsHitTestVisible="False">
+            <TextBlock Text="Ctrl F" FontSize="11" Foreground="{DynamicResource FaintBrush}" />
+          </Border>
+          <Grid>
+            <TextBox x:Name="SearchBox" Background="Transparent" BorderThickness="0" Padding="0" Height="32" TextChanged="OnSearchChanged" PreviewKeyDown="OnSearchKeyDown"
+                     AutomationProperties.Name="Search fonts" ToolTip="Search fonts (Ctrl+F)" />
+            <TextBlock x:Name="SearchHint" Text="Search all fonts" Foreground="{DynamicResource FaintBrush}" Margin="3,0,0,0" VerticalAlignment="Center"
+                       TextTrimming="CharacterEllipsis" IsHitTestVisible="False" />
+          </Grid>
+        </DockPanel>
+      </Border>
       <StackPanel Grid.Column="3" Orientation="Horizontal" shell:WindowChrome.IsHitTestVisibleInChrome="True">
+        <!-- Which library database is open, and how many fonts it knows. -->
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0" ToolTip="{Binding Text, ElementName=CatalogueText}">
+          <TextBlock x:Name="CatalogueText" Foreground="{DynamicResource MutedBrush}" FontSize="12" TextTrimming="CharacterEllipsis" MaxWidth="200" />
+          <TextBlock x:Name="CountsText" Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="8,0,0,0" />
+          <TextBlock x:Name="ActiveCountText" Foreground="{DynamicResource AccentInkBrush}" FontSize="12" />
+        </StackPanel>
         <!-- Appears when GitHub has a newer release than the one running. -->
         <Button x:Name="UpdateButton" Style="{StaticResource PrimaryButton}" Height="26" Padding="11,0" Margin="0,0,8,0" VerticalAlignment="Center"
                 Visibility="Collapsed" Click="OnUpdate">
@@ -141,83 +182,17 @@
             <TextBlock x:Name="UpdateButtonText" Text="Update available" FontSize="12" />
           </StackPanel>
         </Button>
-        <Button x:Name="MinimizeButton" Style="{StaticResource CaptionButton}" AutomationProperties.Name="Minimize" ToolTip="Minimize">
+        <Button x:Name="MinimizeButton" Style="{StaticResource CaptionButton}" AutomationProperties.Name="Minimize" ToolTip="Minimize" Height="48">
           <Path Data="M0,5 H10" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1" />
         </Button>
-        <Button x:Name="MaximizeButton" Style="{StaticResource CaptionButton}" AutomationProperties.Name="Maximize">
+        <Button x:Name="MaximizeButton" Style="{StaticResource CaptionButton}" AutomationProperties.Name="Maximize" Height="48">
           <Path Data="M0.5,0.5 H9.5 V9.5 H0.5 Z" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1" />
         </Button>
-        <Button x:Name="CloseButton" Style="{StaticResource CloseCaptionButton}" AutomationProperties.Name="Close" ToolTip="Close to the notification area">
+        <Button x:Name="CloseButton" Style="{StaticResource CloseCaptionButton}" AutomationProperties.Name="Close" ToolTip="Close to the notification area" Height="48">
           <Path Data="M0,0 L10,10 M10,0 L0,10" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1" />
         </Button>
       </StackPanel>
     </Grid>
-
-    <!-- Toolbar -->
-    <DockPanel Grid.Row="1" Margin="14,6,14,12" LastChildFill="True">
-      <Button DockPanel.Dock="Right" Click="OnAddFonts" ToolTip="Add font files; drop files or folders anywhere on the window">
-        <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE710;" /><TextBlock Text="Add fonts" /></StackPanel>
-      </Button>
-      <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
-        <Button x:Name="ActivateButton" Style="{StaticResource PrimaryButton}" Click="OnActivateTemporary" ToolTip="Activate until you sign out or restart (Ctrl+O)">
-          <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE768;" /><TextBlock Text="Activate" /></StackPanel>
-        </Button>
-        <Button x:Name="ActivatePermanentButton" Click="OnActivatePermanent" Margin="8,0,0,0" ToolTip="Keep active after restart (Ctrl+Shift+O)">
-          <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE718;" /><TextBlock Text="Keep active" /></StackPanel>
-        </Button>
-        <Button x:Name="DeactivateButton" Click="OnDeactivate" Margin="8,0,14,0" ToolTip="Deactivate (Ctrl+K)">
-          <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE71A;" /><TextBlock Text="Deactivate" /></StackPanel>
-        </Button>
-      </StackPanel>
-      <Grid Margin="0,0,14,0">
-        <Grid.ColumnDefinitions>
-          <ColumnDefinition Width="2*" MinWidth="150" />
-          <ColumnDefinition Width="3*" MinWidth="170" />
-          <ColumnDefinition Width="Auto" />
-        </Grid.ColumnDefinitions>
-        <!-- Search: what to search on the left, the clear button on the right (Esc clears too). -->
-        <Border Grid.Column="0" Margin="0,0,8,0" Height="34" CornerRadius="8" BorderThickness="1">
-          <Border.Style>
-            <Style TargetType="Border">
-              <Setter Property="Background" Value="{DynamicResource WellBrush}" />
-              <Setter Property="BorderBrush" Value="{DynamicResource WellBorderBrush}" />
-              <Style.Triggers>
-                <DataTrigger Binding="{Binding IsKeyboardFocused, ElementName=SearchBox}" Value="True">
-                  <Setter Property="BorderBrush" Value="{DynamicResource AccentInkBrush}" />
-                </DataTrigger>
-              </Style.Triggers>
-            </Style>
-          </Border.Style>
-          <DockPanel LastChildFill="True">
-            <Button x:Name="SearchScopeButton" DockPanel.Dock="Left" Style="{StaticResource QuietButton}" Height="30" Padding="11,0,9,0" Margin="1,0,0,0"
-                    Click="OnSearchScopeClick" ToolTip="Choose what to search" AutomationProperties.Name="Search in: All fields">
-              <StackPanel Orientation="Horizontal">
-                <TextBlock x:Name="SearchScopeText" Text="All" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
-                <TextBlock FontFamily="{StaticResource Icons}" FontSize="9" Text="&#xE70D;" Margin="7,1,0,0" VerticalAlignment="Center" />
-              </StackPanel>
-            </Button>
-            <Border DockPanel.Dock="Left" Width="1" Height="18" Background="{DynamicResource OutlineStrongBrush}" Opacity="0.35" VerticalAlignment="Center" />
-            <TextBlock DockPanel.Dock="Left" FontFamily="{StaticResource Icons}" Text="&#xE721;" Foreground="{DynamicResource MutedBrush}" Margin="11,0,4,0" VerticalAlignment="Center" IsHitTestVisible="False" />
-            <Button x:Name="SearchClear" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Margin="0,0,2,0" VerticalAlignment="Center"
-                    Visibility="Collapsed" Click="OnSearchClear" ToolTip="Clear search (Esc)" AutomationProperties.Name="Clear search">
-              <TextBlock FontFamily="{StaticResource Icons}" FontSize="10" Text="&#xE711;" />
-            </Button>
-            <Grid>
-              <TextBox x:Name="SearchBox" Background="Transparent" BorderThickness="0" Padding="0" Height="32" TextChanged="OnSearchChanged" PreviewKeyDown="OnSearchKeyDown"
-                       AutomationProperties.Name="Search fonts" ToolTip="Search fonts (Ctrl+F)" />
-              <TextBlock x:Name="SearchHint" Text="Search all fonts" Foreground="{DynamicResource FaintBrush}" Margin="3,0,0,0" VerticalAlignment="Center"
-                         TextTrimming="CharacterEllipsis" IsHitTestVisible="False" />
-            </Grid>
-          </DockPanel>
-        </Border>
-        <TextBox x:Name="PreviewTextBox" Grid.Column="1" TextChanged="OnPreviewTextChanged" AutomationProperties.Name="Preview text" ToolTip="Text shown in the previews" />
-        <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="12,0,0,0" VerticalAlignment="Center">
-          <TextBlock Text="A" FontSize="10" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" />
-          <Slider x:Name="SizeSlider" Width="120" Minimum="12" Maximum="72" Value="26" Margin="8,0" ValueChanged="OnSizeChanged" AutomationProperties.Name="Preview size" />
-          <TextBlock Text="A" FontSize="17" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" />
-        </StackPanel>
-      </Grid>
-    </DockPanel>
 
     <Grid Grid.Row="2" Margin="14,0,14,0">
       <Grid.ColumnDefinitions>
@@ -229,8 +204,15 @@
       </Grid.ColumnDefinitions>
 
       <!-- Sidebar -->
-      <Border Grid.Column="0" Style="{StaticResource GlassPanel}" Padding="6,8">
-        <TreeView x:Name="Nav" SelectedItemChanged="OnNavChanged" AutomationProperties.Name="Libraries" KeyDown="OnNavKeyDown"
+      <Border Grid.Column="0" Style="{StaticResource GlassPanel}">
+        <DockPanel>
+        <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource HairlineBrush}" BorderThickness="0,1,0,0" Padding="10">
+          <Button Height="36" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Click="OnAddFonts"
+                  ToolTip="Add font files; drop files or folders anywhere on the window">
+            <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE710;" /><TextBlock Text="Add fonts" FontWeight="SemiBold" /></StackPanel>
+          </Button>
+        </Border>
+        <TreeView x:Name="Nav" Margin="6,8" SelectedItemChanged="OnNavChanged" AutomationProperties.Name="Libraries" KeyDown="OnNavKeyDown"
                   PreviewMouseLeftButtonDown="OnNavMouseDown" PreviewMouseMove="OnNavMouseMove">
           <TreeView.ItemContainerStyle>
             <Style TargetType="TreeViewItem" BasedOn="{StaticResource {x:Type TreeViewItem}}">
@@ -267,22 +249,23 @@
             </HierarchicalDataTemplate>
           </TreeView.ItemTemplate>
         </TreeView>
+        </DockPanel>
       </Border>
       <GridSplitter Grid.Column="1" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" />
 
       <!-- Font list / Google catalogue -->
       <Border Grid.Column="2" Style="{StaticResource GlassPanel}" Padding="6,0,6,6">
         <Grid>
-          <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
-          <StackPanel Margin="10,14,10,8">
-            <DockPanel>
-              <!-- Show every style as its own row, or one heading per family with its styles beneath. -->
+          <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+          <DockPanel Margin="14,16,10,12">
+            <DockPanel DockPanel.Dock="Top">
               <!-- Shows or hides the details panel on the right. -->
-              <Button x:Name="DetailsToggle" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Height="32" Width="32" VerticalAlignment="Top" Margin="6,0,0,0"
+              <Button x:Name="DetailsToggle" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Height="34" Width="34" VerticalAlignment="Top" Margin="8,0,0,0"
                       Command="{x:Static local:MainWindow.ToggleDetailsCommand}"
                       ToolTip="Hide the details panel (Ctrl+I)" AutomationProperties.Name="Hide the details panel">
                 <TextBlock FontFamily="{StaticResource Icons}" FontSize="15" Text="&#xEA5B;" />
               </Button>
+              <!-- Show every style as its own row, or one heading per family with its styles beneath. -->
               <Border x:Name="ViewModeBar" DockPanel.Dock="Right" Style="{StaticResource SegmentGroup}" VerticalAlignment="Top">
                 <StackPanel Orientation="Horizontal">
                   <RadioButton x:Name="ViewFonts" Style="{StaticResource SegmentOption}" GroupName="ViewMode" Content="Fonts" IsChecked="True"
@@ -292,11 +275,11 @@
                 </StackPanel>
               </Border>
               <StackPanel>
-                <TextBlock x:Name="ListTitle" FontSize="18" FontWeight="SemiBold" Text="All fonts" />
-                <TextBlock x:Name="ListSubtitle" Foreground="{DynamicResource MutedBrush}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis" />
+                <TextBlock x:Name="ListTitle" FontSize="19" FontWeight="SemiBold" Text="All fonts" TextTrimming="CharacterEllipsis" />
+                <TextBlock x:Name="ListSubtitle" Foreground="{DynamicResource MutedBrush}" Margin="0,3,0,0" TextTrimming="CharacterEllipsis" />
               </StackPanel>
             </DockPanel>
-            <StackPanel x:Name="GoogleBar" Orientation="Horizontal" Visibility="Collapsed" Margin="0,12,0,0">
+            <StackPanel x:Name="GoogleBar" Orientation="Horizontal" Visibility="Collapsed" Margin="0,12,0,0" DockPanel.Dock="Top">
               <Border Style="{StaticResource SegmentGroup}" Margin="0,0,10,0">
                 <ComboBox x:Name="GoogleCategory" Width="150" SelectionChanged="OnGoogleFilterChanged" AutomationProperties.Name="Category" />
               </Border>
@@ -310,12 +293,78 @@
                 <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE72C;" />
               </Button>
             </StackPanel>
-          </StackPanel>
+            <!-- Acts on the selection; the preview controls sit on the right. -->
+            <Grid x:Name="ActionBar" DockPanel.Dock="Top" Margin="0,14,0,0">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+              <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+              <StackPanel x:Name="ActionButtons" Orientation="Horizontal">
+                <Border x:Name="SelectionPill" Height="30" CornerRadius="15" Background="{DynamicResource ControlBrush}" Padding="12,0" Margin="0,0,10,0">
+                  <TextBlock x:Name="SelectionText" Text="Nothing selected" FontWeight="SemiBold" VerticalAlignment="Center" />
+                </Border>
+                <Button x:Name="ActivateButton" Style="{StaticResource PrimaryButton}" Height="30" Padding="12,0" Click="OnActivateTemporary" ToolTip="Activate until you sign out or restart (Ctrl+O)">
+                  <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" FontSize="12" Text="&#xE768;" /><TextBlock Text="Activate" /></StackPanel>
+                </Button>
+                <Button x:Name="ActivatePermanentButton" Height="30" Padding="12,0" Click="OnActivatePermanent" Margin="8,0,0,0" ToolTip="Keep active after restart (Ctrl+Shift+O)">
+                  <StackPanel Orientation="Horizontal"><TextBlock x:Name="KeepActiveGlyph" Style="{StaticResource Glyph}" FontSize="12" Text="&#xE718;" /><TextBlock x:Name="KeepActiveLabel" Text="Keep active" /></StackPanel>
+                </Button>
+                <Button x:Name="DeactivateButton" Height="30" Padding="12,0" Click="OnDeactivate" Margin="8,0,0,0" ToolTip="Deactivate (Ctrl+K)">
+                  <StackPanel Orientation="Horizontal"><TextBlock x:Name="DeactivateGlyph" Style="{StaticResource Glyph}" FontSize="12" Text="&#xE71A;" /><TextBlock x:Name="DeactivateLabel" Text="Deactivate" /></StackPanel>
+                </Button>
+                <Button x:Name="MoreButton" Width="30" Height="30" Padding="0" Margin="8,0,0,0" Click="OnMoreActions" ToolTip="More actions" AutomationProperties.Name="More actions">
+                  <TextBlock FontFamily="{StaticResource Icons}" FontSize="14" Text="&#xE712;" />
+                </Button>
+              </StackPanel>
+              <!-- Moves to its own line when the list is too narrow for both. -->
+              <DockPanel x:Name="PreviewControls" Grid.Column="1" Margin="16,0,0,0">
+                <Slider x:Name="SizeSlider" DockPanel.Dock="Right" Width="110" Minimum="12" Maximum="72" Value="26" VerticalAlignment="Center" ValueChanged="OnSizeChanged" AutomationProperties.Name="Preview size" />
+                <TextBlock x:Name="SizeText" DockPanel.Dock="Right" Width="46" Text="26 px" TextAlignment="Right" Margin="0,0,10,0" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
+                <Border x:Name="PreviewBox" MaxWidth="280" MinWidth="120" Height="30" HorizontalAlignment="Right" CornerRadius="8" BorderThickness="1" Margin="0,0,4,0">
+                  <Border.Style>
+                    <Style TargetType="Border">
+                      <Setter Property="Background" Value="{DynamicResource WellBrush}" />
+                      <Setter Property="BorderBrush" Value="{DynamicResource WellBorderBrush}" />
+                      <Style.Triggers>
+                        <DataTrigger Binding="{Binding IsKeyboardFocused, ElementName=PreviewTextBox}" Value="True">
+                          <Setter Property="BorderBrush" Value="{DynamicResource AccentInkBrush}" />
+                        </DataTrigger>
+                      </Style.Triggers>
+                    </Style>
+                  </Border.Style>
+                  <DockPanel>
+                    <TextBlock DockPanel.Dock="Left" Text="Aa" FontWeight="SemiBold" Foreground="{DynamicResource MutedBrush}" Margin="10,0,6,0" VerticalAlignment="Center" />
+                    <TextBox x:Name="PreviewTextBox" Background="Transparent" BorderThickness="0" Padding="0,0,6,0" Height="28" TextChanged="OnPreviewTextChanged"
+                             AutomationProperties.Name="Preview text" ToolTip="Type your own preview text" />
+                  </DockPanel>
+                </Border>
+              </DockPanel>
+            </Grid>
+          </DockPanel>
 
-          <ListView x:Name="FaceList" Grid.Row="1" SelectionMode="Extended" SelectionChanged="OnFaceSelectionChanged" MouseDoubleClick="OnFaceDoubleClick"
+          <!-- Column headings: the preview takes the room that is left, so nothing scrolls sideways. -->
+          <Border x:Name="ColumnHeader" Grid.Row="1" BorderBrush="{DynamicResource HairlineBrush}" BorderThickness="0,1" Height="30" Padding="1,0,12,0">
+            <Grid>
+                            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="26" />
+                <ColumnDefinition Width="22" />
+                <ColumnDefinition Width="{Binding DataContext.NameColumnWidth, RelativeSource={RelativeSource AncestorType=Window}}" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="{Binding DataContext.TypeColumnWidth, RelativeSource={RelativeSource AncestorType=Window}}" />
+                <ColumnDefinition Width="{Binding DataContext.FoundryColumnWidth, RelativeSource={RelativeSource AncestorType=Window}}" />
+                <ColumnDefinition Width="{Binding DataContext.LibraryColumnWidth, RelativeSource={RelativeSource AncestorType=Window}}" />
+                <ColumnDefinition Width="40" />
+              </Grid.ColumnDefinitions>
+              <TextBlock Grid.Column="2" Text="NAME" Style="{StaticResource SectionLabel}" VerticalAlignment="Center" />
+              <TextBlock Grid.Column="3" Text="PREVIEW" Style="{StaticResource SectionLabel}" VerticalAlignment="Center" />
+              <TextBlock Grid.Column="4" Text="TYPE" Style="{StaticResource SectionLabel}" VerticalAlignment="Center" />
+              <TextBlock Grid.Column="5" Text="FOUNDRY" Style="{StaticResource SectionLabel}" VerticalAlignment="Center" />
+              <TextBlock Grid.Column="6" Text="LIBRARY" Style="{StaticResource SectionLabel}" VerticalAlignment="Center" />
+            </Grid>
+          </Border>
+
+          <ListView x:Name="FaceList" Grid.Row="2" SelectionMode="Extended" SelectionChanged="OnFaceSelectionChanged" MouseDoubleClick="OnFaceDoubleClick"
                     VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.IsVirtualizingWhenGrouping="True"
-                    ScrollViewer.HorizontalScrollBarVisibility="Auto" PreviewMouseMove="OnFaceListMouseMove"
-                    PreviewMouseLeftButtonDown="OnFaceListMouseDown" KeyDown="OnFaceListKeyDown" AutomationProperties.Name="Fonts">
+                    VirtualizingPanel.ScrollUnit="Pixel" ScrollViewer.HorizontalScrollBarVisibility="Disabled" PreviewMouseMove="OnFaceListMouseMove"
+                    PreviewMouseLeftButtonDown="OnFaceListMouseDown" KeyDown="OnFaceListKeyDown" AutomationProperties.Name="Fonts" Margin="0,4,0,0">
             <ListView.ContextMenu>
               <ContextMenu Opened="OnFaceMenuOpened">
                 <MenuItem Header="Activate" Click="OnActivateTemporary" InputGestureText="Ctrl+O" />
@@ -341,6 +390,28 @@
                 <MenuItem Header="Remove from WBFonts…" Click="OnRemoveFaces" />
               </ContextMenu>
             </ListView.ContextMenu>
+            <ListView.ItemContainerStyle>
+              <Style TargetType="ListViewItem" BasedOn="{StaticResource {x:Type ListViewItem}}">
+                <Setter Property="Template">
+                  <Setter.Value>
+                    <ControlTemplate TargetType="ListViewItem">
+                      <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="9" Padding="0,4" Margin="0,0,0,1">
+                        <ContentPresenter VerticalAlignment="Center" />
+                      </Border>
+                      <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                          <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ControlBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsSelected" Value="True">
+                          <Setter TargetName="Bd" Property="Background" Value="{DynamicResource SelectedBrush}" />
+                          <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource PanelBorderBrush}" />
+                        </Trigger>
+                      </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                  </Setter.Value>
+                </Setter>
+              </Style>
+            </ListView.ItemContainerStyle>
             <!-- Used in the Families view: each group's name is a FamilyGroup. -->
             <ListView.GroupStyle>
               <GroupStyle>
@@ -353,35 +424,45 @@
                       <Setter.Value>
                         <ControlTemplate TargetType="GroupItem">
                           <StackPanel>
-                            <Border x:Name="Hd" DataContext="{Binding Name}" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" CornerRadius="8"
-                                    Padding="4,5,8,5" Margin="0,1" MouseLeftButtonDown="OnFamilyHeaderMouseDown" MouseRightButtonDown="OnFamilyHeaderRightClick"
+                            <Border x:Name="Hd" DataContext="{Binding Name}" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" CornerRadius="9"
+                                    Padding="0,6" Margin="0,0,0,1" MinHeight="52" MouseLeftButtonDown="OnFamilyHeaderMouseDown" MouseRightButtonDown="OnFamilyHeaderRightClick"
                                     ToolTip="Click to select the family; double-click or use the arrow to show its styles">
                               <Grid>
-                                <Grid.ColumnDefinitions>
+                                                                <Grid.ColumnDefinitions>
+                                  <ColumnDefinition Width="26" />
                                   <ColumnDefinition Width="22" />
-                                  <ColumnDefinition Width="30" />
-                                  <ColumnDefinition Width="230" />
+                                  <ColumnDefinition Width="{Binding DataContext.NameColumnWidth, RelativeSource={RelativeSource AncestorType=Window}}" />
                                   <ColumnDefinition Width="*" />
+                                  <ColumnDefinition Width="{Binding DataContext.TypeColumnWidth, RelativeSource={RelativeSource AncestorType=Window}}" />
+                                  <ColumnDefinition Width="{Binding DataContext.FoundryColumnWidth, RelativeSource={RelativeSource AncestorType=Window}}" />
+                                  <ColumnDefinition Width="{Binding DataContext.LibraryColumnWidth, RelativeSource={RelativeSource AncestorType=Window}}" />
+                                  <ColumnDefinition Width="40" />
                                 </Grid.ColumnDefinitions>
                                 <ToggleButton Style="{StaticResource TreeExpander}" ClickMode="Press" IsChecked="{Binding IsExpanded, Mode=TwoWay}"
-                                              VerticalAlignment="Center" AutomationProperties.Name="Show styles" />
-                                <TextBlock Grid.Column="1" FontFamily="{StaticResource Icons}" FontSize="13" Text="{Binding StatusGlyph}" Foreground="{Binding StatusBrush}"
-                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="0,0,10,0">
-                                  <!-- The name, with a link to the family page beside it (the list scrolls sideways, so nothing can sit at its right edge). -->
-                                  <DockPanel>
-                                    <Button DockPanel.Dock="Right" Style="{StaticResource LinkButton}" Content="View family" FontSize="12" Padding="8,0,0,0" VerticalAlignment="Center"
-                                            Click="OnFamilyHeaderOpen" ToolTip="Open the family page: every style, its details and glyphs" />
-                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                                  </DockPanel>
-                                  <TextBlock Text="{Binding Summary}" Foreground="{DynamicResource MutedBrush}" FontSize="12" TextTrimming="CharacterEllipsis" />
+                                              HorizontalAlignment="Center" VerticalAlignment="Center" AutomationProperties.Name="Show styles" />
+                                <Ellipse Grid.Column="1" Width="10" Height="10" StrokeThickness="1.5" Fill="{Binding DotFill}" Stroke="{Binding DotStroke}"
+                                         ToolTip="{Binding StateText}" VerticalAlignment="Center" HorizontalAlignment="Center" />
+                                <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="2,0,12,0">
+                                  <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                  <TextBlock Text="{Binding Meta}" Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="0,2,0,0" TextTrimming="CharacterEllipsis" />
                                 </StackPanel>
                                 <local:FontPreview Grid.Column="3" FilePath="{Binding Representative.FilePath}" FaceIndex="{Binding Representative.FaceIndex}"
                                                    FallbackText="{Binding Representative.PreviewFallback}" GdiSource="{Binding Representative.GdiSource}"
                                                    GdiFamily="{Binding Representative.GdiFamily}" GdiWeight="{Binding Representative.GdiWeight}" GdiItalic="{Binding Representative.GdiItalic}"
                                                    Text="{Binding DataContext.PreviewText, RelativeSource={RelativeSource AncestorType=Window}}"
                                                    Size="{Binding DataContext.PreviewSize, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                   Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" ClipToBounds="True" />
+                                                   Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" ClipToBounds="True" Margin="0,0,12,0">
+                                  <local:FontPreview.OpacityMask>
+                                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                      <GradientStop Offset="0" Color="Black" /><GradientStop Offset="0.88" Color="Black" /><GradientStop Offset="1" Color="Transparent" />
+                                    </LinearGradientBrush>
+                                  </local:FontPreview.OpacityMask>
+                                </local:FontPreview>
+                                <TextBlock Grid.Column="4" Text="{Binding Format}" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                <TextBlock Grid.Column="5" Text="{Binding Foundry}" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                <TextBlock Grid.Column="6" Text="{Binding Library}" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                <Button x:Name="Open" Grid.Column="7" Style="{StaticResource RowArrowButton}" Click="OnFamilyHeaderOpen" Visibility="Hidden"
+                                        ToolTip="Open the family page: every style, its details and glyphs" AutomationProperties.Name="Open family page" />
                               </Grid>
                             </Border>
                             <ItemsPresenter x:Name="Rows" Visibility="Collapsed" />
@@ -391,11 +472,13 @@
                               <Setter TargetName="Rows" Property="Visibility" Value="Visible" />
                             </DataTrigger>
                             <Trigger SourceName="Hd" Property="IsMouseOver" Value="True">
-                              <Setter TargetName="Hd" Property="Background" Value="{DynamicResource ControlHoverBrush}" />
+                              <Setter TargetName="Hd" Property="Background" Value="{DynamicResource ControlBrush}" />
+                              <Setter TargetName="Open" Property="Visibility" Value="Visible" />
                             </Trigger>
                             <DataTrigger Binding="{Binding Name.IsSelected}" Value="True">
                               <Setter TargetName="Hd" Property="Background" Value="{DynamicResource SelectedBrush}" />
                               <Setter TargetName="Hd" Property="BorderBrush" Value="{DynamicResource PanelBorderBrush}" />
+                              <Setter TargetName="Open" Property="Visibility" Value="Visible" />
                             </DataTrigger>
                           </ControlTemplate.Triggers>
                         </ControlTemplate>
@@ -405,64 +488,54 @@
                 </GroupStyle.ContainerStyle>
               </GroupStyle>
             </ListView.GroupStyle>
-            <ListView.View>
-              <GridView AllowsColumnReorder="False">
-                <GridViewColumn Width="34">
-                  <GridViewColumn.CellTemplate>
-                    <DataTemplate>
-                      <TextBlock FontFamily="{StaticResource Icons}" FontSize="13" Text="{Binding StatusGlyph}" Foreground="{Binding StatusBrush}"
-                                 ToolTip="{Binding StatusText}" HorizontalAlignment="Center" />
-                    </DataTemplate>
-                  </GridViewColumn.CellTemplate>
-                </GridViewColumn>
-                <GridViewColumn Width="30">
-                  <GridViewColumn.CellTemplate>
-                    <DataTemplate>
-                      <TextBlock FontFamily="{StaticResource Icons}" FontSize="13" Text="{Binding StarGlyph}" Foreground="{Binding StarBrush}" HorizontalAlignment="Center" />
-                    </DataTemplate>
-                  </GridViewColumn.CellTemplate>
-                </GridViewColumn>
-                <GridViewColumn Header="NAME" Width="230">
-                  <GridViewColumn.CellTemplate>
-                    <DataTemplate><TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" /></DataTemplate>
-                  </GridViewColumn.CellTemplate>
-                </GridViewColumn>
-                <GridViewColumn Header="PREVIEW" Width="430">
-                  <GridViewColumn.CellTemplate>
-                    <DataTemplate>
-                      <local:FontPreview FilePath="{Binding FilePath}" FaceIndex="{Binding FaceIndex}" FallbackText="{Binding PreviewFallback}"
-                                         GdiSource="{Binding GdiSource}" GdiFamily="{Binding GdiFamily}" GdiWeight="{Binding GdiWeight}" GdiItalic="{Binding GdiItalic}"
-                                         Text="{Binding DataContext.PreviewText, RelativeSource={RelativeSource AncestorType=Window}}"
-                                         Size="{Binding DataContext.PreviewSize, RelativeSource={RelativeSource AncestorType=Window}}"
-                                         Foreground="{DynamicResource TextBrush}" Margin="0,2" />
-                    </DataTemplate>
-                  </GridViewColumn.CellTemplate>
-                </GridViewColumn>
-                <GridViewColumn Header="TYPE" Width="120">
-                  <GridViewColumn.CellTemplate>
-                    <DataTemplate><TextBlock Text="{Binding Format}" Foreground="{DynamicResource MutedBrush}" /></DataTemplate>
-                  </GridViewColumn.CellTemplate>
-                </GridViewColumn>
-                <GridViewColumn Header="FOUNDRY" Width="140">
-                  <GridViewColumn.CellTemplate>
-                    <DataTemplate><TextBlock Text="{Binding Foundry}" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" /></DataTemplate>
-                  </GridViewColumn.CellTemplate>
-                </GridViewColumn>
-                <GridViewColumn Header="VERSION" Width="70">
-                  <GridViewColumn.CellTemplate>
-                    <DataTemplate><TextBlock Text="{Binding Version}" Foreground="{DynamicResource MutedBrush}" /></DataTemplate>
-                  </GridViewColumn.CellTemplate>
-                </GridViewColumn>
-                <GridViewColumn Header="LIBRARY" Width="120">
-                  <GridViewColumn.CellTemplate>
-                    <DataTemplate><TextBlock Text="{Binding Library}" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" /></DataTemplate>
-                  </GridViewColumn.CellTemplate>
-                </GridViewColumn>
-              </GridView>
-            </ListView.View>
+            <ListView.ItemTemplate>
+              <DataTemplate>
+                <Grid MinHeight="30">
+                                    <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="26" />
+                    <ColumnDefinition Width="22" />
+                    <ColumnDefinition Width="{Binding DataContext.NameColumnWidth, RelativeSource={RelativeSource AncestorType=Window}}" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="{Binding DataContext.TypeColumnWidth, RelativeSource={RelativeSource AncestorType=Window}}" />
+                    <ColumnDefinition Width="{Binding DataContext.FoundryColumnWidth, RelativeSource={RelativeSource AncestorType=Window}}" />
+                    <ColumnDefinition Width="{Binding DataContext.LibraryColumnWidth, RelativeSource={RelativeSource AncestorType=Window}}" />
+                    <ColumnDefinition Width="40" />
+                  </Grid.ColumnDefinitions>
+                  <Ellipse Grid.Column="1" Width="10" Height="10" StrokeThickness="1.5" Fill="{Binding DotFill}" Stroke="{Binding DotStroke}"
+                           ToolTip="{Binding StatusText}" VerticalAlignment="Center" HorizontalAlignment="Center" />
+                  <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="{Binding NameMargin}" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"
+                               MaxWidth="{Binding DataContext.NameTextMaxWidth, RelativeSource={RelativeSource AncestorType=Window}}" />
+                    <TextBlock Text="&#xE735;" FontFamily="{StaticResource Icons}" FontSize="11" Margin="6,0,0,0" VerticalAlignment="Center"
+                               Foreground="{DynamicResource AccentInkBrush}" Visibility="{Binding FavoriteVisibility}" ToolTip="Favourite" />
+                  </StackPanel>
+                  <local:FontPreview Grid.Column="3" FilePath="{Binding FilePath}" FaceIndex="{Binding FaceIndex}" FallbackText="{Binding PreviewFallback}"
+                                     GdiSource="{Binding GdiSource}" GdiFamily="{Binding GdiFamily}" GdiWeight="{Binding GdiWeight}" GdiItalic="{Binding GdiItalic}"
+                                     Text="{Binding DataContext.PreviewText, RelativeSource={RelativeSource AncestorType=Window}}"
+                                     Size="{Binding DataContext.PreviewSize, RelativeSource={RelativeSource AncestorType=Window}}"
+                                     Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" ClipToBounds="True" Margin="0,2,12,2">
+                    <local:FontPreview.OpacityMask>
+                      <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                        <GradientStop Offset="0" Color="Black" /><GradientStop Offset="0.88" Color="Black" /><GradientStop Offset="1" Color="Transparent" />
+                      </LinearGradientBrush>
+                    </local:FontPreview.OpacityMask>
+                  </local:FontPreview>
+                  <TextBlock Grid.Column="4" Text="{Binding Format}" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,8,0" />
+                  <TextBlock Grid.Column="5" Text="{Binding Foundry}" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,8,0" />
+                  <TextBlock Grid.Column="6" Text="{Binding Library}" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,8,0" />
+                  <Button x:Name="Open" Grid.Column="7" Style="{StaticResource RowArrowButton}" Click="OnRowOpenFamily" Visibility="Hidden"
+                          ToolTip="Open this font's family page" AutomationProperties.Name="Open family page" />
+                </Grid>
+                <DataTemplate.Triggers>
+                  <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=ListViewItem}}" Value="True">
+                    <Setter TargetName="Open" Property="Visibility" Value="Visible" />
+                  </DataTrigger>
+                </DataTemplate.Triggers>
+              </DataTemplate>
+            </ListView.ItemTemplate>
           </ListView>
 
-          <ListView x:Name="GoogleList" Grid.Row="1" Visibility="Collapsed" SelectionMode="Extended" MouseDoubleClick="OnGoogleDownload"
+          <ListView x:Name="GoogleList" Grid.Row="1" Grid.RowSpan="2" Visibility="Collapsed" SelectionMode="Extended" MouseDoubleClick="OnGoogleDownload"
                     VirtualizingPanel.IsVirtualizing="True" AutomationProperties.Name="Google Fonts families">
             <ListView.View>
               <GridView AllowsColumnReorder="False">
@@ -480,7 +553,7 @@
             </ListView.View>
           </ListView>
 
-          <StackPanel x:Name="EmptyState" Grid.Row="1" VerticalAlignment="Center" HorizontalAlignment="Center" Visibility="Collapsed" MaxWidth="420">
+          <StackPanel x:Name="EmptyState" Grid.Row="2" VerticalAlignment="Center" HorizontalAlignment="Center" Visibility="Collapsed" MaxWidth="420">
             <TextBlock x:Name="EmptyTitle" FontSize="16" FontWeight="SemiBold" TextAlignment="Center" TextWrapping="Wrap" />
             <TextBlock x:Name="EmptyBody" Foreground="{DynamicResource MutedBrush}" TextAlignment="Center" TextWrapping="Wrap" Margin="0,6,0,0" />
           </StackPanel>
@@ -491,57 +564,105 @@
       <!-- Details -->
       <Border x:Name="DetailsPanel" Grid.Column="4" Style="{StaticResource GlassPanel}">
         <ScrollViewer VerticalScrollBarVisibility="Auto">
-          <StackPanel x:Name="Details" Margin="16,14">
-            <TextBlock x:Name="DetailTitle" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" Text="No font selected" />
-            <TextBlock x:Name="DetailStatus" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,3,0,10" />
-            <Button x:Name="DetailFamilyLink" Style="{StaticResource LinkButton}" HorizontalAlignment="Left" Margin="0,-4,0,12" Visibility="Collapsed"
-                    Click="OnDetailFamilyLink" ToolTip="Open the family page: every style, its details and glyphs" />
+          <!-- Says something useful for one font, one family, or a mixed selection. -->
+          <StackPanel x:Name="Details" Margin="18,16,18,20">
+            <TextBlock x:Name="DetailKind" Style="{StaticResource SectionLabel}" Visibility="Collapsed" />
+            <TextBlock x:Name="DetailTitle" FontSize="19" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,4,0,2" Text="Nothing selected" />
+            <TextBlock x:Name="DetailStatus" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Text="Select a font or a family to see its details." />
             <StackPanel x:Name="DetailBody" Visibility="Collapsed">
-              <local:FontPreview x:Name="DetailPreview" Size="40" Wrap="True" Margin="0,2,0,12" Foreground="{DynamicResource TextBrush}" />
-              <ItemsControl x:Name="Waterfall" Margin="0,0,0,12">
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate>
-                    <DockPanel Margin="0,1">
-                      <TextBlock DockPanel.Dock="Left" Width="24" Text="{Binding Size}" Foreground="{DynamicResource FaintBrush}" FontSize="10" VerticalAlignment="Center" />
-                      <local:FontPreview FilePath="{Binding FilePath}" FaceIndex="{Binding FaceIndex}" Text="{Binding Text}" Size="{Binding Size}"
-                                         GdiSource="{Binding GdiSource}" GdiFamily="{Binding GdiFamily}" GdiWeight="{Binding GdiWeight}" GdiItalic="{Binding GdiItalic}"
-                                         Foreground="{DynamicResource TextBrush}" />
-                    </DockPanel>
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
-              <Border Height="1" Background="{DynamicResource HairlineBrush}" Margin="0,2,0,10" />
+              <Border x:Name="DetailSample" Margin="0,14,0,0" CornerRadius="12" Background="{DynamicResource WellBrush}" BorderBrush="{DynamicResource HairlineBrush}"
+                      BorderThickness="1" Padding="16,14,16,14" ClipToBounds="True">
+                <StackPanel>
+                  <local:FontPreview x:Name="DetailGlyphs" Size="44" Text="Aa Gg" Foreground="{DynamicResource TextBrush}" />
+                  <local:FontPreview x:Name="DetailPreview" Size="18" Wrap="True" Margin="0,8,0,0" Foreground="{DynamicResource TextBrush}" />
+                </StackPanel>
+              </Border>
+
+              <!-- How much of the selection is active. -->
+              <Grid Margin="0,16,0,0" Height="6">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition x:Name="DetailActiveColumn" Width="0*" />
+                  <ColumnDefinition x:Name="DetailInactiveColumn" Width="1*" />
+                </Grid.ColumnDefinitions>
+                <Border Grid.ColumnSpan="2" CornerRadius="3" Background="{DynamicResource ControlBrush}" />
+                <Border CornerRadius="3" Background="{DynamicResource AccentInkBrush}" />
+              </Grid>
+              <DockPanel Margin="0,7,0,0">
+                <TextBlock x:Name="DetailInactiveText" DockPanel.Dock="Right" Foreground="{DynamicResource MutedBrush}" FontSize="12" TextTrimming="CharacterEllipsis" />
+                <TextBlock FontSize="12" Foreground="{DynamicResource MutedBrush}">
+                  <Run Text="&#x25CF;" Foreground="{DynamicResource AccentInkBrush}" /><Run x:Name="DetailActiveText" />
+                </TextBlock>
+              </DockPanel>
+
+              <Grid Margin="0,14,0,0">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="8" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                <Button x:Name="DetailActivate" Style="{StaticResource PrimaryButton}" Height="34" Click="OnDetailActivate" />
+                <Button x:Name="DetailDeactivate" Grid.Column="2" Height="34" Content="Deactivate" Click="OnDeactivate" />
+              </Grid>
+              <TextBlock x:Name="DetailControlNote" Foreground="{DynamicResource MutedBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,8,0,0" Visibility="Collapsed" />
+              <Button x:Name="DetailFamilyLink" Height="34" Margin="0,10,0,0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                      Background="Transparent" Click="OnDetailFamilyLink" ToolTip="Open the family page: every style, its details and glyphs">
+                <StackPanel Orientation="Horizontal">
+                  <TextBlock Text="Open family page" />
+                  <TextBlock FontFamily="{StaticResource Icons}" FontSize="12" Text="&#xE72A;" Margin="8,1,0,0" VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
+
+              <TextBlock Text="DETAILS" Style="{StaticResource SectionLabel}" Margin="0,22,0,8" />
               <ItemsControl x:Name="DetailFacts">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate>
-                    <Grid Margin="0,3">
-                      <Grid.ColumnDefinitions><ColumnDefinition Width="104" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                      <TextBlock Text="{Binding Key}" Foreground="{DynamicResource MutedBrush}" />
+                    <Grid Margin="0,0,0,8">
+                      <Grid.ColumnDefinitions><ColumnDefinition Width="96" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                      <TextBlock Text="{Binding Key}" Foreground="{DynamicResource MutedBrush}" Margin="0,0,10,0" TextWrapping="Wrap" />
                       <TextBlock Grid.Column="1" Text="{Binding Value}" TextWrapping="Wrap" />
                     </Grid>
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
-              <TextBlock Text="TAGS" Style="{StaticResource SectionLabel}" Margin="0,16,0,6" />
-              <ItemsControl x:Name="DetailTags">
-                <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate>
-                    <Border Style="{StaticResource Chip}" Padding="9,2,3,2">
-                      <StackPanel Orientation="Horizontal">
-                        <TextBlock Text="{Binding}" VerticalAlignment="Center" />
-                        <Button Style="{StaticResource IconButton}" Width="20" Height="20" Margin="3,0,0,0" Tag="{Binding}" Click="OnRemoveTag" ToolTip="Remove tag" AutomationProperties.Name="Remove tag">
-                          <TextBlock FontFamily="{StaticResource Icons}" FontSize="9" Text="&#xE711;" />
-                        </Button>
-                      </StackPanel>
-                    </Border>
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
-              <TextBox x:Name="NewTagBox" KeyDown="OnNewTagKeyDown" ToolTip="Type a tag and press Enter" AutomationProperties.Name="Add tag" />
-              <TextBlock Text="NOTES" Style="{StaticResource SectionLabel}" Margin="0,16,0,6" />
-              <TextBox x:Name="CommentBox" AcceptsReturn="True" TextWrapping="Wrap" Height="Auto" MinHeight="64" Padding="8,6" VerticalContentAlignment="Top"
-                       LostFocus="OnCommentLostFocus" AutomationProperties.Name="Notes" />
+
+              <TextBlock Text="TAGS" Style="{StaticResource SectionLabel}" Margin="0,14,0,8" />
+              <WrapPanel>
+                <ItemsControl x:Name="DetailTags">
+                  <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <Border Style="{StaticResource Chip}" Padding="10,2,3,2" Margin="0,0,6,6">
+                        <StackPanel Orientation="Horizontal">
+                          <TextBlock Text="{Binding}" FontSize="12" VerticalAlignment="Center" />
+                          <Button Style="{StaticResource IconButton}" Width="20" Height="20" Margin="3,0,0,0" Tag="{Binding}" Click="OnRemoveTag" ToolTip="Remove tag" AutomationProperties.Name="Remove tag">
+                            <TextBlock FontFamily="{StaticResource Icons}" FontSize="8" Text="&#xE711;" />
+                          </Button>
+                        </StackPanel>
+                      </Border>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <Button x:Name="AddTagButton" Click="OnShowNewTag" Margin="0,0,6,6" Cursor="Hand" ToolTip="Tag the selected fonts" AutomationProperties.Name="Add tag">
+                  <Button.Template>
+                    <ControlTemplate TargetType="Button">
+                      <Grid Height="26">
+                        <Rectangle x:Name="Edge" RadiusX="13" RadiusY="13" Stroke="{DynamicResource OutlineStrongBrush}" StrokeDashArray="3 2" StrokeThickness="1" Fill="Transparent" />
+                        <TextBlock x:Name="Label" Text="+ Add tag" FontSize="12" Margin="11,0" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" />
+                      </Grid>
+                      <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                          <Setter TargetName="Label" Property="Foreground" Value="{DynamicResource TextBrush}" />
+                          <Setter TargetName="Edge" Property="Stroke" Value="{DynamicResource TextBrush}" />
+                        </Trigger>
+                      </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                  </Button.Template>
+                </Button>
+              </WrapPanel>
+              <TextBox x:Name="NewTagBox" KeyDown="OnNewTagKeyDown" LostFocus="OnNewTagLostFocus" Visibility="Collapsed" Margin="0,2,0,0"
+                       ToolTip="Type a tag and press Enter" AutomationProperties.Name="New tag" />
+
+              <StackPanel x:Name="NotesSection">
+                <TextBlock Text="NOTES" Style="{StaticResource SectionLabel}" Margin="0,16,0,8" />
+                <TextBox x:Name="CommentBox" AcceptsReturn="True" TextWrapping="Wrap" Height="Auto" MinHeight="64" Padding="8,6" VerticalContentAlignment="Top"
+                         LostFocus="OnCommentLostFocus" AutomationProperties.Name="Notes" />
+              </StackPanel>
             </StackPanel>
           </StackPanel>
         </ScrollViewer>
@@ -723,7 +844,8 @@
     </Grid>
 
     <!-- Status bar -->
-    <DockPanel Grid.Row="3" Margin="16,0,16,0" VerticalAlignment="Center">
+    <DockPanel Grid.Row="3" Margin="18,0,18,0" VerticalAlignment="Center">
+      <TextBlock DockPanel.Dock="Right" Text="Ctrl+F search · Ctrl+I details · Esc clear" Foreground="{DynamicResource FaintBrush}" FontSize="12" Margin="16,0,0,0" VerticalAlignment="Center" />
       <ProgressBar x:Name="Progress" DockPanel.Dock="Right" Width="160" Visibility="Collapsed" Margin="12,0,0,0" VerticalAlignment="Center" />
       <TextBlock x:Name="StatusText" Foreground="{DynamicResource MutedBrush}" FontSize="12" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
     </DockPanel>

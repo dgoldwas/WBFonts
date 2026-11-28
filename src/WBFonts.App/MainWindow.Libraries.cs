@@ -219,7 +219,7 @@ public partial class MainWindow
 
     private void ShowCatalogueName()
     {
-        CatalogueText.Text = "· " + _engine.CatalogueName;
+        CatalogueText.Text = _engine.CatalogueName + " ·";
         CatalogueText.ToolTip = _engine.CataloguePath;
         Title = "WBFonts — " + _engine.CatalogueName;
     }

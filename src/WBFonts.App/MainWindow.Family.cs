@@ -73,7 +73,8 @@ public partial class MainWindow
 
     private void OnDetailFamilyLink(object sender, RoutedEventArgs e)
     {
-        if (Selected is [var face]) OpenFamily(FamilyFacesInList(face), face);
+        var sel = Selected;
+        if (sel.Count > 0) OpenFamily(FamilyFacesInList(sel[0]), sel.Count == 1 ? sel[0] : null);
     }
 
     private void OnViewFamilyMenu(object sender, RoutedEventArgs e)

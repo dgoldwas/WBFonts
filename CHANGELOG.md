@@ -1,6 +1,16 @@
 # Changelog
 
-## Unreleased
+## 2026.11.27.6 — 2026-11-27
+
+### Changed
+
+- **A new main window.** The toolbar row is gone, and the window follows the "WBFonts UI refresh" design:
+  - The search box sits in the middle of the title bar, with the field picker, a Ctrl F hint and the clear button. The library database's name and the counts are on the right, with the active count in the accent colour.
+  - Above the list, an action bar shows how many fonts are selected and has Activate, Keep active, Deactivate and a **…** button that opens the same menu as right-clicking. The preview text and size are on its right. When the list is narrow, the preview controls move to their own line and Keep active and Deactivate become icon buttons.
+  - The list never scrolls sideways. The preview takes the room that is left, and the Library, Foundry and Type columns drop out as the list narrows.
+  - Each row has a state dot: hollow when not active, filled when active, and half filled for a family with only some styles active. A favourite shows a star after its name, and family rows show their style and active counts under the name. An arrow at the end of a row opens the family page.
+  - The details panel was redesigned. It shows a sample, how much of the selection is active, Activate and Deactivate buttons, **Open family page**, the details, and tags with **+ Add tag**. It has separate layouts for one font, a whole family, and a mixed selection. Tags shown for several fonts are the ones they all share.
+  - **Add fonts** moved to the bottom of the sidebar, and the status bar lists the main shortcuts.
 
 ### Added
 
