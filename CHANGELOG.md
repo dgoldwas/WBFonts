@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026.11.28.9 — 2026-11-28
+
+### Added
+
+- **Group by family in Search folder for fonts.** Tick **Group by family** to see one row per family in each folder, with a preview of its regular style, how many styles were found, the folder, its formats and how much of it WBFonts already has ("3 of 8 not in WBFonts"). A family found in two places, such as an OTF and a TTF copy, shows once for each folder. Click the arrow (or press Right and Left) to list its styles and files. Selecting a family and pressing **Add** adds all of its styles. The choice is remembered.
+
 ## 2026.11.28.8 — 2026-11-28
 
 ### Added

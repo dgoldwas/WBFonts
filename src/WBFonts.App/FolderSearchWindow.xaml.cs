@@ -4,6 +4,7 @@ using System.ComponentModel;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -70,12 +71,91 @@ public sealed class FoundFont(FontFaceInfo face, string root) : INotifyPropertyC
 }
 
 /// <summary>
+/// The faces of one family found in one folder. The same family in two folders (an OTF and a TTF copy, say) is two
+/// of these, so each copy can be seen and added on its own.
+/// </summary>
+public sealed class FoundFamily : INotifyPropertyChanged
+{
+    private static Brush Themed(string key) => (Brush)Application.Current.Resources[key];
+
+    public FoundFamily(string family, string folder, string root)
+    {
+        Family = family;
+        Folder = folder;
+        string relative = Path.GetRelativePath(root, folder);
+        RelativeFolder = relative == "." ? Path.GetFileName(folder.TrimEnd(Path.DirectorySeparatorChar)) is { Length: > 0 } name ? name : folder : relative;
+    }
+
+    /// <summary>The key a face is grouped under: its family, case-insensitively, and the folder its file is in.</summary>
+    public static (string Family, string Folder) KeyOf(FoundFont f) =>
+        (FamilyOf(f).ToLowerInvariant(), (Path.GetDirectoryName(f.FilePath) ?? "").ToLowerInvariant());
+
+    public static string FamilyOf(FoundFont f) => f.Face.Family.Length > 0 ? f.Face.Family : f.Name;
+
+    public string Family { get; }
+    public string Folder { get; }
+    public string RelativeFolder { get; }
+    public List<FoundFont> Faces { get; private set; } = new();
+    public string SearchText { get; private set; } = "";
+
+    /// <summary>The face that stands for the family in the preview: the one nearest Regular.</summary>
+    public FoundFont Representative { get; private set; } = null!;
+    public string FilePath => Representative.FilePath;
+    public int FaceIndex => Representative.FaceIndex;
+    public string GdiSource => Representative.GdiSource;
+    public string GdiFamily => Representative.GdiFamily;
+    public int Weight => Representative.Weight;
+    public bool IsItalic => Representative.IsItalic;
+    public string PreviewText => Family;
+
+    public string Detail => (Faces.Count == 1 ? "1 style" : $"{Faces.Count:N0} styles") + " · " + RelativeFolder;
+    public string Format { get; private set; } = "";
+    public int NewCount { get; private set; }
+    public bool AllKnown => NewCount == 0 && Faces.All(f => f.Known == KnownState.InCatalogue);
+    public string KnownText { get; private set; } = "";
+    public Brush KnownBrush => AllKnown ? Themed("FaintBrush") : NewCount == Faces.Count ? Themed("GoodBrush") : Themed("CautionBrush");
+
+    private bool _expanded;
+    public bool IsExpanded
+    {
+        get => _expanded;
+        set { if (_expanded == value) return; _expanded = value; Changed(nameof(IsExpanded)); }
+    }
+
+    public void Add(FoundFont f) => Faces.Add(f);
+
+    /// <summary>Recomputes everything shown for the family after faces were added or their catalogue state changed.</summary>
+    public void Refresh()
+    {
+        Faces = Faces.OrderBy(f => f.Face.Width).ThenBy(f => f.Face.Weight).ThenBy(f => f.Face.IsItalic)
+            .ThenBy(f => f.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(f => f.FilePath, StringComparer.OrdinalIgnoreCase).ToList();
+        Representative = Faces.OrderBy(f => Math.Abs(f.Face.Width - 5)).ThenBy(f => f.IsItalic).ThenBy(f => Math.Abs(f.Weight - 400)).First();
+        SearchText = string.Join(' ', Faces.Select(f => f.SearchText).Distinct());
+        Format = string.Join(", ", Faces.Select(f => f.Format).Where(s => s.Length > 0).Distinct());
+        NewCount = Faces.Count(f => f.Known == KnownState.New);
+        int inCatalogue = Faces.Count(f => f.Known == KnownState.InCatalogue);
+        KnownText = inCatalogue == Faces.Count ? Faces[0].KnownText
+            : NewCount == Faces.Count ? "Not in WBFonts"
+            : NewCount > 0 ? $"{NewCount:N0} of {Faces.Count:N0} not in WBFonts"
+            : inCatalogue == 0 ? "Another version in WBFonts"
+            : $"{inCatalogue:N0} of {Faces.Count:N0} in WBFonts";
+        foreach (string p in new[] { nameof(Faces), nameof(Representative), nameof(FilePath), nameof(FaceIndex), nameof(GdiSource), nameof(GdiFamily),
+                     nameof(Weight), nameof(IsItalic), nameof(Detail), nameof(Format), nameof(KnownText), nameof(KnownBrush) })
+            Changed(p);
+    }
+
+    private void Changed(string name) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+    public event PropertyChangedEventHandler? PropertyChanged;
+}
+
+/// <summary>
 /// Tools › Search folder for fonts: reads every font file under a folder (a font archive, say) without cataloguing
 /// anything, shows which ones WBFonts already has, lets you search and preview them, and adds the ones you pick.
 /// </summary>
 public partial class FolderSearchWindow : Window
 {
     private const string LastFolderKey = "folderSearch.lastFolder";
+    private const string GroupKey = "folderSearch.groupByFamily";
 
     /// <summary>Adds files to a library (and optionally a set) and says whether the import ran.</summary>
     public delegate Task<bool> ImportHandler(long libraryId, IReadOnlyList<string> files, long? setId);
@@ -84,6 +164,8 @@ public partial class FolderSearchWindow : Window
     private readonly Database _db;
     private readonly ImportHandler _import;
     private ObservableCollection<FoundFont> _found = new();
+    private ObservableCollection<FoundFamily> _families = new();
+    private Dictionary<(string Family, string Folder), FoundFamily> _familyByKey = new();
     private ICollectionView _view;
     private readonly ConcurrentQueue<FoundFont> _incoming = new();
     private readonly DispatcherTimer _drain, _filterDelay;
@@ -102,9 +184,8 @@ public partial class FolderSearchWindow : Window
         _import = import;
         InitializeComponent();
         WindowFrame.Attach(this, Root, null, MaximizeButton, CloseButton, 52);
-        _view = CollectionViewSource.GetDefaultView(_found);
-        _view.Filter = Matches;
-        Results.ItemsSource = _view;
+        GroupBox.IsChecked = db.GetSetting(GroupKey) == "1";
+        _view = MakeView();
         _drain = new DispatcherTimer(TimeSpan.FromMilliseconds(200), DispatcherPriority.Background, (_, _) => Drain(), Dispatcher) { IsEnabled = false };
         _filterDelay = new DispatcherTimer(TimeSpan.FromMilliseconds(180), DispatcherPriority.Input, (_, _) => { _filterDelay!.Stop(); ApplyFilter(); }, Dispatcher) { IsEnabled = false };
 
@@ -120,7 +201,15 @@ public partial class FolderSearchWindow : Window
         CommandBindings.Add(new CommandBinding(ApplicationCommands.SelectAll, (_, _) => Results.SelectAll()));
         InputBindings.Add(new KeyBinding(ApplicationCommands.Find, Key.F, ModifierKeys.Control));
         CommandBindings.Add(new CommandBinding(ApplicationCommands.Find, (_, _) => { FilterBox.Focus(); FilterBox.SelectAll(); }));
-        Results.PreviewKeyDown += (_, e) => { if (e.Key == Key.Enter && AddButton.IsEnabled) { OnAdd(this, e); e.Handled = true; } };
+        Results.PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Enter && AddButton.IsEnabled) { OnAdd(this, e); e.Handled = true; }
+            else if (e.Key is Key.Right or Key.Left && (e.OriginalSource as FrameworkElement)?.DataContext is FoundFamily family)
+            {
+                family.IsExpanded = e.Key == Key.Right;
+                e.Handled = true;
+            }
+        };
         Closed += (_, _) => _scan?.Cancel();
         Loaded += (_, _) => (FolderBox.Text.Length > 0 ? FilterBox : FolderBox).Focus();
         LoadCatalogue();
@@ -167,9 +256,9 @@ public partial class FolderSearchWindow : Window
         var cancel = _scan = new CancellationTokenSource();
         _root = folder;
         _found = new ObservableCollection<FoundFont>();
-        _view = CollectionViewSource.GetDefaultView(_found);
-        _view.Filter = Matches;
-        Results.ItemsSource = _view;
+        _families = new ObservableCollection<FoundFamily>();
+        _familyByKey = new Dictionary<(string Family, string Folder), FoundFamily>();
+        _view = MakeView();
         while (_incoming.TryDequeue(out _)) { }
         _total = _read = _unreadable = 0;
         LoadCatalogue();
@@ -225,12 +314,27 @@ public partial class FolderSearchWindow : Window
     private void Drain()
     {
         int n = 0;
+        var touched = new HashSet<FoundFamily>();
         while (n < 2000 && _incoming.TryDequeue(out var font))
         {
             MarkKnown(font);
             _found.Add(font);
+            var key = FoundFamily.KeyOf(font);
+            if (!_familyByKey.TryGetValue(key, out var family))
+            {
+                family = _familyByKey[key] = new FoundFamily(FoundFamily.FamilyOf(font), Path.GetDirectoryName(font.FilePath) ?? _root, _root);
+                family.Add(font);
+                family.Refresh();
+                _families.Add(family);
+            }
+            else
+            {
+                family.Add(font);
+                touched.Add(family);
+            }
             n++;
         }
+        foreach (var family in touched) family.Refresh();
         if (_scan is not null && _total > 0)
         {
             Progress.Value = _read;
@@ -245,9 +349,29 @@ public partial class FolderSearchWindow : Window
             .ThenBy(f => f.Face.Weight).ThenBy(f => f.Face.IsItalic).ThenBy(f => f.Name, StringComparer.CurrentCultureIgnoreCase)
             .ThenBy(f => f.FilePath, StringComparer.OrdinalIgnoreCase).ToList();
         _found = new ObservableCollection<FoundFont>(sorted);
-        _view = CollectionViewSource.GetDefaultView(_found);
-        _view.Filter = Matches;
-        Results.ItemsSource = _view;
+        _families = new ObservableCollection<FoundFamily>(_families
+            .OrderBy(f => f.Family, StringComparer.CurrentCultureIgnoreCase).ThenBy(f => f.Folder, StringComparer.CurrentCultureIgnoreCase));
+        _view = MakeView();
+        UpdateCounts();
+    }
+
+    private bool Grouped => GroupBox.IsChecked == true;
+
+    /// <summary>Shows the faces, or the families when grouping, through a filtered view.</summary>
+    private ICollectionView MakeView()
+    {
+        var view = CollectionViewSource.GetDefaultView(Grouped ? _families : _found);
+        view.Filter = Matches;
+        Results.ItemsSource = view;
+        NameHeader.Text = Grouped ? "Family · folder" : "Font · file";
+        return view;
+    }
+
+    private void OnGroupChanged(object sender, RoutedEventArgs e)
+    {
+        if (!IsLoaded) return;
+        _db.SetSetting(GroupKey, Grouped ? "1" : "0");
+        _view = MakeView();
         UpdateCounts();
     }
 
@@ -280,9 +404,20 @@ public partial class FolderSearchWindow : Window
 
     private bool Matches(object o)
     {
-        if (o is not FoundFont f) return false;
-        if (HideKnownBox.IsChecked == true && f.Known == KnownState.InCatalogue) return false;
-        foreach (string term in _terms) if (!f.SearchText.Contains(term, StringComparison.Ordinal)) return false;
+        bool hideKnown = HideKnownBox.IsChecked == true;
+        string text;
+        if (o is FoundFont f)
+        {
+            if (hideKnown && f.Known == KnownState.InCatalogue) return false;
+            text = f.SearchText;
+        }
+        else if (o is FoundFamily family)
+        {
+            if (hideKnown && family.AllKnown) return false;
+            text = family.SearchText;
+        }
+        else return false;
+        foreach (string term in _terms) if (!text.Contains(term, StringComparison.Ordinal)) return false;
         return true;
     }
 
@@ -321,7 +456,9 @@ public partial class FolderSearchWindow : Window
     {
         int shown = _view.Cast<object>().Count();
         int total = _found.Count, fresh = _found.Count(f => f.Known != KnownState.InCatalogue);
-        CountText.Text = total == 0 ? "" : $"{total:N0} fonts found · {fresh:N0} not in WBFonts" + (shown != total ? $" · {shown:N0} shown" : "");
+        string families = Grouped && total > 0 ? $" in {_families.Count:N0} families" : "";
+        int all = Grouped ? _families.Count : total;
+        CountText.Text = total == 0 ? "" : $"{total:N0} fonts found{families} · {fresh:N0} not in WBFonts" + (shown != all ? $" · {shown:N0} shown" : "");
         EmptyText.Visibility = shown > 0 ? Visibility.Collapsed : Visibility.Visible;
         if (total > 0 && shown == 0)
             EmptyText.Text = _terms.Length > 0 ? "No fonts found match that search." : "Every font in this folder is already in WBFonts.";
@@ -356,13 +493,19 @@ public partial class FolderSearchWindow : Window
 
     private void OnSelectionChanged(object sender, SelectionChangedEventArgs e) => UpdateAddButton();
 
-    private List<FoundFont> Selected() => Results.SelectedItems.Cast<FoundFont>().ToList();
+    /// <summary>The selected faces; a selected family stands for all of its faces.</summary>
+    private List<FoundFont> Selected() => Results.SelectedItems.Cast<object>()
+        .SelectMany(o => o switch { FoundFamily family => family.Faces, FoundFont f => new[] { f }, _ => Enumerable.Empty<FoundFont>() })
+        .ToList();
 
     private void UpdateAddButton()
     {
         var selected = Selected();
         AddButton.IsEnabled = selected.Count > 0 && SelectedLibrary is not null && !_adding;
-        AddButton.Content = selected.Count switch { 0 => "Add selected", 1 => "Add 1 font", int n => $"Add {n:N0} fonts" };
+        int families = Grouped ? Results.SelectedItems.Count : 0;
+        AddButton.Content = selected.Count == 0 ? "Add selected"
+            : families > 0 ? (families == 1 ? "Add 1 family" : $"Add {families:N0} families")
+            : selected.Count == 1 ? "Add 1 font" : $"Add {selected.Count:N0} fonts";
     }
 
     private bool _adding;
@@ -389,6 +532,7 @@ public partial class FolderSearchWindow : Window
 
         LoadCatalogue();
         foreach (var f in _found) MarkKnown(f);
+        foreach (var family in _families) family.Refresh();
         int added = selected.Count(f => f.Known == KnownState.InCatalogue);
         StatusText.Text = $"Added {added:N0} of {selected.Count:N0} selected fonts to {library.Name}" +
                           (setId is not null ? $", set “{SelectedSetName}”." : ".");
@@ -401,12 +545,21 @@ public partial class FolderSearchWindow : Window
 
     private void OnShowInExplorer(object sender, RoutedEventArgs e)
     {
-        if (Results.SelectedItem is FoundFont f) Shell.RevealInExplorer(f.FilePath);
+        switch (Results.SelectedItem)
+        {
+            case FoundFont f: Shell.RevealInExplorer(f.FilePath); break;
+            case FoundFamily family: Shell.RevealInExplorer(family.FilePath); break;
+        }
     }
 
     private void OnResultDoubleClick(object sender, MouseButtonEventArgs e)
     {
-        if (FindAncestor<ListBoxItem>(e.OriginalSource as DependencyObject) is { DataContext: FoundFont f }) Shell.RevealInExplorer(f.FilePath);
+        if (FindAncestor<ToggleButton>(e.OriginalSource as DependencyObject) is not null) return;
+        switch (FindAncestor<ListBoxItem>(e.OriginalSource as DependencyObject)?.DataContext)
+        {
+            case FoundFont f: Shell.RevealInExplorer(f.FilePath); break;
+            case FoundFamily family: Shell.RevealInExplorer(family.FilePath); break;
+        }
     }
 
     private void OnCopyPath(object sender, RoutedEventArgs e)

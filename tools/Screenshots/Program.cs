@@ -258,6 +258,16 @@ public static class Program
         await Wait(4000);
         await Save(search, output, "folder-search.png");
 
+        var group = Field<CheckBox>(search, "GroupBox");
+        group.IsChecked = true;
+        await Wait(1000);
+        if (Field<ListBox>(search, "Results").Items.OfType<FoundFamily>().FirstOrDefault(f => f.Faces.Count > 1) is { } family) family.IsExpanded = true;
+        await Wait(1500);
+        await Save(search, output, "folder-search-families.png");
+        Console.WriteLine("families: " + Field<TextBlock>(search, "CountText").Text);
+        group.IsChecked = false;
+        await Wait(1000);
+
         var results = Field<ListBox>(search, "Results");
         foreach (var f in results.Items.OfType<FoundFont>().Where(f => f.Known == KnownState.New).Take(2)) results.SelectedItems.Add(f);
         Call(search, "OnAdd", search, new RoutedEventArgs());
