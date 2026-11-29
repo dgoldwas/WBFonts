@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026.11.29.2 — 2026-11-29
+
+### Changed
+
+- **Settings is split into tabs:** **Appearance** (theme and accent), **Font folder** (where fonts are kept, and sharing with your other computers) and **Fonts** (starting at sign-in, copying added fonts, Google Fonts previews). The window is much shorter and keeps the same height as you switch tabs.
+
 ## 2026.11.29.1 — 2026-11-29
 
 ### Added

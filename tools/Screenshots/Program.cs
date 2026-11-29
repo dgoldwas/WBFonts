@@ -22,6 +22,7 @@ namespace WBFonts.Screenshots;
 ///   Screenshots correct-dialog DATAFOLDER OUTFOLDER  render the Correct details dialog
 ///   Screenshots google-previews DATAFOLDER OUTFOLDER  try the Google Fonts previews and the scroll bar
 ///   Screenshots duplicates DATAFOLDER OUTFOLDER  Duplicates, with a second copy of one family in another library
+///   Screenshots settings DATAFOLDER OUTFOLDER  Settings on each of its tabs
 ///   Screenshots similar DATAFOLDER OUTFOLDER  Find similar twice, its sidebar rows, the scroll reset and the 30-minute clearing
 /// </summary>
 public static class Program
@@ -37,8 +38,8 @@ public static class Program
         if (args[0] == "build-demo") return BuildDemo(data).GetAwaiter().GetResult();
         bool folderSearch = args[0] == "folder-search" && args.Length >= 4;
         bool correct = args[0] == "correct-dialog", google = args[0] == "google-previews", duplicates = args[0] == "duplicates", similar = args[0] == "similar";
-        bool sharing = args[0] == "sharing";
-        if (args[0] != "shoot" && !folderSearch && !correct && !google && !duplicates && !similar && !sharing || args.Length < 3) return 2;
+        bool sharing = args[0] == "sharing", settingsTabs = args[0] == "settings";
+        if (args[0] != "shoot" && !folderSearch && !correct && !google && !duplicates && !similar && !sharing && !settingsTabs || args.Length < 3) return 2;
 
         string output = Path.GetFullPath(args[2]);
         Directory.CreateDirectory(output);
@@ -55,6 +56,7 @@ public static class Program
                 else if (duplicates) await ShootDuplicates(app, data, output);
                 else if (similar) await ShootSimilar(app, data, output);
                 else if (sharing) await ShootSharing(app, data, output);
+                else if (settingsTabs) await ShootSettingsTabs(app, data, output);
                 else await Shoot(app, data, output);
             }
             catch (Exception ex) { Console.Error.WriteLine(ex); exit = 1; }
@@ -316,6 +318,25 @@ public static class Program
             () => Task.FromResult<WBFonts.Core.Sharing.SyncReport?>(engine.SyncNow())) { Owner = w };
         settings.Show();
         await Save(settings, output, "sharing-settings.png");
+        settings.Close();
+    }
+
+    /// <summary>Settings, once on each of its tabs.</summary>
+    static async Task ShootSettingsTabs(App.App app, string data, string output)
+    {
+        if (!app.OpenCatalogue(Path.Combine(data, CatalogueRegistry.DefaultFileName))) throw new InvalidOperationException("Could not open the catalogue");
+        var w = (MainWindow)Get(app, "_window")!;
+        await Wait(2000);
+        var engine = app.Engine!;
+        var settings = new SettingsWindow(engine.Database, engine.VaultFolder, null, engine.GooglePreviews, () => { }, engine.Sharing, _ => { },
+            () => Task.FromResult<WBFonts.Core.Sharing.SyncReport?>(null)) { Owner = w };
+        settings.Show();
+        foreach (var tab in new[] { "TabAppearance", "TabFolder", "TabFonts" })
+        {
+            Field<RadioButton>(settings, tab).IsChecked = true;
+            await Save(settings, output, $"settings-{tab}.png", 600);
+            Console.WriteLine($"{tab}: {settings.ActualWidth}x{settings.ActualHeight}");
+        }
         settings.Close();
     }
 

@@ -148,4 +148,13 @@ public partial class SettingsWindow : Window
     private void Copy_Click(object sender, RoutedEventArgs e) => _db.SetSetting(CopyKey, CopyBox.IsChecked == true ? "true" : "false");
 
     private void Done_Click(object sender, RoutedEventArgs e) => Close();
+
+    /// <summary>Shows the page for the tab picked; the others stay laid out (Hidden) so the window keeps its height.</summary>
+    private void Tab_Checked(object sender, RoutedEventArgs e)
+    {
+        if (AppearancePage is null || FolderPage is null || FontsPage is null) return;
+        AppearancePage.Visibility = sender == TabAppearance ? Visibility.Visible : Visibility.Hidden;
+        FolderPage.Visibility = sender == TabFolder ? Visibility.Visible : Visibility.Hidden;
+        FontsPage.Visibility = sender == TabFonts ? Visibility.Visible : Visibility.Hidden;
+    }
 }

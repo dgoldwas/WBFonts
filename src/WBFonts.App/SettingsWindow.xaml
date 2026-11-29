@@ -14,6 +14,7 @@
       <RowDefinition Height="52" />
       <RowDefinition Height="Auto" />
       <RowDefinition Height="Auto" />
+      <RowDefinition Height="Auto" />
     </Grid.RowDefinitions>
 
     <DockPanel>
@@ -23,10 +24,19 @@
       <TextBlock Text="Settings" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center" Margin="22,0,0,0" />
     </DockPanel>
 
-    <StackPanel Grid.Row="1" Margin="22,4,22,0">
-      <TextBlock Text="APPEARANCE" Style="{StaticResource SectionLabel}" />
+    <Border Grid.Row="1" Style="{StaticResource SegmentGroup}" HorizontalAlignment="Left" Margin="22,0,22,0">
+      <StackPanel Orientation="Horizontal" AutomationProperties.Name="Settings pages">
+        <RadioButton x:Name="TabAppearance" Style="{StaticResource SegmentOption}" GroupName="SettingsTab" Content="Appearance" IsChecked="True" Checked="Tab_Checked" />
+        <RadioButton x:Name="TabFolder" Style="{StaticResource SegmentOption}" GroupName="SettingsTab" Content="Font folder" Checked="Tab_Checked" />
+        <RadioButton x:Name="TabFonts" Style="{StaticResource SegmentOption}" GroupName="SettingsTab" Content="Fonts" Checked="Tab_Checked" />
+      </StackPanel>
+    </Border>
 
-      <TextBlock x:Name="ThemeLabel" Text="Theme" FontWeight="SemiBold" Margin="0,14,0,8" />
+    <!-- Every page sits in the same cell and the hidden ones keep their space, so the window
+         is as tall as the tallest page and doesn't jump when you switch. -->
+    <Grid Grid.Row="2" Margin="22,20,22,0">
+    <StackPanel x:Name="AppearancePage">
+      <TextBlock x:Name="ThemeLabel" Text="Theme" FontWeight="SemiBold" Margin="0,0,0,8" />
       <Border Background="{DynamicResource WellBrush}" BorderBrush="{DynamicResource WellBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="3">
         <UniformGrid Columns="3" AutomationProperties.LabeledBy="{Binding ElementName=ThemeLabel}">
           <RadioButton x:Name="ThemeSystem" GroupName="Theme" Tag="System" Style="{StaticResource ThemeOption}" Checked="Theme_Checked" Margin="0,0,2,0">
@@ -55,9 +65,10 @@
       <WrapPanel x:Name="TintPicks" AutomationProperties.LabeledBy="{Binding ElementName=AccentLabel}" />
       <TextBlock Text="The accent colors the main buttons, the backdrop glow, temporary-activation marks and the highlighted menu item. Changes apply right away." Foreground="{DynamicResource MutedBrush}" FontSize="12" TextWrapping="Wrap" />
 
-      <Border Height="1" Background="{DynamicResource HairlineBrush}" Margin="0,18" />
-      <TextBlock Text="FONT FOLDER" Style="{StaticResource SectionLabel}" />
-      <Border Background="{DynamicResource WellBrush}" BorderBrush="{DynamicResource WellBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="12,8" Margin="0,12,0,0">
+    </StackPanel>
+
+    <StackPanel x:Name="FolderPage" Visibility="Hidden">
+      <Border Background="{DynamicResource WellBrush}" BorderBrush="{DynamicResource WellBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="12,8">
         <DockPanel>
           <Button x:Name="ChangeFontFolderButton" DockPanel.Dock="Right" Content="Change…" Click="ChangeFontFolder_Click" Margin="8,0,0,0" VerticalAlignment="Center"
                   ToolTip="Choose another folder; the fonts in this one move there" />
@@ -79,9 +90,10 @@
         </DockPanel>
       </StackPanel>
 
-      <Border Height="1" Background="{DynamicResource HairlineBrush}" Margin="0,18" />
-      <TextBlock Text="FONTS" Style="{StaticResource SectionLabel}" />
-      <CheckBox x:Name="AutoStartBox" Content="Start WBFonts when I sign in" Margin="0,14,0,0" Click="AutoStart_Click" />
+    </StackPanel>
+
+    <StackPanel x:Name="FontsPage" Visibility="Hidden">
+      <CheckBox x:Name="AutoStartBox" Content="Start WBFonts when I sign in" Click="AutoStart_Click" />
       <TextBlock Text="Needed for Permanent activation: Windows forgets activated fonts at sign-out, and WBFonts turns them back on when it starts." Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="27,4,0,0" TextWrapping="Wrap" />
       <CheckBox x:Name="CopyBox" Content="Copy added fonts into the font folder" Margin="0,14,0,0" Click="Copy_Click" />
       <TextBlock Text="When off, WBFonts points at fonts where they are and they stop working here if you move or delete them. Fonts already in the font folder are never copied." Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="27,4,0,0" TextWrapping="Wrap" />
@@ -96,7 +108,8 @@
         </DockPanel>
       </StackPanel>
     </StackPanel>
+    </Grid>
 
-    <Button Grid.Row="2" Content="Done" Style="{StaticResource PrimaryButton}" IsDefault="True" IsCancel="True" Click="Done_Click" HorizontalAlignment="Right" Margin="22,22,22,20" MinWidth="88" />
+    <Button Grid.Row="3" Content="Done" Style="{StaticResource PrimaryButton}" IsDefault="True" IsCancel="True" Click="Done_Click" HorizontalAlignment="Right" Margin="22,22,22,20" MinWidth="88" />
   </Grid>
 </Window>
