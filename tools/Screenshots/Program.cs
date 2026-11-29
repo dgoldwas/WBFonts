@@ -46,7 +46,17 @@ public static class Program
 
         string output = Path.GetFullPath(args[2]);
         Directory.CreateDirectory(output);
+        // Application's constructor queues OnStartup, which would take the single-instance lock (or, with WBFonts
+        // already running, bring that copy forward and shut this one down) and add a tray icon. This tool opens the
+        // demo library itself, so that queued startup is dropped.
+        DispatcherHookEventHandler dropStartup = (_, e) =>
+        {
+            var method = (Delegate?)typeof(DispatcherOperation).GetField("_method", BindingFlags.NonPublic | BindingFlags.Instance)?.GetValue(e.Operation);
+            if (method?.Target is App.App) e.Operation.Abort();
+        };
+        Dispatcher.CurrentDispatcher.Hooks.OperationPosted += dropStartup;
         var app = new App.App();
+        Dispatcher.CurrentDispatcher.Hooks.OperationPosted -= dropStartup;
         app.InitializeComponent();
         int exit = 0;
         Dispatcher.CurrentDispatcher.BeginInvoke(async () =>
