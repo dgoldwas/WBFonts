@@ -72,6 +72,67 @@ public sealed class ActivationService(Database db, IFontLoader loader, ISessionM
         companion is not null && Path.GetExtension(path).Equals(".pfb", StringComparison.OrdinalIgnoreCase)
             ? companion + "|" + path : path;
 
+    // ---- private copies -----------------------------------------------------
+    // Windows keeps an active font's file open, so the file can't be replaced, moved or deleted. In a font folder that
+    // another program keeps in step with other computers that makes its sync fail, and lets a change made elsewhere pull
+    // a font out from under a document. So fonts there are loaded from a copy of their own, outside the font folder.
+
+    /// <summary>Says which font files are loaded from a private copy: those in a shared font folder. Not set: none are.</summary>
+    public Func<string, bool>? UsesPrivateCopy { get; set; }
+
+    /// <summary>Where the private copies are kept, a folder for each active file.</summary>
+    public string? CopiesFolder { get; set; }
+
+    /// <summary>The activation string for a file as loaded: from its private copy when it has one.</summary>
+    private static string LoadedString(string path, string? companion, string? loaded) =>
+        loaded is null ? ActivationString(path, companion)
+            : ActivationString(loaded, companion is null ? null : Path.Combine(Path.GetDirectoryName(loaded)!, Path.GetFileName(companion)));
+
+    /// <summary>Copies a font file (and a Type 1 font's .pfm) to its own folder for loading. Null when the file loads where it is.</summary>
+    private string? MakeCopy(long fileId, string path, string? companion)
+    {
+        if (CopiesFolder is null || UsesPrivateCopy?.Invoke(path) != true) return null;
+        string name = "f" + fileId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        foreach (string folder in new[] { Path.Combine(CopiesFolder, name), Path.Combine(CopiesFolder, name + "-" + Guid.NewGuid().ToString("N")[..8]) })
+        {
+            try
+            {
+                Directory.CreateDirectory(folder);
+                string copy = Path.Combine(folder, Path.GetFileName(path));
+                File.Copy(path, copy, true);
+                if (companion is not null && File.Exists(companion)) File.Copy(companion, Path.Combine(folder, Path.GetFileName(companion)), true);
+                return copy;
+            }
+            // An earlier copy still held by Windows: use a folder of its own rather than load old data.
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+        return null; // couldn't copy: load it where it is
+    }
+
+    private void DeleteCopy(string? loaded)
+    {
+        if (loaded is null || CopiesFolder is null || Path.GetDirectoryName(loaded) is not { } folder || !Library.LibraryService.IsInside(folder, CopiesFolder)
+            || Library.LibraryService.IsInside(CopiesFolder, folder)) return;
+        try { Directory.Delete(folder, true); }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+    }
+
+    /// <summary>Deletes copies no active font uses any more (left by a crash, or by an app that still held the file).</summary>
+    private void SweepCopies()
+    {
+        if (CopiesFolder is null || !Directory.Exists(CopiesFolder)) return;
+        var used = db.GetManagedActiveFiles().Where(f => f.Loaded is not null).Select(f => Path.GetDirectoryName(f.Loaded!)!).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            foreach (string folder in Directory.GetDirectories(CopiesFolder))
+                if (!used.Contains(folder)) DeleteCopy(Path.Combine(folder, "x"));
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+    }
+
     /// <summary>
     /// Activates the files behind the given faces. Fonts that clash with an active font of the same
     /// PostScript name are skipped unless <paramref name="replaceConflicts"/> is set, in which case the
@@ -120,13 +181,18 @@ public sealed class ActivationService(Database db, IFontLoader loader, ISessionM
                 foreach (var b in blockers) { Unload(b); off.Add(b); changed++; }
             }
 
-            if (loader.Add(ActivationString(first.FilePath, first.CompanionPath)) > 0)
+            string? copy = MakeCopy(first.FileId, first.FilePath, first.CompanionPath);
+            if (loader.Add(LoadedString(first.FilePath, first.CompanionPath, copy)) > 0)
             {
-                db.SetFileActivation(first.FileId, mode);
+                db.SetFileLoaded(first.FileId, mode, copy);
                 on.Add(first);
                 changed++;
             }
-            else issues.Add(new(first, ActivationProblem.LoadFailed));
+            else
+            {
+                DeleteCopy(copy);
+                issues.Add(new(first, ActivationProblem.LoadFailed));
+            }
         }
         Finish(changed);
         RaiseSwitched(on, off);
@@ -172,10 +238,12 @@ public sealed class ActivationService(Database db, IFontLoader loader, ISessionM
 
     private void Unload(FaceRow face)
     {
-        string name = ActivationString(face.FilePath, face.CompanionPath);
+        string? loaded = db.GetFile(face.FileId)?.LoadedPath;
+        string name = LoadedString(face.FilePath, face.CompanionPath, loaded);
         // A file can have been loaded more than once (for example by an earlier run); drop every reference.
         for (int i = 0; i < MaxRemovePasses && loader.Remove(name); i++) { }
         db.SetFileActivation(face.FileId, ActivationMode.Inactive);
+        DeleteCopy(loaded);
     }
 
     /// <summary>Set in a catalogue when it is closed or swapped out: the session its fonts were unloaded in.</summary>
@@ -195,7 +263,7 @@ public sealed class ActivationService(Database db, IFontLoader loader, ISessionM
         int unloaded = 0;
         foreach (var file in db.GetManagedActiveFiles())
         {
-            string name = ActivationString(file.Path, file.Companion);
+            string name = LoadedString(file.Path, file.Companion, file.Loaded);
             bool any = false;
             for (int i = 0; i < MaxRemovePasses && loader.Remove(name); i++) any = true;
             if (any) unloaded++;
@@ -233,25 +301,41 @@ public sealed class ActivationService(Database db, IFontLoader loader, ISessionM
             if (file.Activation == ActivationMode.Temporary && !keepTemporary)
             {
                 db.SetFileActivation(file.Id, ActivationMode.Inactive);
+                DeleteCopy(file.Loaded);
                 changed++;
                 continue;
             }
             var face = db.GetFacesByFile(file.Id).FirstOrDefault();
             if (face is null) continue;
-            if (!File.Exists(file.Path))
+            string? loaded = file.Loaded;
+            if (File.Exists(file.Path))
+            {
+                // Nothing is loaded now, so the private copy can be brought up to date with the file.
+                string? copy = MakeCopy(file.Id, file.Path, file.Companion);
+                if (!string.Equals(copy, loaded, StringComparison.OrdinalIgnoreCase)) DeleteCopy(loaded);
+                loaded = copy;
+            }
+            else if (loaded is null || !File.Exists(loaded))
             {
                 db.SetFileMissing(file.Id, true);
                 db.SetFileActivation(file.Id, ActivationMode.Inactive);
                 issues.Add(new(face, ActivationProblem.FileMissing));
                 continue;
             }
-            if (loader.Add(ActivationString(file.Path, file.Companion)) > 0) changed++;
+            // else: the font folder isn't there just now (a drive not connected), but the font's own copy is: it stays active.
+            if (loader.Add(LoadedString(file.Path, file.Companion, loaded)) > 0)
+            {
+                db.SetFileLoaded(file.Id, file.Activation, loaded);
+                changed++;
+            }
             else
             {
                 db.SetFileActivation(file.Id, ActivationMode.Inactive);
+                DeleteCopy(loaded);
                 issues.Add(new(face, ActivationProblem.LoadFailed));
             }
         }
+        SweepCopies();
         session.Mark();
         Finish(changed);
         return new ActivationResult(changed, issues);

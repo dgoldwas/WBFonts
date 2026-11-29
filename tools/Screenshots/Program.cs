@@ -37,7 +37,8 @@ public static class Program
         if (args[0] == "build-demo") return BuildDemo(data).GetAwaiter().GetResult();
         bool folderSearch = args[0] == "folder-search" && args.Length >= 4;
         bool correct = args[0] == "correct-dialog", google = args[0] == "google-previews", duplicates = args[0] == "duplicates", similar = args[0] == "similar";
-        if (args[0] != "shoot" && !folderSearch && !correct && !google && !duplicates && !similar || args.Length < 3) return 2;
+        bool sharing = args[0] == "sharing";
+        if (args[0] != "shoot" && !folderSearch && !correct && !google && !duplicates && !similar && !sharing || args.Length < 3) return 2;
 
         string output = Path.GetFullPath(args[2]);
         Directory.CreateDirectory(output);
@@ -53,6 +54,7 @@ public static class Program
                 else if (google) await ShootGooglePreviews(app, data, output);
                 else if (duplicates) await ShootDuplicates(app, data, output);
                 else if (similar) await ShootSimilar(app, data, output);
+                else if (sharing) await ShootSharing(app, data, output);
                 else await Shoot(app, data, output);
             }
             catch (Exception ex) { Console.Error.WriteLine(ex); exit = 1; }
@@ -113,7 +115,7 @@ public static class Program
             var library = db.CreateLibrary(name);
             libraries[name] = library.Id;
             // Leave out optical-size and width variants, which Google ships as separate families ("Inter 18pt", "… Condensed").
-            var files = families.SelectMany(f => Directory.EnumerateFiles(Path.Combine(stage, "Vault", "Google Fonts", f)))
+            var files = families.SelectMany(f => Directory.EnumerateFiles(Path.Combine(Engine.GoogleFolderFor(Path.Combine(stage, CatalogueRegistry.DefaultFileName)), f)))
                 .Where(p => p.EndsWith(".ttf", StringComparison.OrdinalIgnoreCase) && !System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(p), @"Condensed|Expanded|\d+pt"));
             var result = engine.Library.Import(library.Id, files, copyToVault: true);
             Console.WriteLine($"{name}: {result.FacesAdded} faces");
@@ -292,6 +294,29 @@ public static class Program
         Console.WriteLine("status: " + Field<TextBlock>(search, "StatusText").Text);
         Console.WriteLine("count: " + Field<TextBlock>(search, "CountText").Text);
         Console.WriteLine("main status: " + Field<TextBlock>(w, "StatusText").Text);
+    }
+
+    /// <summary>
+    /// A library shared through its font folder (DATAFOLDER's database must have sharing on): the main window once the
+    /// first background pass has run, and Settings with the other computers listed.
+    /// </summary>
+    static async Task ShootSharing(App.App app, string data, string output)
+    {
+        if (!app.OpenCatalogue(Path.Combine(data, CatalogueRegistry.DefaultFileName))) throw new InvalidOperationException("Could not open the catalogue");
+        var w = (MainWindow)Get(app, "_window")!;
+        w.Width = 1400; w.Height = 840;
+        var engine = app.Engine!;
+        // Windows and Adobe fonts are read first, then the first sharing pass runs and says what it did.
+        string Status() => Field<System.Windows.Controls.TextBlock>(w, "StatusText").Text;
+        for (int i = 0; i < 60 && !Status().StartsWith("Shared library", StringComparison.Ordinal); i++) await Wait(1000);
+        Console.WriteLine("status: " + Status());
+        Console.WriteLine($"fonts: {engine.Database.GetCounts().Faces:N0}; libraries: {string.Join(", ", engine.Database.GetLibraries().Select(l => l.Name))}");
+        await Save(w, output, "sharing-main.png");
+        var settings = new SettingsWindow(engine.Database, engine.VaultFolder, null, null, null, engine.Sharing, _ => { },
+            () => Task.FromResult<WBFonts.Core.Sharing.SyncReport?>(engine.SyncNow())) { Owner = w };
+        settings.Show();
+        await Save(settings, output, "sharing-settings.png");
+        settings.Close();
     }
 
     /// <summary>Google Fonts previews: the list at the top, how many samples that fetched, then scrolled halfway down.</summary>

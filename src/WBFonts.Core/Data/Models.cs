@@ -22,11 +22,21 @@ public enum ActivationMode
     External = 3,  // made active by Windows or Adobe, not by WBFonts
 }
 
-public sealed record Library(long Id, string Name, LibraryKind Kind, int FaceCount = 0);
+public sealed record Library(long Id, string Name, LibraryKind Kind, int FaceCount = 0)
+{
+    /// <summary>The library's id on every computer that shares it; <see cref="Id"/> is only this catalogue's.</summary>
+    public string Uid { get; init; } = "";
+}
 
-public sealed record FontSet(long Id, long LibraryId, long? ParentId, string Name, string? AppPath, int FaceCount = 0);
+public sealed record FontSet(long Id, long LibraryId, long? ParentId, string Name, string? AppPath, int FaceCount = 0)
+{
+    public string Uid { get; init; } = "";
+}
 
-public sealed record SmartSet(long Id, string Name, FaceQuery Query, bool BuiltIn);
+public sealed record SmartSet(long Id, string Name, FaceQuery Query, bool BuiltIn)
+{
+    public string Uid { get; init; } = "";
+}
 
 public sealed record Tag(long Id, string Name);
 

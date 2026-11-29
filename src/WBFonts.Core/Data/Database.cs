@@ -10,9 +10,9 @@ namespace WBFonts.Core.Data;
 /// The WBFonts catalogue: one SQLite file holding libraries, font files, faces, sets, tags and settings.
 /// All access goes through one connection guarded by a lock, so it is safe to call from any thread.
 /// </summary>
-public sealed class Database : IDisposable
+public sealed partial class Database : IDisposable
 {
-    public const int SchemaVersion = 6;
+    public const int SchemaVersion = 7;
     private readonly SqliteConnection _db;
     private readonly object _gate = new();
 
@@ -55,11 +55,11 @@ public sealed class Database : IDisposable
         if (version == SchemaVersion) return;
         Exec("""
             CREATE TABLE IF NOT EXISTS library(
-                id INTEGER PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL, created TEXT NOT NULL);
+                id INTEGER PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL, created TEXT NOT NULL, uid TEXT NOT NULL DEFAULT '');
             CREATE TABLE IF NOT EXISTS font_file(
                 id INTEGER PRIMARY KEY, path TEXT NOT NULL UNIQUE COLLATE NOCASE, companion_path TEXT,
                 size INTEGER NOT NULL DEFAULT 0, modified TEXT NOT NULL DEFAULT '', storage TEXT NOT NULL,
-                activation INTEGER NOT NULL DEFAULT 0, missing INTEGER NOT NULL DEFAULT 0);
+                activation INTEGER NOT NULL DEFAULT 0, missing INTEGER NOT NULL DEFAULT 0, loaded_path TEXT);
             CREATE TABLE IF NOT EXISTS face(
                 id INTEGER PRIMARY KEY,
                 file_id INTEGER NOT NULL REFERENCES font_file(id) ON DELETE CASCADE,
@@ -82,7 +82,7 @@ public sealed class Database : IDisposable
             CREATE TABLE IF NOT EXISTS font_set(
                 id INTEGER PRIMARY KEY, library_id INTEGER NOT NULL REFERENCES library(id) ON DELETE CASCADE,
                 parent_id INTEGER REFERENCES font_set(id) ON DELETE CASCADE, name TEXT NOT NULL,
-                app_path TEXT, created TEXT NOT NULL);
+                app_path TEXT, created TEXT NOT NULL, uid TEXT NOT NULL DEFAULT '');
             CREATE TABLE IF NOT EXISTS set_face(
                 set_id INTEGER NOT NULL REFERENCES font_set(id) ON DELETE CASCADE,
                 face_id INTEGER NOT NULL REFERENCES face(id) ON DELETE CASCADE,
@@ -94,7 +94,7 @@ public sealed class Database : IDisposable
                 tag_id INTEGER NOT NULL REFERENCES tag(id) ON DELETE CASCADE,
                 PRIMARY KEY(face_id, tag_id)) WITHOUT ROWID;
             CREATE TABLE IF NOT EXISTS smart_set(
-                id INTEGER PRIMARY KEY, name TEXT NOT NULL, query TEXT NOT NULL, builtin INTEGER NOT NULL DEFAULT 0);
+                id INTEGER PRIMARY KEY, name TEXT NOT NULL, query TEXT NOT NULL, builtin INTEGER NOT NULL DEFAULT 0, uid TEXT NOT NULL DEFAULT '');
             CREATE TABLE IF NOT EXISTS setting(key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
             CREATE TABLE IF NOT EXISTS library_link(
                 library_id INTEGER NOT NULL REFERENCES library(id) ON DELETE CASCADE,
@@ -116,7 +116,16 @@ public sealed class Database : IDisposable
                 ps_name TEXT NOT NULL, family TEXT NOT NULL, gdi_family TEXT NOT NULL, style TEXT NOT NULL, full_name TEXT NOT NULL);
             CREATE INDEX IF NOT EXISTS face_alias_face_idx ON face_alias(face_id);
             CREATE TABLE IF NOT EXISTS class_fix(fingerprint TEXT PRIMARY KEY, classification TEXT NOT NULL) WITHOUT ROWID;
+            CREATE TABLE IF NOT EXISTS sync_fact(
+                kind TEXT NOT NULL, a TEXT NOT NULL, b TEXT NOT NULL DEFAULT '', value TEXT, stamp TEXT NOT NULL,
+                hint TEXT NOT NULL DEFAULT '', applied INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY(kind, a, b)) WITHOUT ROWID;
+            CREATE INDEX IF NOT EXISTS sync_fact_a_idx ON sync_fact(a);
+            CREATE TABLE IF NOT EXISTS folder_file(
+                path TEXT PRIMARY KEY COLLATE NOCASE, size INTEGER NOT NULL, modified TEXT NOT NULL,
+                prints TEXT NOT NULL DEFAULT '', names TEXT NOT NULL DEFAULT '') WITHOUT ROWID;
             """);
+        if (version < 7) UpgradeToVersion7();
         if (Scalar<long>("SELECT COUNT(*) FROM smart_set") == 0)
         {
             // Built-in smart sets span the libraries and the font services (Windows, Adobe, Google).
@@ -142,6 +151,38 @@ public sealed class Database : IDisposable
         }
         Exec($"PRAGMA user_version={SchemaVersion}");
     }
+
+    /// <summary>
+    /// Version 7 gives libraries, sets and smart sets an id that is the same on every computer sharing the library, and
+    /// records where an active font was loaded from when that is a private copy. The first library a catalogue made is
+    /// "main" everywhere, so two computers that each started with "My Fonts" end up with one library, not two.
+    /// </summary>
+    private void UpgradeToVersion7()
+    {
+        void AddColumn(string table, string column, string type)
+        {
+            bool has = Query($"SELECT name FROM pragma_table_info('{table}')", r => r.GetString(0)).Contains(column, StringComparer.OrdinalIgnoreCase);
+            if (!has) Exec($"ALTER TABLE {table} ADD COLUMN {column} {type}");
+        }
+        AddColumn("library", "uid", "TEXT NOT NULL DEFAULT ''");
+        AddColumn("font_set", "uid", "TEXT NOT NULL DEFAULT ''");
+        AddColumn("smart_set", "uid", "TEXT NOT NULL DEFAULT ''");
+        AddColumn("font_file", "loaded_path", "TEXT");
+        // Windows, Adobe and Google each have one library, known by its kind on every computer.
+        Exec("UPDATE library SET uid=lower(kind) WHERE uid='' AND kind<>'Local'");
+        Exec($"UPDATE library SET uid='{MainLibraryUid}' WHERE uid='' AND id=(SELECT MIN(id) FROM library WHERE kind='Local')");
+        Exec("UPDATE library SET uid=lower(hex(randomblob(16))) WHERE uid=''");
+        Exec("UPDATE font_set SET uid=lower(hex(randomblob(16))) WHERE uid=''");
+        Exec("UPDATE smart_set SET uid='builtin:' || name WHERE uid='' AND builtin=1");
+        Exec("UPDATE smart_set SET uid=lower(hex(randomblob(16))) WHERE uid=''");
+        Exec("CREATE UNIQUE INDEX IF NOT EXISTS library_uid_idx ON library(uid)");
+        Exec("CREATE UNIQUE INDEX IF NOT EXISTS font_set_uid_idx ON font_set(uid)");
+    }
+
+    /// <summary>The id of the first library a catalogue makes, the same on every computer.</summary>
+    public const string MainLibraryUid = "main";
+
+    private static string NewUid() => Guid.NewGuid().ToString("N");
 
     /// <summary>
     /// Version 3 widens the built-in smart sets from the libraries to the font services too, and dates
@@ -175,8 +216,16 @@ public sealed class Database : IDisposable
 
     // ---- plumbing -----------------------------------------------------------
 
+    private long _writes;
+
+    /// <summary>Goes up with every statement that may have changed the catalogue; sharing watches it to know when to look again.</summary>
+    public long WriteVersion => Interlocked.Read(ref _writes);
+
     private SqliteCommand Command(string sql, params object?[] args)
     {
+        var head = sql.AsSpan().TrimStart();
+        if (!head.StartsWith("SELECT", StringComparison.OrdinalIgnoreCase) && !head.StartsWith("PRAGMA", StringComparison.OrdinalIgnoreCase)
+            && !head.StartsWith("WITH", StringComparison.OrdinalIgnoreCase)) Interlocked.Increment(ref _writes);
         var cmd = _db.CreateCommand();
         cmd.Transaction = _tx;
         cmd.CommandText = sql;
@@ -252,16 +301,18 @@ public sealed class Database : IDisposable
 
     public IReadOnlyList<Library> GetLibraries() => Query("""
         SELECT l.id, l.name, l.kind,
-               (SELECT COUNT(*) FROM face f WHERE f.library_id = l.id) + (SELECT COUNT(*) FROM library_link k WHERE k.library_id = l.id)
+               (SELECT COUNT(*) FROM face f WHERE f.library_id = l.id) + (SELECT COUNT(*) FROM library_link k WHERE k.library_id = l.id), l.uid
         FROM library l ORDER BY CASE l.kind WHEN 'Local' THEN 0 WHEN 'Google' THEN 1 WHEN 'Adobe' THEN 2 ELSE 3 END, l.name COLLATE NOCASE
-        """, r => new Library(r.GetInt64(0), r.GetString(1), Enum.Parse<LibraryKind>(r.GetString(2)), r.GetInt32(3)));
+        """, r => new Library(r.GetInt64(0), r.GetString(1), Enum.Parse<LibraryKind>(r.GetString(2)), r.GetInt32(3)) { Uid = r.GetString(4) });
 
-    public Library CreateLibrary(string name, LibraryKind kind = LibraryKind.Local)
+    /// <param name="uid">The library's id on every computer sharing it; a new one is made when none is given.</param>
+    public Library CreateLibrary(string name, LibraryKind kind = LibraryKind.Local, string? uid = null)
     {
         name = name.Trim();
         if (name.Length == 0) throw new ArgumentException("A library needs a name.");
-        long id = Scalar<long>("INSERT INTO library(name,kind,created) VALUES(@p0,@p1,@p2) RETURNING id", name, kind.ToString(), Now());
-        return new Library(id, name, kind);
+        uid ??= kind == LibraryKind.Local ? NewUid() : kind.ToString().ToLowerInvariant();
+        long id = Scalar<long>("INSERT INTO library(name,kind,created,uid) VALUES(@p0,@p1,@p2,@p3) RETURNING id", name, kind.ToString(), Now(), uid);
+        return new Library(id, name, kind) { Uid = uid };
     }
 
     /// <summary>Returns the single library of a service kind (System, Adobe, Google), creating it on first use.</summary>
@@ -310,6 +361,7 @@ public sealed class Database : IDisposable
                 ids.AddRange(Query("SELECT id FROM face WHERE file_id=@p0 ORDER BY face_index", r => r.GetInt64(0), fid));
                 return;
             }
+            Exec("DELETE FROM folder_file WHERE path=@p0", path); // no longer a file the catalogue doesn't know
             var info = new FileInfo(path);
             long fileId = Scalar<long>("""
                 INSERT INTO font_file(path, companion_path, size, modified, storage, activation)
@@ -331,6 +383,8 @@ public sealed class Database : IDisposable
                     f.Version, f.Foundry, Truncate(f.Designer, 200), Truncate(f.Copyright, 500), (int)f.Format, f.IsVariable, f.IsItalic,
                     f.IsMonospace, f.IsSymbol, f.Weight, f.Width, f.GlyphCount, f.Fingerprint, ClassificationFor(f), now, sourceId, externalState));
             }
+            // What is shared about these fonts (favourite, tags, sets) hasn't been given to the new rows yet.
+            ForgetApplied(faces.Select(f => f.Fingerprint));
         });
         return ids;
     }
@@ -350,6 +404,9 @@ public sealed class Database : IDisposable
         {
             int count = Scalar<int>("SELECT COUNT(*) FROM face WHERE file_id=@p0", fileId);
             if (count != faces.Count) throw new InvalidOperationException("The corrected file holds a different number of fonts.");
+            var old = Query("SELECT face_index, fingerprint FROM face WHERE file_id=@p0", r => (r.GetInt32(0), r.GetString(1)), fileId).ToDictionary(x => x.Item1, x => x.Item2);
+            foreach (var f in faces)
+                if (old.TryGetValue(f.FaceIndex, out string? was) && was != f.Fingerprint) RecordSuccessor(was, f.Fingerprint);
             var info = new FileInfo(newPath);
             Exec("UPDATE font_file SET path=@p1, size=@p2, modified=@p3, missing=0 WHERE id=@p0", fileId, newPath,
                 info.Exists ? info.Length : 0, info.Exists ? info.LastWriteTimeUtc.ToString("o", CultureInfo.InvariantCulture) : "");
@@ -463,8 +520,14 @@ public sealed class Database : IDisposable
     /// <summary>Removes one file record and its faces from the catalogue. The file on disk is not touched.</summary>
     public void RemoveFile(long fileId) => Exec("DELETE FROM font_file WHERE id=@p0", fileId);
 
+    /// <summary>Records a file's activation. Turning it off also forgets the private copy it was loaded from.</summary>
     public void SetFileActivation(long fileId, ActivationMode mode) =>
-        Exec("UPDATE font_file SET activation=@p1 WHERE id=@p0", fileId, (int)mode);
+        Exec(mode == ActivationMode.Inactive ? "UPDATE font_file SET activation=@p1, loaded_path=NULL WHERE id=@p0" : "UPDATE font_file SET activation=@p1 WHERE id=@p0",
+            fileId, (int)mode);
+
+    /// <summary>Records a file as active, and the private copy Windows loaded it from (null: loaded where it is).</summary>
+    public void SetFileLoaded(long fileId, ActivationMode mode, string? loadedPath) =>
+        Exec("UPDATE font_file SET activation=@p1, loaded_path=@p2 WHERE id=@p0", fileId, (int)mode, loadedPath);
 
     public void SetFileExternalState(long fileId, ActivationMode mode, string externalState) => InTransaction(() =>
     {
@@ -627,9 +690,9 @@ public sealed class Database : IDisposable
             r => (r.GetInt64(0), r.GetString(1), r.GetInt64(2), r.GetString(3), (ActivationMode)r.GetInt32(4)), storage.ToString());
 
     /// <summary>Files WBFonts itself has active, for re-applying at sign-in and for clean-up.</summary>
-    public IReadOnlyList<(long Id, string Path, string? Companion, ActivationMode Activation)> GetManagedActiveFiles() =>
-        Query("SELECT id, path, companion_path, activation FROM font_file WHERE activation IN (1,2)",
-            r => (r.GetInt64(0), r.GetString(1), r.IsDBNull(2) ? null : r.GetString(2), (ActivationMode)r.GetInt32(3)));
+    public IReadOnlyList<(long Id, string Path, string? Companion, ActivationMode Activation, string? Loaded)> GetManagedActiveFiles() =>
+        Query("SELECT id, path, companion_path, activation, loaded_path FROM font_file WHERE activation IN (1,2)",
+            r => (r.GetInt64(0), r.GetString(1), r.IsDBNull(2) ? null : r.GetString(2), (ActivationMode)r.GetInt32(3), r.IsDBNull(4) ? null : r.GetString(4)));
 
     /// <summary>
     /// Counts fonts held in the libraries (the default), or with <paramref name="managedOnly"/> false, every font
@@ -649,18 +712,19 @@ public sealed class Database : IDisposable
     // ---- sets ---------------------------------------------------------------
 
     public IReadOnlyList<FontSet> GetSets(long? libraryId = null) => Query($"""
-        SELECT s.id, s.library_id, s.parent_id, s.name, s.app_path, (SELECT COUNT(*) FROM set_face sf WHERE sf.set_id=s.id)
+        SELECT s.id, s.library_id, s.parent_id, s.name, s.app_path, (SELECT COUNT(*) FROM set_face sf WHERE sf.set_id=s.id), s.uid
         FROM font_set s {(libraryId is null ? "" : "WHERE s.library_id=@p0")} ORDER BY s.name COLLATE NOCASE
         """, r => new FontSet(r.GetInt64(0), r.GetInt64(1), r.IsDBNull(2) ? null : r.GetInt64(2), r.GetString(3),
-            r.IsDBNull(4) ? null : r.GetString(4), r.GetInt32(5)), libraryId is null ? Array.Empty<object?>() : new object?[] { libraryId });
+            r.IsDBNull(4) ? null : r.GetString(4), r.GetInt32(5)) { Uid = r.GetString(6) }, libraryId is null ? Array.Empty<object?>() : new object?[] { libraryId });
 
-    public FontSet CreateSet(long libraryId, string name, long? parentId = null, string? appPath = null)
+    public FontSet CreateSet(long libraryId, string name, long? parentId = null, string? appPath = null, string? uid = null)
     {
         name = name.Trim();
         if (name.Length == 0) throw new ArgumentException("A set needs a name.");
-        long id = Scalar<long>("INSERT INTO font_set(library_id,parent_id,name,app_path,created) VALUES(@p0,@p1,@p2,@p3,@p4) RETURNING id",
-            libraryId, parentId, name, appPath, Now());
-        return new FontSet(id, libraryId, parentId, name, appPath);
+        uid ??= NewUid();
+        long id = Scalar<long>("INSERT INTO font_set(library_id,parent_id,name,app_path,created,uid) VALUES(@p0,@p1,@p2,@p3,@p4,@p5) RETURNING id",
+            libraryId, parentId, name, appPath, Now(), uid);
+        return new FontSet(id, libraryId, parentId, name, appPath) { Uid = uid };
     }
 
     public void RenameSet(long id, string name)
@@ -746,6 +810,8 @@ public sealed class Database : IDisposable
             Exec("INSERT OR IGNORE INTO face_tag(face_id, tag_id) SELECT @p1, tag_id FROM face_tag WHERE face_id=@p0", fromFaceId, toFaceId);
             Exec("UPDATE face SET favorite=1 WHERE id=@p1 AND (SELECT favorite FROM face WHERE id=@p0)=1", fromFaceId, toFaceId);
             Exec("UPDATE face SET comment=(SELECT comment FROM face WHERE id=@p0) WHERE id=@p1 AND comment=''", fromFaceId, toFaceId);
+            string from = Scalar<string?>("SELECT fingerprint FROM face WHERE id=@p0", fromFaceId) ?? "", to = Scalar<string?>("SELECT fingerprint FROM face WHERE id=@p0", toFaceId) ?? "";
+            RecordSuccessor(from, to);
         });
     }
 
@@ -793,15 +859,20 @@ public sealed class Database : IDisposable
 
     private static readonly JsonSerializerOptions Json = new() { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault };
 
-    public IReadOnlyList<SmartSet> GetSmartSets() => Query("SELECT id, name, query, builtin FROM smart_set ORDER BY builtin DESC, id",
-        r => new SmartSet(r.GetInt64(0), r.GetString(1), JsonSerializer.Deserialize<FaceQuery>(r.GetString(2), Json) ?? new FaceQuery(), r.GetBoolean(3)));
+    public IReadOnlyList<SmartSet> GetSmartSets() => Query("SELECT id, name, query, builtin, uid FROM smart_set ORDER BY builtin DESC, id",
+        r => new SmartSet(r.GetInt64(0), r.GetString(1), JsonSerializer.Deserialize<FaceQuery>(r.GetString(2), Json) ?? new FaceQuery(), r.GetBoolean(3)) { Uid = r.GetString(4) });
 
-    public SmartSet AddSmartSet(string name, FaceQuery query, bool builtIn = false)
+    public SmartSet AddSmartSet(string name, FaceQuery query, bool builtIn = false, string? uid = null)
     {
-        long id = Scalar<long>("INSERT INTO smart_set(name,query,builtin) VALUES(@p0,@p1,@p2) RETURNING id",
-            name.Trim(), JsonSerializer.Serialize(query, Json), builtIn);
-        return new SmartSet(id, name.Trim(), query, builtIn);
+        uid ??= builtIn ? "builtin:" + name.Trim() : NewUid();
+        long id = Scalar<long>("INSERT INTO smart_set(name,query,builtin,uid) VALUES(@p0,@p1,@p2,@p3) RETURNING id",
+            name.Trim(), JsonSerializer.Serialize(query, Json), builtIn, uid);
+        return new SmartSet(id, name.Trim(), query, builtIn) { Uid = uid };
     }
+
+    /// <summary>Replaces what a saved search looks for, keeping its place in the sidebar.</summary>
+    public void UpdateSmartSet(long id, string name, FaceQuery query) =>
+        Exec("UPDATE smart_set SET name=@p1, query=@p2 WHERE id=@p0 AND builtin=0", id, name.Trim(), JsonSerializer.Serialize(query, Json));
 
     public void DeleteSmartSet(long id) => Exec("DELETE FROM smart_set WHERE id=@p0 AND builtin=0", id);
 
@@ -864,15 +935,17 @@ public sealed class Database : IDisposable
 
     // ---- relinking, shapes, archives ----------------------------------------
 
-    public sealed record FileRecord(long Id, string Path, string? CompanionPath, StorageKind Storage, ActivationMode Activation);
+    /// <param name="LoadedPath">The private copy Windows loaded an active font from, or null when it was loaded where it is.</param>
+    public sealed record FileRecord(long Id, string Path, string? CompanionPath, StorageKind Storage, ActivationMode Activation, string? LoadedPath = null);
 
-    public FileRecord? GetFile(long id) => Query("SELECT id, path, companion_path, storage, activation FROM font_file WHERE id=@p0",
+    public FileRecord? GetFile(long id) => Query("SELECT id, path, companion_path, storage, activation, loaded_path FROM font_file WHERE id=@p0",
         r => new FileRecord(r.GetInt64(0), r.GetString(1), r.IsDBNull(2) ? null : r.GetString(2), Enum.Parse<StorageKind>(r.GetString(3)),
-            (ActivationMode)r.GetInt32(4)), id).FirstOrDefault();
+            (ActivationMode)r.GetInt32(4), r.IsDBNull(5) ? null : r.GetString(5)), id).FirstOrDefault();
 
     /// <summary>Points a catalogued file at a new location. Its faces, sets, favourites and tags are untouched.</summary>
     public void RelinkFile(long fileId, string newPath, string? companionPath, StorageKind storage)
     {
+        Exec("DELETE FROM folder_file WHERE path=@p0", newPath);
         var info = new FileInfo(newPath);
         Exec("UPDATE font_file SET path=@p1, companion_path=@p2, storage=@p3, size=@p4, modified=@p5, missing=0 WHERE id=@p0",
             fileId, newPath, companionPath, storage.ToString(), info.Exists ? info.Length : 0,

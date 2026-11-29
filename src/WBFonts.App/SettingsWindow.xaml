@@ -66,7 +66,18 @@
         </DockPanel>
       </Border>
       <TextBlock Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="0,8,0,0" TextWrapping="Wrap"
-                 Text="Fonts copied into WBFonts and Google Fonts downloads are kept here, in folders by family. Its Deleted folder holds fonts you delete, retired PostScript fonts and the originals of corrected fonts. Search folder for fonts starts here. Changing it moves everything in it to the new folder." />
+                 Text="Fonts copied into WBFonts are kept here, in folders by family. Its Deleted folder holds fonts you delete, retired PostScript fonts and the originals of corrected fonts. Search folder for fonts starts here. Changing it moves everything in it to the new folder." />
+
+      <StackPanel x:Name="SharingPanel">
+        <CheckBox x:Name="SharingBox" Content="Share this library with my other computers" Margin="0,14,0,0" Click="Sharing_Click" />
+        <TextBlock Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="27,4,0,0" TextWrapping="Wrap"
+                   Text="For a font folder that a sync program (FreeFileSync, a NAS, Dropbox) keeps the same on each computer. WBFonts on each one takes in the fonts in it and keeps your libraries, sets, tags, favourites and notes in step through a small .wbfonts folder inside it. What's active stays each computer's own. Fonts added from outside the font folder stay on this PC." />
+        <DockPanel x:Name="SharingStatusPanel" Margin="27,10,0,0">
+          <Button x:Name="SyncNowButton" DockPanel.Dock="Right" Content="Sync now" Click="SyncNow_Click" Margin="12,0,0,0" VerticalAlignment="Top"
+                  ToolTip="Read the font folder and your other computers' changes now" />
+          <TextBlock x:Name="SharingText" VerticalAlignment="Center" FontSize="12" TextWrapping="Wrap" />
+        </DockPanel>
+      </StackPanel>
 
       <Border Height="1" Background="{DynamicResource HairlineBrush}" Margin="0,18" />
       <TextBlock Text="FONTS" Style="{StaticResource SectionLabel}" />

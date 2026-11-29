@@ -383,6 +383,42 @@ try
         case "verify":
             Console.WriteLine($"{engine.Library.VerifyFiles()} managed file(s) are missing.");
             return 0;
+        case "font-folder":
+        {
+            // font-folder [PATH]: shows the font folder, or makes PATH the font folder (what is in the current one moves there).
+            if (argList.Count > 0) Console.WriteLine($"{engine.MoveFontFolder(argList[0])} file(s) moved.");
+            Console.WriteLine($"Font folder: {engine.VaultFolder}");
+            return 0;
+        }
+        case "share":
+        {
+            // share [on|off|sync|status]: sharing this library with other computers through the font folder.
+            string action = argList.Count > 0 ? argList[0] : "status";
+            var sharing = engine.Sharing;
+            if (action is "on" or "off") engine.SetSharing(action == "on");
+            else if (action is not ("sync" or "status")) throw new ArgumentException("Use: share on | off | sync | status");
+            Console.WriteLine($"Font folder: {engine.VaultFolder}");
+            Console.WriteLine(sharing.Enabled ? $"This library is shared as {sharing.DeviceName}." : "This library isn't shared.");
+            if (sharing.Enabled && action != "status")
+            {
+                int shown = 0;
+                var report = sharing.Sync(true, new ConsoleProgress(p =>
+                {
+                    if (p.CurrentFile.Length > 0 && ++shown % 500 == 0) Console.WriteLine($"  … {p.Done:N0}{(p.Total > 0 ? $" of {p.Total:N0}" : "")}");
+                }));
+                Console.WriteLine(report.Describe());
+                if (report.Recorded > 0) Console.WriteLine($"{report.Recorded:N0} change(s) made here were written for the other computers.");
+            }
+            foreach (var p in sharing.Enabled ? sharing.Peers : sharing.ComputersIn(engine.VaultFolder))
+                Console.WriteLine($"  {p.Name}: {p.Fonts:N0} fonts, {p.Sets:N0} sets, last heard {p.Written.ToLocalTime():g}, WBFonts {p.AppVersion}" + (p.Problem is null ? "" : " — " + p.Problem));
+            if (sharing.Enabled && sharing.NewFiles.Count > 0)
+            {
+                Console.WriteLine($"{sharing.NewFiles.Count:N0} font file(s) in the font folder aren't in a library:");
+                foreach (string f in sharing.NewFiles.Take(20)) Console.WriteLine("  " + Path.GetRelativePath(engine.VaultFolder, f));
+                if (sharing.NewFiles.Count > 20) Console.WriteLine("  …");
+            }
+            return 0;
+        }
         default:
             Console.Error.WriteLine($"Unknown command \"{command}\".");
             PrintHelp();
@@ -430,6 +466,8 @@ static void PrintHelp() => Console.WriteLine("""
       archive create FILE [--include-in-place] | archive restore FILE
       system-fonts list | off FILE... | on FILE... | restore-all
       verify                               flag managed fonts whose files are missing
+      font-folder [PATH]                   show the font folder, or make PATH the font folder
+      share [on|off|sync|status]           share this library with your other computers through the font folder
       convert-type1 FONT.pfb [OUT.otf]     write an OpenType (CFF) copy of a PostScript Type 1 font
       document-fonts FILE... [--activate]  list the fonts an InDesign, Illustrator, Photoshop, PDF or EPS file uses, and find (or activate) them
       adobe-plugins [photoshop|indesign] [--out FOLDER] [--install]
@@ -439,3 +477,9 @@ static void PrintHelp() => Console.WriteLine("""
 
     Commands use the library database WBFonts has open. --catalogue FILE uses another one; --data FOLDER uses wbfonts.db in that folder. In lists: P permanent, T temporary, x active through Windows or Adobe.
     """);
+
+/// <summary>Reports progress straight to the console, on whichever thread the work runs.</summary>
+internal sealed class ConsoleProgress(Action<ImportProgress> report) : IProgress<ImportProgress>
+{
+    public void Report(ImportProgress value) => report(value);
+}

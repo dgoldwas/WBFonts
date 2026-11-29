@@ -230,7 +230,9 @@ public sealed class FontFixService(Database db, LibraryService library, Activati
     /// <summary>Copies a file as it came into the originals folder, the first time it is corrected. Returns the copy's path.</summary>
     private string KeepOriginal(long fileId, string path, byte[] data)
     {
-        string folder = Path.Combine(OriginalsRoot, fileId.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        // Named for the file's content, not its number in this catalogue: in a font folder shared between computers,
+        // two of them correcting different fonts must never pick the same folder.
+        string folder = Path.Combine(OriginalsRoot, Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(data), 0, 6).ToLowerInvariant());
         Directory.CreateDirectory(folder);
         string readMe = Path.Combine(OriginalsRoot, "READ ME.txt");
         if (!File.Exists(readMe))

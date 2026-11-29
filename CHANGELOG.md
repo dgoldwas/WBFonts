@@ -1,5 +1,24 @@
 # Changelog
 
+## 2026.11.29.1 — 2026-11-29
+
+### Added
+
+- **Two computers, one library.** If a sync program (FreeFileSync, a NAS client, Dropbox) keeps the same font folder on your computers, tick **Share this library with my other computers** in Settings on each one. WBFonts then keeps the library the same on all of them: which fonts are in which library, sets, tags, favourites, notes, classifications, saved searches, corrections and removals. A second computer pointed at its copy of the folder is offered the library and takes it in without importing anything. WBFonts copies nothing between computers itself. See "Two computers, one library" in the README.
+- **WBFonts follows the font folder.** In a shared library, a font file you move inside the font folder keeps its sets and tags, and font files that turn up there without being in a library are counted in the status bar and listed by **Library › Add new fonts from the font folder…**.
+- **Active fonts in a shared font folder load from their own copies,** so the folder's files are never held open and your sync program can always update them. A font kept active stays active at sign-in even when the font folder's drive isn't connected.
+- **Library › Sync shared library now**, and `wbfonts-cli share on|off|sync|status` and `wbfonts-cli font-folder [PATH]`.
+
+### Changed
+
+- **Google Fonts downloads are kept beside the library database,** not in the font folder, so a shared font folder never carries one computer's downloads to another. Existing downloads move the first time the database opens, staying active if they were.
+- **The original of a corrected font is kept in a folder named for its content** rather than a number, so two computers correcting different fonts never pick the same folder. Originals kept by earlier versions stay where they are and still work.
+
+### Safety
+
+- A font file that goes missing is never treated as removing the font, on this computer or any other. An empty font folder where the library has fonts changes nothing.
+- When another computer removed 20 or more fonts, or a library, WBFonts asks before doing the same here, and never does it while closing.
+
 ## 2026.11.28.18 — 2026-11-28
 
 ### Added

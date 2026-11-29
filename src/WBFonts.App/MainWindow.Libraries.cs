@@ -93,6 +93,7 @@ public partial class MainWindow
         string? kind = _node is null ? null : RenameKind(_node);
         RenameMenu.IsEnabled = kind is not null;
         RenameMenu.Header = kind is null ? "Re_name" : $"Re_name {kind}";
+        UpdateSharingMenu();
     }
 
     private void DeleteNode(NavNode node)

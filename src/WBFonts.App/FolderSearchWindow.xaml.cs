@@ -181,7 +181,8 @@ public partial class FolderSearchWindow : Window
 
     /// <param name="fontFolder">Where the search starts.</param>
     /// <param name="skip">Never searched: the font folder's Deleted folder, whose fonts were taken out of the library.</param>
-    public FolderSearchWindow(Database db, long defaultLibraryId, ImportHandler import, string fontFolder, string skip)
+    /// <param name="scanFontFolderNow">Search the font folder straight away, rather than wait for the user to start it.</param>
+    public FolderSearchWindow(Database db, long defaultLibraryId, ImportHandler import, string fontFolder, string skip, bool scanFontFolderNow = false)
     {
         _db = db;
         _import = import;
@@ -216,6 +217,7 @@ public partial class FolderSearchWindow : Window
         };
         Closed += (_, _) => _scan?.Cancel();
         Loaded += (_, _) => (FolderBox.Text.Length > 0 ? FilterBox : FolderBox).Focus();
+        if (scanFontFolderNow) Loaded += (_, _) => StartScan();
         LoadCatalogue();
         UpdateCounts();
     }

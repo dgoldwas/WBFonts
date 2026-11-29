@@ -341,13 +341,15 @@ public sealed class LibraryService(Database db, string vaultRoot, ActivationServ
         DeleteVaultFiles(db.DeleteLibrary(libraryId));
     }
 
+    /// <summary>Folders outside the font folder whose files are WBFonts' own to delete: Google Fonts downloads.</summary>
+    internal List<string> OwnedFolders { get; } = new();
+
     internal void DeleteVaultFiles(IEnumerable<string> paths)
     {
-        string root = Path.GetFullPath(VaultRoot) + Path.DirectorySeparatorChar;
         foreach (string path in paths)
         {
-            // Only ever delete inside the vault, whatever the catalogue says.
-            if (!Path.GetFullPath(path).StartsWith(root, StringComparison.OrdinalIgnoreCase)) continue;
+            // Only ever delete inside the font folder or WBFonts' own download folder, whatever the catalogue says.
+            if (!IsInFontFolder(path) && !OwnedFolders.Any(f => IsInside(path, f))) continue;
             try { if (File.Exists(path)) File.Delete(path); }
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }

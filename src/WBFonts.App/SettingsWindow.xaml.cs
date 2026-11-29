@@ -13,14 +13,23 @@ public partial class SettingsWindow : Window
     private readonly WBFonts.Core.Sources.GooglePreviews? _previews;
     private readonly Action? _clearPreviews;
     private readonly Func<string, Task<string?>>? _moveFontFolder;
+    private readonly WBFonts.Core.Sharing.SharedLibrary? _sharing;
+    private readonly Action<bool>? _setSharing;
+    private readonly Func<Task<WBFonts.Core.Sharing.SyncReport?>>? _syncNow;
     private string _fontFolder;
     private bool _loading = true;
 
     /// <param name="moveFontFolder">Moves the font folder to the folder given; returns the font folder afterwards, or null if it didn't move.</param>
+    /// <param name="setSharing">Turns sharing the library through the font folder on or off.</param>
+    /// <param name="syncNow">Runs a sharing pass now and returns what it did, or null if it couldn't run.</param>
     public SettingsWindow(Database db, string fontFolder, Func<string, Task<string?>>? moveFontFolder = null,
-        WBFonts.Core.Sources.GooglePreviews? previews = null, Action? clearPreviews = null)
+        WBFonts.Core.Sources.GooglePreviews? previews = null, Action? clearPreviews = null,
+        WBFonts.Core.Sharing.SharedLibrary? sharing = null, Action<bool>? setSharing = null, Func<Task<WBFonts.Core.Sharing.SyncReport?>>? syncNow = null)
     {
         _db = db;
+        _sharing = sharing;
+        _setSharing = setSharing;
+        _syncNow = syncNow;
         _fontFolder = fontFolder;
         _moveFontFolder = moveFontFolder;
         _previews = previews;
@@ -44,7 +53,42 @@ public partial class SettingsWindow : Window
         AutoStartBox.IsChecked = Shell.StartsAtSignIn;
         CopyBox.IsChecked = CopiesToVault(db);
         ShowPreviewUsage();
+        ShowSharing();
         _loading = false;
+    }
+
+    /// <summary>Whether the library is shared, and which other computers have been heard from.</summary>
+    private void ShowSharing(string? lastPass = null)
+    {
+        if (_sharing is null || _setSharing is null) { SharingPanel.Visibility = Visibility.Collapsed; return; }
+        bool on = _sharing.Enabled;
+        SharingBox.IsChecked = on;
+        SharingStatusPanel.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        if (!on) return;
+        var peers = _sharing.Peers;
+        string heard = peers.Count == 0
+            ? "No other computer has been heard from yet. Turn this on in WBFonts on the other computer too, then let your sync program run."
+            : string.Join("\n", peers.Select(p => $"{p.Name}: {p.Fonts:N0} fonts, last heard {p.Written.ToLocalTime():g}" + (p.Problem is null ? "" : ". " + p.Problem)));
+        SharingText.Text = (lastPass is null ? "" : lastPass + "\n") + heard;
+    }
+
+    private void Sharing_Click(object sender, RoutedEventArgs e)
+    {
+        if (_sharing is null || _setSharing is null) return;
+        _setSharing(SharingBox.IsChecked == true);
+        ShowSharing();
+    }
+
+    private async void SyncNow_Click(object sender, RoutedEventArgs e)
+    {
+        if (_syncNow is null) return;
+        SyncNowButton.IsEnabled = false;
+        try
+        {
+            var report = await _syncNow();
+            ShowSharing(report?.Describe() ?? "WBFonts is busy with something else; try again in a moment.");
+        }
+        finally { SyncNowButton.IsEnabled = true; }
     }
 
     private void ShowPreviewUsage()
@@ -94,6 +138,7 @@ public partial class SettingsWindow : Window
         try
         {
             if (await _moveFontFolder(dialog.FolderName) is { } moved) FontFolderText.Text = _fontFolder = moved;
+            ShowSharing(); // the new folder may hold a shared library the user just chose to join
         }
         finally { ChangeFontFolderButton.IsEnabled = true; }
     }

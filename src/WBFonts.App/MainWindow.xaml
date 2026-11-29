@@ -260,6 +260,10 @@
                     ToolTip="Retire PostScript Type 1 fonts that have an OpenType or TrueType copy, and convert the rest to OpenType" />
           <MenuItem Header="Relin_k fonts to a folder…" Click="OnRelink" />
           <Separator />
+          <MenuItem x:Name="AddNewFromFolderMenu" Header="Add new fonts from the font _folder…" Click="OnAddNewFromFontFolder"
+                    ToolTip="Search the font folder for font files that aren't in a library yet" />
+          <MenuItem x:Name="SyncNowMenu" Header="S_ync shared library now" Click="OnSyncNow"
+                    ToolTip="Read the font folder and your other computers' changes now, rather than when WBFonts next notices them" />
           <MenuItem Header="Open _font folder" Click="OnOpenFontFolder" ToolTip="Where fonts copied into WBFonts are kept; choose it in Settings" />
           <MenuItem Header="Open _Deleted folder" Click="OnOpenDeletedFolder"
                     ToolTip="Fonts you deleted, retired PostScript fonts and the originals of corrected fonts" />

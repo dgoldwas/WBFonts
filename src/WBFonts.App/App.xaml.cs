@@ -32,6 +32,7 @@ public partial class App : Application
             return false;
         }
         Engine next;
+        WBFonts.Core.Engine.AppVersion = WBFonts.Core.Updates.UpdateService.CurrentVersion;
         try { next = new Engine(cataloguePath: path); }
         catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or InvalidOperationException or Microsoft.Data.Sqlite.SqliteException)
         {
@@ -43,6 +44,7 @@ public partial class App : Application
             var existing = next.Database.GetSettings();
             foreach (var (key, value) in seedSettings)
                 if (!existing.ContainsKey(key) && !key.StartsWith("activation.", StringComparison.Ordinal) && !key.StartsWith("google.", StringComparison.Ordinal)
+                    && !key.StartsWith("sync.", StringComparison.Ordinal) // sharing belongs to one database and its font folder
                     && key != WBFonts.Core.Engine.FontFolderSetting) // each database has its own font folder
                     next.Database.SetSetting(key, value);
         }
@@ -54,6 +56,9 @@ public partial class App : Application
         Theme.Apply(Engine.Database.GetSetting(SettingsWindow.ThemeKey), Engine.Database.GetSetting(SettingsWindow.AccentKey));
         // Fonts that should be active are loaded again here: once per sign-in, or when this database was closed earlier.
         var restored = Engine.Activation.RestoreSession();
+        // Google Fonts downloads used to live in the font folder; they are this PC's own, so they move out beside the database.
+        try { Engine.MoveGoogleDownloadsOutOfFontFolder(); }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException) { }
 
         _window = new MainWindow(Engine);
         _start?.CloseQuietly();
@@ -100,12 +105,27 @@ public partial class App : Application
         _bridge?.Dispose();
         _bridge = null;
         if (Engine is null) return;
+        FinishSharing();
         try { Engine.Activation.UnloadAll(); }
         catch (Exception ex) when (ex is System.IO.IOException or Microsoft.Data.Sqlite.SqliteException or ObjectDisposedException) { }
         _window?.CloseForExit();
         _window = null;
         Engine.Dispose();
         Engine = null;
+    }
+
+    /// <summary>Writes down, for the user's other computers, whatever changed here since the last pass, before the database closes.</summary>
+    private void FinishSharing()
+    {
+        if (Engine is null) return;
+        try
+        {
+            Engine.StopSharing();
+            // Closing is no time to ask, or to take many fonts out unasked: large removals wait for the next start.
+            Engine.Sharing.ConfirmRemoval = _ => false;
+            if (Engine.Sharing.Enabled) Engine.SyncNow(scan: false);
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException or ObjectDisposedException or InvalidOperationException) { }
     }
 
     private void ShowStart()
@@ -227,6 +247,7 @@ public partial class App : Application
         _tray = null;
         _window?.CloseForExit();
         _start?.CloseQuietly();
+        FinishSharing();
         Engine?.Dispose();
         Shutdown();
     }

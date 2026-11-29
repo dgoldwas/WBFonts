@@ -22,16 +22,21 @@ public sealed class GoogleFontsSource
     private readonly LibraryService _library;
     private readonly HttpClient _http;
 
-    public GoogleFontsSource(Database db, LibraryService library, HttpMessageHandler? handler = null)
+    /// <param name="folder">Where downloaded families are kept. It is outside the font folder, so a font folder shared between computers never carries them.</param>
+    public GoogleFontsSource(Database db, LibraryService library, HttpMessageHandler? handler = null, string? folder = null)
     {
         _db = db;
         _library = library;
+        Folder = folder ?? Path.Combine(library.VaultRoot, "Google Fonts");
         _http = handler is null ? new HttpClient() : new HttpClient(handler);
         _http.Timeout = TimeSpan.FromSeconds(60);
         _http.DefaultRequestHeaders.UserAgent.ParseAdd("WBFonts/1.0");
     }
 
-    public string FamilyFolder(string family) => Path.Combine(_library.VaultRoot, "Google Fonts", LibraryService.SafeName(family));
+    /// <summary>The folder holding a folder for each downloaded family.</summary>
+    public string Folder { get; }
+
+    public string FamilyFolder(string family) => Path.Combine(Folder, LibraryService.SafeName(family));
 
     /// <summary>Google prefixes its JSON with an anti-hijacking line; drop it before parsing.</summary>
     internal static string StripJsonGuard(string body)
@@ -122,7 +127,7 @@ public sealed class GoogleFontsSource
         Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps
         && AllowedDownloadHosts.Contains(uri.Host, StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>Downloads a family into the vault and catalogues it in the Google Fonts library.</summary>
+    /// <summary>Downloads a family and catalogues it in the Google Fonts library.</summary>
     public async Task<ImportResult> InstallFamilyAsync(string family, IProgress<ImportProgress>? progress = null, CancellationToken cancel = default)
     {
         var library = _db.GetOrCreateServiceLibrary(LibraryKind.Google, LibraryName);
@@ -155,7 +160,7 @@ public sealed class GoogleFontsSource
             local.Add(target);
         }
         progress?.Report(new ImportProgress(files.Count, files.Count, ""));
-        // The files already sit inside the vault, so catalogue them where they are and mark the vault as owner.
+        // The files are where they stay, so catalogue them there, marked as WBFonts' own to delete.
         return _library.Import(library.Id, local, copyToVault: false, cancel: cancel, storageOverride: StorageKind.Vault, sourceId: family);
     }
 
@@ -181,7 +186,7 @@ public sealed class GoogleFontsSource
         if (faces.Count == 0) return 0;
         var folders = faces.Select(f => Path.GetDirectoryName(f.FilePath)).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         int removed = _library.Remove(faces.Select(f => f.Id).ToList());
-        string root = Path.Combine(_library.VaultRoot, "Google Fonts");
+        string root = Folder;
         foreach (string folder in folders)
             if (LibraryService.IsInside(folder, root) && !LibraryService.IsInside(root, folder)) RemoveEmptyFamilyFolder(folder);
         return removed;

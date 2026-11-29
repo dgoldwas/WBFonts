@@ -156,6 +156,7 @@ public static class ArchiveService
             {
                 db.RebasePaths(manifest.VaultRoot, currentVault);
                 db.SetSetting(Engine.FontFolderSetting, ""); // the restored fonts are in the Vault folder here, whatever folder they came from
+                db.ResetSharing(); // and that folder isn't the one the archive's library was shared through
                 db.ClearManagedActivation(keepPermanent: true);
                 db.SetSetting(ActivationService.ReapplySetting, "true");
                 foreach (var storage in new[] { StorageKind.Vault, StorageKind.InPlace })

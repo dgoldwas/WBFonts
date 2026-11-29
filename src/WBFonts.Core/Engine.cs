@@ -2,6 +2,7 @@ using WBFonts.Core.Activation;
 using WBFonts.Core.Data;
 using WBFonts.Core.Import;
 using WBFonts.Core.Library;
+using WBFonts.Core.Sharing;
 using WBFonts.Core.Sources;
 
 namespace WBFonts.Core;
@@ -30,6 +31,8 @@ public sealed class Engine : IDisposable
     public RelinkService Relink { get; }
     public FontFixService Fixes { get; }
     public SystemFontSwitch SystemSwitch { get; }
+    /// <summary>Sharing this library with the user's other computers through the font folder.</summary>
+    public SharedLibrary Sharing { get; }
 
     private FileSystemWatcher[] _adobeWatchers = Array.Empty<FileSystemWatcher>();
     private Timer? _adobeDebounce;
@@ -69,6 +72,11 @@ public sealed class Engine : IDisposable
         fontRegistry ??= new WindowsFontRegistry();
         Activation = new ActivationService(Database, loader, session ?? new RegistrySessionMarker());
         Library = new LibraryService(Database, fontFolder, Activation);
+        Library.OwnedFolders.Add(GoogleFolderFor(CataloguePath));
+        Sharing = new SharedLibrary(Database, Library, Activation, AppVersion);
+        // In a shared font folder, fonts are loaded from copies of their own, so the folder's files are never held open.
+        Activation.CopiesFolder = SiblingFolder(CataloguePath, "Active fonts");
+        Activation.UsesPrivateCopy = path => Sharing.Enabled && Library.IsInFontFolder(path);
         PostScript = new PostScriptService(Database, Activation, Library);
         Finder = new FontFinder(Database, Activation);
         Relink = new RelinkService(Database, Library, Activation);
@@ -76,7 +84,7 @@ public sealed class Engine : IDisposable
         SystemSwitch = new SystemFontSwitch(fontRegistry, loader);
         SystemFonts = new SystemFontsSource(Database, fontRegistry);
         AdobeFonts = new AdobeFontsSource(Database, adobeSyncRoot);
-        GoogleFonts = new GoogleFontsSource(Database, Library);
+        GoogleFonts = new GoogleFontsSource(Database, Library, folder: GoogleFolderFor(CataloguePath));
         GooglePreviews = new GooglePreviews(DataFolder);
         MonotypeImporter = new MonotypeVaultImporter(Database, Library);
         MoveLegacyFolders();
@@ -199,6 +207,57 @@ public sealed class Engine : IDisposable
     /// <summary>The default font folder, beside the catalogue: "Vault", or "&lt;name&gt; Vault".</summary>
     public string DefaultFontFolder => VaultFolderFor(CataloguePath);
 
+    /// <summary>The running program's version, written into this computer's shared-library state.</summary>
+    public static string AppVersion { get; set; } = Updates.UpdateService.CurrentVersion;
+
+    /// <summary>A folder beside a catalogue for its own use: "Google Fonts" beside the original <c>wbfonts.db</c>, "&lt;name&gt; Google Fonts" beside any other.</summary>
+    private static string SiblingFolder(string cataloguePath, string name)
+    {
+        string full = Path.GetFullPath(cataloguePath);
+        string folder = Path.GetDirectoryName(full)!;
+        return Path.GetFileName(full).Equals(CatalogueRegistry.DefaultFileName, StringComparison.OrdinalIgnoreCase)
+            ? Path.Combine(folder, name)
+            : Path.Combine(folder, Path.GetFileNameWithoutExtension(full) + " " + name);
+    }
+
+    /// <summary>Where a catalogue keeps Google Fonts downloads: beside it, never in the font folder (which may be shared between computers).</summary>
+    public static string GoogleFolderFor(string cataloguePath) => SiblingFolder(cataloguePath, "Google Fonts");
+
+    /// <summary>
+    /// Earlier versions downloaded Google fonts into the font folder's "Google Fonts" folder. They are this computer's own
+    /// (deactivating one deletes it), so they move out, beside the catalogue. Call once the session's fonts are restored:
+    /// active ones are switched off while their files move, then back on. Returns how many files moved.
+    /// </summary>
+    public int MoveGoogleDownloadsOutOfFontFolder()
+    {
+        string old = Path.Combine(VaultFolder, "Google Fonts"), now = GoogleFonts.Folder;
+        if (old.Equals(now, StringComparison.OrdinalIgnoreCase) || !Directory.Exists(old)) return 0;
+        var google = Database.GetLibraries().Where(l => l.Kind == LibraryKind.Google).Select(l => l.Id).ToHashSet();
+        var theirs = Database.GetFaces(new FaceQuery { LibraryKind = LibraryKind.Google }).Where(f => LibraryService.IsInside(f.FilePath, old)).ToList();
+        // A "Google Fonts" folder that holds none of the downloads is the user's own folder of that name: leave it.
+        if (theirs.Count == 0 || google.Count == 0) return 0;
+        var active = theirs.Where(f => f.Activation is ActivationMode.Temporary or ActivationMode.Permanent)
+            .GroupBy(f => f.Activation).ToDictionary(g => g.Key, g => (IReadOnlyCollection<long>)g.Select(f => f.Id).ToList());
+        foreach (var ids in active.Values) Activation.Deactivate(ids);
+        int count = 0;
+        try
+        {
+            count = Directory.GetFiles(old, "*", SearchOption.AllDirectories).Length;
+            var renamed = MoveTree(old, now);
+            Database.InTransaction(() =>
+            {
+                Database.RebasePaths(old + "\\", now + "\\");
+                foreach (var (wanted, actual) in renamed) Database.ReplaceFilePath(wanted, actual);
+            });
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { count = 0; } // in use: tried again next time
+        finally
+        {
+            foreach (var (mode, ids) in active) Activation.Activate(ids, mode);
+        }
+        return count;
+    }
+
     /// <summary>
     /// Makes <paramref name="newFolder"/> the font folder, moving everything in the current one there: the fonts copied into
     /// WBFonts, Google Fonts downloads and the Deleted folder. Active fonts there are switched off while their files move,
@@ -290,6 +349,7 @@ public sealed class Engine : IDisposable
             copy.RebasePaths(VaultFolder.TrimEnd('\\') + "\\", newVault.TrimEnd('\\') + "\\");
             copy.SetSetting(ActivationService.UnloadedSetting, Activation.SessionToken);
             copy.SetSetting(FontFolderSetting, ""); // its own font folder, beside it, never this one's
+            copy.ResetSharing(); // the copy's own font folder isn't shared with anyone until its owner says so
         }
         progress?.Report(new ImportProgress(files.Length, files.Length, ""));
         return files.Length;
@@ -307,7 +367,10 @@ public sealed class Engine : IDisposable
     public Data.Library EnsureDefaultLibrary()
     {
         var local = Database.GetLibraries().FirstOrDefault(l => l.Kind == LibraryKind.Local);
-        return local ?? Database.CreateLibrary("My Fonts");
+        if (local is not null) return local;
+        // The first library is the same library on every computer sharing it, unless that one was deleted along the way.
+        bool mainUsed = Database.HasFact("lib", Database.MainLibraryUid) || Database.GetLibraries().Any(l => l.Uid == Database.MainLibraryUid);
+        return Database.CreateLibrary("My Fonts", uid: mainUsed ? null : Database.MainLibraryUid);
     }
 
     /// <summary>Re-reads the Windows and Adobe fonts so their libraries match what is on the machine now.</summary>
@@ -347,9 +410,133 @@ public sealed class Engine : IDisposable
         _adobeWatchers = Array.Empty<FileSystemWatcher>();
     }
 
+    // ---- sharing the library through the font folder -------------------------
+
+    private FileSystemWatcher? _folderWatcher;
+    private Timer? _shareTimer;
+    private long _folderChangedAt, _seenVersion = -1, _seenVersionAt, _syncedVersion = -1;
+    private int _sharingBusy;
+    private const int FolderQuietMs = 4000, CatalogueQuietMs = 2000;
+
+    /// <summary>Raised on a background thread after a pass that did something: took in another computer's changes, followed the font folder, or wrote this computer's state.</summary>
+    public event Action<SyncReport>? LibrarySynced;
+
+    /// <summary>Raised on a background thread while a pass reads or takes in font files.</summary>
+    public event Action<ImportProgress>? SharingProgress;
+
+    /// <summary>
+    /// Keeps a shared library in step while WBFonts runs: watches the font folder (for files the mirror brings and the
+    /// other computers' state) and the catalogue (for changes made here), and runs a pass once each has gone quiet.
+    /// Does nothing when the library isn't shared.
+    /// </summary>
+    public void StartSharing()
+    {
+        StopSharing();
+        if (!Sharing.Enabled) return;
+        try
+        {
+            if (Directory.Exists(VaultFolder))
+            {
+                var w = new FileSystemWatcher(VaultFolder)
+                {
+                    IncludeSubdirectories = true, InternalBufferSize = 64 * 1024,
+                    NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite | NotifyFilters.Size,
+                };
+                w.Created += OnFolderChange; w.Deleted += OnFolderChange; w.Renamed += OnFolderChange; w.Changed += OnFolderChange;
+                w.Error += (_, _) => Interlocked.Exchange(ref _folderChangedAt, Environment.TickCount64); // too much at once to list: just look
+                w.EnableRaisingEvents = true;
+                _folderWatcher = w;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { }
+        Interlocked.Exchange(ref _folderChangedAt, Environment.TickCount64 - FolderQuietMs); // the first tick looks at everything
+        _shareTimer = new Timer(_ => ShareTick(), null, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(2));
+    }
+
+    /// <summary>
+    /// Turns sharing this library through the font folder on or off. Turning it on reloads the fonts active from the font
+    /// folder out of private copies, so the folder's files are no longer held open; it does not start the background watch
+    /// (<see cref="StartSharing"/> does).
+    /// </summary>
+    public void SetSharing(bool on)
+    {
+        Sharing.Enabled = on;
+        if (!on) { StopSharing(); return; }
+        var inPlace = Database.GetManagedActiveFiles().Where(f => f.Loaded is null && Library.IsInFontFolder(f.Path)).ToList();
+        foreach (var group in inPlace.GroupBy(f => f.Activation))
+        {
+            var ids = group.SelectMany(f => Database.GetFacesByFile(f.Id)).Select(f => f.Id).ToList();
+            Activation.Deactivate(ids);
+            Activation.Activate(ids, group.Key);
+        }
+    }
+
+    public void StopSharing()
+    {
+        _shareTimer?.Dispose();
+        _shareTimer = null;
+        _folderWatcher?.Dispose();
+        _folderWatcher = null;
+    }
+
+    private void OnFolderChange(object sender, FileSystemEventArgs e)
+    {
+        // This computer's own state file, and its temporary name while it is written, are no news.
+        if (Path.GetFileName(e.FullPath).StartsWith(Database.DeviceId, StringComparison.OrdinalIgnoreCase)) return;
+        Interlocked.Exchange(ref _folderChangedAt, Environment.TickCount64);
+    }
+
+    private void ShareTick()
+    {
+        if (Interlocked.CompareExchange(ref _sharingBusy, 1, 0) != 0) return;
+        try
+        {
+            if (!Sharing.Enabled) return;
+            long now = Environment.TickCount64;
+            long folderAt = Interlocked.Read(ref _folderChangedAt);
+            bool folder = folderAt != 0 && now - folderAt >= FolderQuietMs;
+            long version = Database.WriteVersion;
+            if (version != _seenVersion) { _seenVersion = version; _seenVersionAt = now; }
+            bool catalogue = version != _syncedVersion && now - _seenVersionAt >= CatalogueQuietMs;
+            if (!folder && !catalogue) return;
+            if (folder) Interlocked.CompareExchange(ref _folderChangedAt, 0, folderAt);
+            RunSync(folder);
+        }
+        catch (Exception ex) when (ex is ObjectDisposedException or Microsoft.Data.Sqlite.SqliteException or IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            // The catalogue was closed under the pass, or the folder went away: the next tick starts afresh.
+        }
+        finally { Interlocked.Exchange(ref _sharingBusy, 0); }
+    }
+
+    private SyncReport RunSync(bool scan)
+    {
+        var report = Sharing.Sync(scan, new Progress(p => SharingProgress?.Invoke(p)));
+        if (report.Deferred) Interlocked.Exchange(ref _folderChangedAt, Environment.TickCount64); // look again when the other program is done
+        _syncedVersion = Database.WriteVersion;
+        if (report.Ran && (report.CatalogueChanged || report.StateWritten || report.HeardFrom.Count > 0)) LibrarySynced?.Invoke(report);
+        return report;
+    }
+
+    /// <summary>Runs a full pass now, waiting for one already under way. For "Sync now" and for closing.</summary>
+    public SyncReport SyncNow(bool scan = true)
+    {
+        var wait = new SpinWait();
+        while (Interlocked.CompareExchange(ref _sharingBusy, 1, 0) != 0) wait.SpinOnce();
+        try { return RunSync(scan); }
+        finally { Interlocked.Exchange(ref _sharingBusy, 0); }
+    }
+
+    /// <summary>Reports straight away on the calling thread; System.Progress would post to whatever context made it.</summary>
+    private sealed class Progress(Action<ImportProgress> report) : IProgress<ImportProgress>
+    {
+        public void Report(ImportProgress value) => report(value);
+    }
+
     public void Dispose()
     {
         StopWatchingAdobeFonts();
+        StopSharing();
         _adobeDebounce?.Dispose();
         Database.Dispose();
     }

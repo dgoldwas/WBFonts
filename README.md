@@ -113,6 +113,7 @@ Closing the window leaves WBFonts in the notification area. Use **File › Exit 
 | **Import from Monotype Connect** | Also Extensis Connect Fonts and Suitcase Fusion: libraries, sets, favourites, classifications. |
 | **Collect for output** | Copies fonts into a folder or zip with a report, to hand to a printer or colleague. |
 | **Vault archives** | One file holding the catalogue and the vault's fonts, for backup or moving computers. |
+| **Two computers, one library** | Share a library through a font folder your sync program mirrors: fonts, sets, tags, favourites and notes stay in step on each PC. |
 | **Themes** | The Warm Butter glass look: System, Light or Dark, with seven accents. |
 | **Updates** | Notices new releases and installs them on request. |
 
@@ -126,7 +127,7 @@ By default fonts are copied into the font folder, so they keep working if the or
 
 ### The font folder
 
-The font folder is where WBFonts keeps its fonts: the ones copied into it, in folders by family (`A\Alegreya\…`), and Google Fonts downloads. It starts as `Vault` beside the library database; choose your own in **Edit › Settings › Font folder › Change…** and everything in it moves there. Active fonts are switched off while their files move, then back on. Fonts you added without copying stay where they are. **Tools › Search folder for fonts…** starts in the font folder, and **Library › Open font folder** opens it in Explorer.
+The font folder is where WBFonts keeps its fonts: the ones copied into it, in folders by family (`A\Alegreya\…`). It starts as `Vault` beside the library database; choose your own in **Edit › Settings › Font folder › Change…** and everything in it moves there. Active fonts are switched off while their files move, then back on. Fonts you added without copying stay where they are. **Tools › Search folder for fonts…** starts in the font folder, and **Library › Open font folder** opens it in Explorer.
 
 Its **Deleted** folder holds what WBFonts sets aside instead of deleting for good. Nothing in it is part of the library, and folder searches skip it:
 
@@ -135,6 +136,43 @@ Its **Deleted** folder holds what WBFonts sets aside instead of deleting for goo
 - **Originals of corrected fonts**: each file as it was before **Correct details…**. **Put back the original font…** needs these.
 
 **Delete font files…** (right-click, or **Shift+Delete**) takes the selected fonts out of WBFonts and moves their files to `Deleted\Deleted fonts`, after a warning that says what happens. A font from inside the font folder keeps its place below it there; one from elsewhere keeps its full path, so nothing collides. A collection file goes as a whole, and a PostScript font's `.pfm`, `.afm` and `.inf` go with it. Windows, Adobe and Google fonts are never deleted. To get a font back, move its files out and add them again. **Remove from WBFonts…** (**Delete**) only forgets fonts that weren't copied, and deletes the copies WBFonts made.
+
+### Two computers, one library
+
+If a sync program (FreeFileSync, a NAS client, Dropbox) keeps the same font folder on two or more of your computers, WBFonts on each of them can share one library through it. WBFonts never copies anything between computers itself; it works with whatever mirrors the folder.
+
+**To set it up**
+
+1. On the computer with the fonts, choose that folder in **Edit › Settings › Font folder › Change…**, then tick **Share this library with my other computers** just below. Add the fonts to a library if they aren't in one yet (**File › Add a folder of fonts…**; fonts already in the font folder are added where they are).
+2. Let your sync program copy the folder to the other computer.
+3. On the other computer, choose its copy of the folder as the font folder. WBFonts sees the shared library there and offers to **Share it here**. It then takes in the fonts with their libraries, sets, tags, favourites, notes and classifications. Nothing needs importing.
+
+**What is shared, and what isn't**
+
+| Shared on every computer | Each computer's own |
+|---|---|
+| Which fonts are in which library | What is active, and what stays active |
+| Sets, their nesting, and what's in them | Windows fonts and Adobe Fonts (each PC has its own) |
+| Tags, favourites, notes, classifications | Google Fonts downloads |
+| Saved searches (smart sets) | Fonts added from outside the font folder |
+| Corrections, and the originals to put back | Theme, columns and other settings |
+| Removing or deleting a font | |
+
+**How it behaves**
+
+- **Fonts are known by their content, not their path.** The font folder can be `D:\Fonts` on one PC and `L:\Fonts` on another, and you can rearrange files inside it in Explorer: WBFonts follows a moved file and keeps its sets and tags.
+- **Changes made on both computers between syncs all survive.** If both changed the very same thing (the note on one font, say), the later change wins.
+- **A missing file is never a decision.** If a file disappears, the font shows under Problem fonts and comes back when the file does. A font leaves the shared library only when you remove or delete it in WBFonts. An empty font folder (a drive not connected, a sync gone wrong) changes nothing.
+- **New files are offered, not added.** Font files that turn up in the font folder without being in a library are counted in the status bar; **Library › Add new fonts from the font folder…** lists them. Copies of fonts already in a library aren't listed.
+- **Active fonts load from their own copies**, kept beside the library database, so the files in the font folder are never held open. Your sync program can replace, move or delete them while a font is in use, and a change made on the other computer can't pull a font out from under an open document. The copy is refreshed at each sign-in.
+- **Many removals ask first.** When another computer removed 20 or more fonts, or a library, WBFonts asks before doing the same here. Only its list changes; your sync program deals with the files.
+- **Fonts whose files haven't arrived yet** wait: the status bar says how many, and they appear when the files do.
+
+WBFonts looks again a few seconds after the folder or the library changes, and **Library › Sync shared library now** does it at once. While FreeFileSync is working in the folder, WBFonts waits for it to finish. Settings lists the other computers and when each was last heard from.
+
+Each computer writes one small file into `<font folder>\.wbfonts\` and reads the others'. Keep that folder in your sync. Leave recycle folders such as a NAS's `#recycle` out of it; WBFonts ignores them either way.
+
+Run a big clean-up (such as **Clean up PostScript fonts…**) on one computer and let the sync finish before working on the other. Both computers need a WBFonts new enough to read each other's files; Settings says so when one doesn't.
 
 ### Libraries and sets
 
@@ -300,6 +338,8 @@ wbfonts-cli collect TEXT|--id 1,2|--library NAME --to FOLDER [--name NAME] [--zi
 wbfonts-cli archive create FILE [--include-in-place] | archive restore FILE
 wbfonts-cli system-fonts list | off FILE... | on FILE... | restore-all
 wbfonts-cli verify                               flag managed fonts whose files are missing
+wbfonts-cli font-folder [PATH]                   show the font folder, or make PATH the font folder
+wbfonts-cli share [on|off|sync|status]           share the library with your other computers through the font folder
 wbfonts-cli document-fonts FILE... [--activate]  list (and find or activate) the fonts an Adobe document uses
 wbfonts-cli adobe-plugins [photoshop|indesign] [--out FOLDER] [--install]
                                                  build the Photoshop and InDesign plug-ins, and install them
@@ -319,7 +359,9 @@ Finding similar fonts and the glyph browser need the app, since they draw the fo
 | Library database | `%LOCALAPPDATA%\WBFonts\wbfonts.db` (SQLite), or any `.wbfonts` file you create |
 | Font folder | Chosen in Settings; by default `%LOCALAPPDATA%\WBFonts\Vault\`, or for a `.wbfonts` file "<name> Vault" beside it |
 | Which database is open, and recent ones | `%LOCALAPPDATA%\WBFonts\catalogues.json` |
-| Downloaded Google families | `<font folder>\Google Fonts\` |
+| Downloaded Google families | `%LOCALAPPDATA%\WBFonts\Google Fonts\`, or "<name> Google Fonts" beside a `.wbfonts` file. Earlier versions kept them in the font folder; they move the first time the database opens. |
+| Shared library state | `<font folder>\.wbfonts\`, one `.wbstate` file for each computer |
+| Private copies of active fonts (shared libraries only) | `%LOCALAPPDATA%\WBFonts\Active fonts\` |
 | Google Fonts previews | `%LOCALAPPDATA%\WBFonts\Google previews\` |
 | Deleted fonts, retired PostScript fonts, originals of corrected fonts | `<font folder>\Deleted\`. Earlier versions kept originals in `Vault\.originals` and retired fonts in the data folder; they move here the first time the database opens. |
 | Backups made by a restore | `%LOCALAPPDATA%\WBFonts\Backup-<date>\` |
@@ -367,6 +409,8 @@ The icon is drawn by `src/WBFonts.App/assets/make-icon.ps1`, which mirrors `WBFo
 
 **Adobe Fonts.** Read from Creative Cloud's sync folder (`%APPDATA%\Adobe\CoreSync\plugins\livetype`) and its manifest. Read-only by design.
 
+**Sharing between computers.** Each computer keeps its own database. What they share is a list of facts, each with a time stamp: this font (by fingerprint) is in that library, is a favourite, is in that set. Every computer writes all the facts it knows to its own file in `<font folder>\.wbfonts\` and never touches another computer's file, so the program mirroring the folder never meets a conflict. On reading another computer's file the newest stamp wins, fact by fact, and the database is brought into line. A removal is a fact too, which is how WBFonts tells "removed on purpose" from "the file hasn't arrived" or "the file went missing". Merging never moves or deletes a font file.
+
 **Google Fonts.** The catalogue and each family's download manifest come from `fonts.google.com`; files are fetched only from `fonts.gstatic.com`, over HTTPS, into a folder named by WBFonts rather than by the manifest.
 
 ## Limits and things not built yet
@@ -374,6 +418,7 @@ The icon is drawn by `src/WBFonts.App/assets/make-icon.ps1`, which mirrors `WBFo
 - **Not built:** an Illustrator plug-in, and activating a set when a particular application starts.
 - **The Adobe plug-ins act after a document opens,** so Photoshop or InDesign may show its Missing Fonts dialog first. Activate fonts for document avoids that.
 - **A font belongs to one library.** Use sets to group fonts across a library.
+- **Sharing between computers is as current as your sync program.** WBFonts can't make it run. A Windows, Adobe or Google font placed in a shared set shows on another PC only where that PC has the same font file. Two sets given the same name on two PCs before they first sync stay two sets.
 - **Fonts Suitcase turned off in Windows** are recorded in Suitcase's own list. WBFonts does not read it, so it will not show or restore them.
 - **The protected Windows fonts** are a built-in list of file-name prefixes: conservative rather than exact.
 - **Classifications are a first guess** from the font's names and flags, not from its shapes; change them per font with Classify as or Correct details.

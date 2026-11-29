@@ -151,6 +151,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         _engine.Activation.Changed += OnActivationChanged;
         _engine.Activation.FilesSwitched += OnFilesSwitched;
         _engine.AdobeFontsChanged += OnAdobeFontsChanged;
+        StartSharing();
 
         BuildNavigation();
         UpdateCounts();
@@ -187,6 +188,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         _engine.Activation.Changed -= OnActivationChanged;
         _engine.Activation.FilesSwitched -= OnFilesSwitched;
         _engine.AdobeFontsChanged -= OnAdobeFontsChanged;
+        StopSharing();
         Theme.Changed -= OnThemeChanged;
         _searchTimer.Stop();
         _updateTimer.Stop();
@@ -214,6 +216,9 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             bool stale = !DateTime.TryParse(_db.GetSetting("google.catalogue.refreshed"), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var when)
                          || DateTime.UtcNow - when > TimeSpan.FromDays(7);
             StudyNewFonts(); // Windows and Adobe fonts, and anything added before this version, get studied too
+            // Only now: the first pass over a shared font folder must not run into the re-read of Windows and Adobe fonts.
+            OfferSharing();
+            _engine.StartSharing();
             if (stale) { await _engine.GoogleFonts.RefreshCatalogueAsync(); BuildNavigation(); }
         }
         catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or TaskCanceledException or InvalidDataException or IOException or System.Text.Json.JsonException)
@@ -1710,7 +1715,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     // ---- libraries, sets, tools --------------------------------------------
 
     private void OnSettings(object sender, RoutedEventArgs e) =>
-        new SettingsWindow(_db, _engine.VaultFolder, MoveFontFolderAsync, _engine.GooglePreviews, OnClearGooglePreviews) { Owner = this }.ShowDialog();
+        new SettingsWindow(_db, _engine.VaultFolder, MoveFontFolderAsync, _engine.GooglePreviews, OnClearGooglePreviews,
+            _engine.Sharing, SetSharing, SyncNowAsync) { Owner = this }.ShowDialog();
 
     private void OnAbout(object sender, RoutedEventArgs e)
     {
@@ -1891,7 +1897,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         int files = Directory.Exists(current) ? Directory.EnumerateFiles(current, "*", SearchOption.AllDirectories).Count() : 0;
         bool occupied = Directory.Exists(folder) && Directory.EnumerateFileSystemEntries(folder).Any();
         string text = $"Make this the font folder?\n\n{folder}\n\n" +
-                      (files > 0 ? $"The {files:N0} file(s) in the current font folder move there: the fonts copied into WBFonts, Google Fonts downloads and the Deleted folder. " +
+                      (files > 0 ? $"The {files:N0} file(s) in the current font folder move there: the fonts copied into WBFonts and the Deleted folder. " +
                                    "Active fonts among them are switched off while they move, then back on." : "Nothing needs to move: the current font folder is empty.") +
                       (occupied ? "\n\nThe folder already has files in it. They stay as they are, beside WBFonts' folders; add them with Search folder for fonts if you want them in a library." : "") +
                       "\n\nFonts you added without copying stay where they are.";
@@ -1901,6 +1907,9 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         if (moved is null) return null;
         ShowStatus($"The font folder is now {_engine.VaultFolder}" + (moved > 0 ? $"; {moved:N0} file(s) moved." : "."));
         AfterChange();
+        // The new folder may hold a library another computer shares; and a shared library is watched where it now is.
+        OfferSharing();
+        _engine.StartSharing();
         return _engine.VaultFolder;
     }
 
