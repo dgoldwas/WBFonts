@@ -24,6 +24,7 @@ namespace WBFonts.Screenshots;
 ///   Screenshots duplicates DATAFOLDER OUTFOLDER  Duplicates, with a second copy of one family in another library
 ///   Screenshots settings DATAFOLDER OUTFOLDER  Settings on each of its tabs
 ///   Screenshots verify DATAFOLDER OUTFOLDER  Verify database and Verify font folder, as found
+///   Screenshots nav-state DATAFOLDER OUTFOLDER  folds sidebar rows, refreshes and reopens, and says what stayed folded
 ///   Screenshots undo DATAFOLDER OUTFOLDER  Del, Shift+Del and Ctrl+Z on a few fonts (use a copy of the demo: it changes the library)
 ///   Screenshots similar DATAFOLDER OUTFOLDER  Find similar twice, its sidebar rows, the scroll reset and the 30-minute clearing
 /// </summary>
@@ -40,8 +41,8 @@ public static class Program
         if (args[0] == "build-demo") return BuildDemo(data).GetAwaiter().GetResult();
         bool folderSearch = args[0] == "folder-search" && args.Length >= 4;
         bool correct = args[0] == "correct-dialog", google = args[0] == "google-previews", duplicates = args[0] == "duplicates", similar = args[0] == "similar";
-        bool sharing = args[0] == "sharing", settingsTabs = args[0] == "settings", undo = args[0] == "undo", verify = args[0] == "verify";
-        if (args[0] != "shoot" && !folderSearch && !correct && !google && !duplicates && !similar && !sharing && !settingsTabs && !undo && !verify || args.Length < 3) return 2;
+        bool sharing = args[0] == "sharing", settingsTabs = args[0] == "settings", undo = args[0] == "undo", verify = args[0] == "verify", navState = args[0] == "nav-state";
+        if (args[0] != "shoot" && !folderSearch && !correct && !google && !duplicates && !similar && !sharing && !settingsTabs && !undo && !verify && !navState || args.Length < 3) return 2;
 
         string output = Path.GetFullPath(args[2]);
         Directory.CreateDirectory(output);
@@ -61,6 +62,7 @@ public static class Program
                 else if (settingsTabs) await ShootSettingsTabs(app, data, output);
                 else if (undo) await TryUndo(app, output);
                 else if (verify) await ShootVerify(app, output);
+                else if (navState) await TryNavState(app);
                 else await Shoot(app, data, output);
             }
             catch (Exception ex) { Console.Error.WriteLine(ex); exit = 1; }
@@ -379,6 +381,38 @@ public static class Program
             Console.WriteLine($"{(folder ? "folder" : "database")}: {Field<TextBlock>(verify, "SummaryText").Text}");
             await Save(verify, output, folder ? "verify-folder.png" : "verify-database.png", 600);
         }
+    }
+
+    /// <summary>Folds the library holding a selected set, refreshes the sidebar, then rebuilds it as a restart would.</summary>
+    static async Task TryNavState(App.App app)
+    {
+        if (!app.OpenCatalogue(Path.Combine(Environment.GetEnvironmentVariable("WBFONTS_DATA")!, CatalogueRegistry.DefaultFileName))) throw new InvalidOperationException("Could not open the catalogue");
+        var w = (MainWindow)Get(app, "_window")!;
+        await Wait(1500);
+        var nav = Field<TreeView>(w, "Nav");
+        IEnumerable<NavNode> Roots() => (IEnumerable<NavNode>)nav.ItemsSource;
+        NavNode Node(string title) => FindPath(Roots(), title)![^1];
+        var library = Roots().Single(r => r.Key == "h:libraries").Children.First(l => l.Children.Count > 0);
+        var set = library.Children[0];
+        Console.WriteLine($"library {library.Title}, set {set.Title}");
+        Call(w, "SelectNav", set.Key);
+        await Wait(500);
+        library = Node(library.Title);
+        library.IsExpanded = false;
+        Node("Smart sets").IsExpanded = false;
+        await Wait(800); // the save waits a moment
+        Call(w, "BuildNavigation");
+        await Wait(300);
+        Console.WriteLine($"after a refresh: {library.Title} open={Node(library.Title).IsExpanded}, Smart sets open={Node("Smart sets").IsExpanded}, selected={((NavNode)Get(w, "_node")!).Title}");
+        nav.ItemsSource = null; // as when WBFonts starts
+        Call(w, "BuildNavigation");
+        await Wait(300);
+        Console.WriteLine($"after a restart: {library.Title} open={Node(library.Title).IsExpanded}, Smart sets open={Node("Smart sets").IsExpanded}, selected={((NavNode)Get(w, "_node")!).Title}");
+        Node(library.Title).IsExpanded = true;
+        await Wait(800);
+        nav.ItemsSource = null;
+        Call(w, "BuildNavigation");
+        Console.WriteLine($"opened again, restart: {library.Title} open={Node(library.Title).IsExpanded}, {set.Title} open={Node(set.Title).IsExpanded}");
     }
 
     /// <summary>Settings, once on each of its tabs.</summary>

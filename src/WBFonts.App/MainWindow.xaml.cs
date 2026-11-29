@@ -154,7 +154,10 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         _engine.AdobeFontsChanged += OnAdobeFontsChanged;
         StartSharing();
 
+        LoadFamiliesOpen();
         BuildNavigation();
+        // The row restored may sit inside a folded library, where selecting it raises no event to load its list.
+        Dispatcher.BeginInvoke(() => { if (!_exiting && FaceList.ItemsSource is null) ReloadCurrent(); }, DispatcherPriority.Loaded);
         UpdateCounts();
         StartUpdateChecks();
         _studyTimer.Tick += OnStudyTick;
@@ -185,6 +188,9 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
     public void CloseForExit()
     {
+        foreach (var g in _groups) if (g.IsExpanded) _expandedFamilies.Add(g.Name); else _expandedFamilies.Remove(g.Name);
+        SaveFamiliesOpen();
+        SaveNavState();
         _exiting = true;
         _engine.Activation.Changed -= OnActivationChanged;
         _engine.Activation.FilesSwitched -= OnFilesSwitched;
@@ -240,7 +246,14 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         // Rows keep whatever open or closed state they had, so a rebuild after a change does not fold the sidebar up.
         var wasExpanded = new Dictionary<string, bool>();
         void Remember(IEnumerable<NavNode> nodes) { foreach (var n in nodes) { wasExpanded[n.Key] = n.IsExpanded; Remember(n.Children); } }
+        bool first = Nav.ItemsSource is null;
         if (Nav.ItemsSource is IEnumerable<NavNode> old) Remember(old);
+        else
+        {
+            // The first build after opening: rows open as they were left, on the row that was showing.
+            wasExpanded = SavedNavState();
+            selectedKey ??= _db.GetSetting(NavSelectedKey);
+        }
         var libraries = _db.GetLibraries();
         _libraryNames = libraries.ToDictionary(l => l.Id, l => l.Name);
         _localLibraryIds = libraries.Where(l => l.Kind == LibraryKind.Local).Select(l => l.Id).ToHashSet();
@@ -309,12 +322,14 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
         void Restore(IEnumerable<NavNode> nodes) { foreach (var n in nodes) { if (wasExpanded.TryGetValue(n.Key, out bool open)) n.IsExpanded = open; Restore(n.Children); } }
         Restore(roots);
+        WatchNav(roots);
         // A TreeView with the keyboard focus selects its first row when its rows are replaced, which would jump to
         // All fonts; that selection is ignored here and the row that was showing is selected again.
         _rebuildingNav = true;
         try { Nav.ItemsSource = roots; }
         finally { _rebuildingNav = false; }
-        var target = Find(roots, selectedKey) ?? roots[0];
+        // Rows are opened to reveal the selected one only when it is new (a set just made); one the user folded away stays folded.
+        var target = Find(roots, selectedKey, expandTo: !first && selectedKey is not null && !wasExpanded.ContainsKey(selectedKey)) ?? roots[0];
         if (!ReferenceEquals(target, roots[0])) roots[0].IsSelected = false;
         target.IsSelected = true;
         _node = target;
@@ -336,13 +351,14 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         }
     }
 
-    private static NavNode? Find(IEnumerable<NavNode> nodes, string? key)
+    /// <summary>The row with <paramref name="key"/>; with <paramref name="expandTo"/>, the rows above it are opened so it shows.</summary>
+    private static NavNode? Find(IEnumerable<NavNode> nodes, string? key, bool expandTo = true)
     {
         if (key is null) return null;
         foreach (var n in nodes)
         {
             if (n.Key == key) return n;
-            if (Find(n.Children, key) is { } child) { n.IsExpanded = true; return child; }
+            if (Find(n.Children, key, expandTo) is { } child) { if (expandTo) n.IsExpanded = true; return child; }
         }
         return null;
     }
@@ -352,6 +368,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         if (_rebuildingNav) return; // the sidebar's rows are being replaced; BuildNavigation selects the right one
         if (e.NewValue is not NavNode node || node.Kind == NavKind.Header || ReferenceEquals(node, _node) && FaceList.ItemsSource is not null) return;
         _node = node;
+        SaveSelectedNav(node);
         PruneSimilarSearches(); // one that ran out while it was being looked at goes once you leave it
         ApplySearchField(); // the search hint names what is being searched
         HideFamilyPage(); // choosing another library or set leaves the family page
@@ -521,6 +538,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         ViewModeBar.Visibility = Visibility.Visible;
         ViewModeBar.IsEnabled = similarTo is null;
         foreach (var g in _groups) if (g.IsExpanded) _expandedFamilies.Add(g.Name); else _expandedFamilies.Remove(g.Name);
+        SaveFamiliesOpen();
         _groups = grouped ? BuildFamilyGroups(items) : new List<FamilyGroup>();
 
         _bulkSelecting = true;

@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026.11.29.4 — 2026-11-29
+
+### Fixed
+
+- **WBFonts remembers how you left it.** Libraries, sets and headings you fold in the sidebar stay folded, and the ones you open stay open, when WBFonts restarts, and when the sidebar refreshes after a change or a sync from your other computer. Before, it opened the library or set holding whatever was selected every time. The sidebar row you were on and the families you opened in the list come back too.
+
 ## 2026.11.29.3 — 2026-11-29
 
 ### Added
