@@ -44,6 +44,19 @@ public sealed class GdiFontLoader : IFontLoader
 
     public bool Remove(string activationString) => RemoveFontResourceExW(activationString, 0, IntPtr.Zero);
 
+    private const uint FR_PRIVATE = 0x10, FR_NOT_ENUM = 0x20;
+
+    /// <summary>
+    /// Whether Windows accepts a font: it is loaded for this process alone (no other app sees it, nothing is broadcast)
+    /// and unloaded straight away.
+    /// </summary>
+    public static bool CanLoadPrivately(string activationString)
+    {
+        int faces = AddFontResourceExW(activationString, FR_PRIVATE | FR_NOT_ENUM, IntPtr.Zero);
+        if (faces > 0) RemoveFontResourceExW(activationString, FR_PRIVATE | FR_NOT_ENUM, IntPtr.Zero);
+        return faces > 0;
+    }
+
     // Posted rather than sent so that one unresponsive application cannot stall activation.
     public void BroadcastChange() => PostMessageW(HWND_BROADCAST, WM_FONTCHANGE, IntPtr.Zero, IntPtr.Zero);
 }

@@ -73,11 +73,12 @@ public partial class MainWindow
         node.IsEditing = false;
         string name = node.EditText.Trim();
         if (name.Length == 0 || name == node.Title) return;
+        string old = node.Title;
         try
         {
-            if (node.SetId is long setId) _db.RenameSet(setId, name);
-            else if (node.SmartSetId is long smartId) _db.RenameSmartSet(smartId, name);
-            else _db.RenameLibrary(node.LibraryId!.Value, name);
+            if (node.SetId is long setId) { _db.RenameSet(setId, name); Remember($"renaming \"{old}\"", () => _db.RenameSet(setId, old)); }
+            else if (node.SmartSetId is long smartId) { _db.RenameSmartSet(smartId, name); Remember($"renaming \"{old}\"", () => _db.RenameSmartSet(smartId, old)); }
+            else { long lib = node.LibraryId!.Value; _db.RenameLibrary(lib, name); Remember($"renaming \"{old}\"", () => _db.RenameLibrary(lib, old)); }
         }
         catch (ArgumentException ex) { ShowStatus(ex.Message); return; }
         ShowStatus($"Renamed \"{node.Title}\" to \"{name}\".");
@@ -114,7 +115,9 @@ public partial class MainWindow
         else if (node is { SmartSetId: long smartId, BuiltIn: false })
         {
             if (Msg.Show(this, $"Delete the smart set \"{node.Title}\"? No fonts are affected.", "Delete smart set", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
+            var snapshot = _db.SnapshotSmartSet(smartId);
             _db.DeleteSmartSet(smartId);
+            Remember($"deleting the smart set \"{node.Title}\"", () => { _db.Restore(snapshot); });
         }
         else { ShowStatus($"\"{node.Title}\" cannot be deleted."); return; }
         if (_node?.Key == node.Key) _node = null;
@@ -124,7 +127,7 @@ public partial class MainWindow
 
     /// <summary>
     /// Deletes a set and the sets inside it, asking whether its fonts stay in the library or leave WBFonts as well.
-    /// Removing them deletes vault copies and forgets fonts added in place (their files stay on disk); Windows, Adobe
+    /// Removing them takes them out of the catalogue and leaves every file where it is; Windows, Adobe
     /// and Google fonts linked into the library are only unlinked.
     /// </summary>
     private async void DeleteSet(NavNode node, long setId)
@@ -158,15 +161,25 @@ public partial class MainWindow
             text.Append($"Keep fonts: they stay in {library}; only the set is removed.\n\n");
             text.Append("Remove fonts: they leave WBFonts as well. ");
             if (kept.Count > 0) text.Append($"{kept.Count:N0} that are also in other sets are kept, in the library and in those sets. ");
-            if (own.Count > 0)
-                text.Append(vault > 0 ? $"{vault:N0} stored in the WBFonts vault are deleted from it; fonts added in place stay on disk. " : "Their files stay on disk. ");
+            if (own.Count > 0) text.Append("Their files stay where they are. ");
             if (links.Count > 0) text.Append($"{links.Count:N0} Windows, Adobe or Google font(s) are only unlinked from {library}. ");
             int choice = Dialogs.Choose(this, "Delete set", text.ToString().TrimEnd(), "Keep fonts", "Remove fonts");
             if (choice < 0) return;
             removeFonts = choice == 1;
         }
 
+        var setSnapshot = _db.SnapshotSets(new[] { setId });
+        var linkUsage = removeFonts && links.Count > 0 ? _db.SnapshotUsage(links) : null;
+        var fontSnapshot = removeFonts ? _db.SnapshotFacesFiles(own.Select(f => f.Id).ToList()) : new CatalogueSnapshot();
         _db.DeleteSet(setId);
+        Remember($"deleting the set \"{node.Title}\"", async () =>
+        {
+            _db.Restore(setSnapshot);
+            if (linkUsage is not null) _db.Restore(linkUsage);
+            if (fontSnapshot.IsEmpty) return true;
+            // The set is back first, so the fonts return to it as well as to the library.
+            return await Run(() => _engine.Library.Restore(fontSnapshot), "Putting fonts back…") is not null;
+        });
         if (removeFonts)
         {
             if (links.Count > 0) _db.UnlinkFaces(links, libraryId);
@@ -226,8 +239,10 @@ public partial class MainWindow
 
     private void MoveSet(long setId, long? parentId, string title)
     {
+        var place = _db.GetSetPlace(setId);
         try { _db.MoveSet(setId, parentId); }
         catch (ArgumentException ex) { Msg.Show(this, ex.Message, "Move set"); return; }
+        if (place is { } was) Remember($"moving \"{title}\"", () => _db.MoveSet(setId, was.ParentId));
         _node = new NavNode { Key = "set:" + setId, Title = title };
         BuildNavigation();
         ShowStatus($"Moved \"{title}\".");

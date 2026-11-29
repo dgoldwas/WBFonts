@@ -96,6 +96,7 @@ public static class Theme
             SetBrush("FaintBrush", Color.FromRgb(140, 149, 166));
             SetBrush("GoodBrush", Color.FromRgb(61, 220, 151));
             SetBrush("CautionBrush", Color.FromRgb(255, 138, 138));
+            SetBrush("WarnBrush", Color.FromRgb(240, 184, 80));
             SetBrush("PanelBrush", Color.FromArgb(14, 255, 255, 255));
             SetBrush("PanelBorderBrush", Color.FromArgb(26, 255, 255, 255));
             Edge(Color.FromArgb(44, 255, 255, 255), Color.FromArgb(22, 255, 255, 255));
@@ -123,6 +124,7 @@ public static class Theme
             SetBrush("FaintBrush", Color.FromRgb(118, 118, 126));
             SetBrush("GoodBrush", Color.FromRgb(46, 125, 79));
             SetBrush("CautionBrush", Color.FromRgb(179, 38, 30));
+            SetBrush("WarnBrush", Color.FromRgb(158, 98, 0));
             SetBrush("PanelBrush", Color.FromArgb(158, 255, 255, 255));
             SetBrush("PanelBorderBrush", Color.FromArgb(24, 0, 0, 0));
             Edge(Color.FromArgb(255, 255, 255, 255), Color.FromArgb(24, 0, 0, 0));

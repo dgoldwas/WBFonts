@@ -125,6 +125,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         CommandBindings.Add(new CommandBinding(ActivatePermanentCommand, (_, _) => Activate(ActivationMode.Permanent)));
         CommandBindings.Add(new CommandBinding(DeactivateCommand, (_, _) => Deactivate()));
         CommandBindings.Add(new CommandBinding(RefreshCommand, (_, _) => RefreshSources()));
+        CommandBindings.Add(new CommandBinding(UndoCommand, OnUndoKey));
         CommandBindings.Add(new CommandBinding(ToggleDetailsCommand, (_, _) => ShowDetailsPanel(!_detailsShown, remember: true)));
         CommandBindings.Add(new CommandBinding(CloseFamilyCommand, (_, _) => CloseFamily(), (_, e) => e.CanExecute = FamilyPage.IsVisible));
 
@@ -1015,6 +1016,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private void OnNewTagKeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key != Key.Enter || NewTagBox.Text.Trim().Length == 0) return;
+        RememberUsage($"tagging {FontCount(SelectedIds.Count)} \"{NewTagBox.Text.Trim()}\"", SelectedIds);
         _db.AddTag(SelectedIds, NewTagBox.Text);
         NewTagBox.Clear();
         NewTagBox.Visibility = Visibility.Collapsed;
@@ -1023,17 +1025,19 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
     private void OnRemoveTag(object sender, RoutedEventArgs e)
     {
-        if (sender is Button { Tag: string tag }) { _db.RemoveTag(SelectedIds, tag); UpdateDetails(); }
+        if (sender is Button { Tag: string tag }) { RememberUsage($"removing the tag \"{tag}\"", SelectedIds); _db.RemoveTag(SelectedIds, tag); UpdateDetails(); }
     }
 
     private void OnAddTag(object sender, RoutedEventArgs e)
     {
-        if (SelectedIds is { Count: > 0 } ids && Dialogs.Ask(this, "Add tag", $"Tag for {ids.Count} font(s)") is { } tag) { _db.AddTag(ids, tag); UpdateDetails(); }
+        if (SelectedIds is { Count: > 0 } ids && Dialogs.Ask(this, "Add tag", $"Tag for {ids.Count} font(s)") is { } tag) { RememberUsage($"tagging {FontCount(ids.Count)} \"{tag.Trim()}\"", ids); _db.AddTag(ids, tag); UpdateDetails(); }
     }
 
     private void OnCommentLostFocus(object sender, RoutedEventArgs e)
     {
         if (_loadingDetails || CommentBox.Tag is not long id) return;
+        if (_db.GetFace(id) is not { } face || face.Comment == CommentBox.Text) return;
+        RememberUsage("the note", new[] { id });
         _db.SetComment(id, CommentBox.Text);
     }
 
@@ -1086,6 +1090,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private async void ActivateIds(List<long> ids, ActivationMode mode)
     {
         if (ids.Count == 0 || _busy) return;
+        var before = ActivationOf(ids);
         var result = await Run(() => _engine.Activation.Activate(ids, mode), "Activating…");
         if (result is null) return;
         var conflicts = result.Issues.Where(i => i.Problem == ActivationProblem.ConflictsWithActiveFont).ToList();
@@ -1103,6 +1108,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             }
             else result = new ActivationResult(changed, result.Issues.Except(conflicts).ToList());
         }
+        if (changed > 0) RememberActivation("activating " + FontCount(ids.Count), before);
         Report(result, changed, "activated");
         AfterChange(); // the list shows the new state before any question about starting at sign-in
         if (mode == ActivationMode.Permanent && changed > 0) OfferAutoStart();
@@ -1112,8 +1118,10 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     {
         if (ids.Count == 0 || _busy) return;
         // Google fonts are deleted when deactivated; they download again in one click from Browse all families.
+        var before = ActivationOf(ids);
         var (result, deleted) = await Run(() => _engine.Deactivate(ids), "Deactivating…");
         if (result is null) return;
+        if (result.FilesChanged > 0) RememberActivation("deactivating " + FontCount(ids.Count), before);
         Report(result, result.FilesChanged, "deactivated");
         if (deleted > 0 && result.Issues.Count == 0)
             ShowStatus((result.FilesChanged > 0 ? $"{result.FilesChanged:N0} font file(s) deactivated. " : "") +
@@ -1127,8 +1135,10 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
     public async void DeactivateAll()
     {
+        var before = ActivationOf(_db.GetFaces(new FaceQuery { Active = true }).Where(f => !f.IsReadOnly).Select(f => f.Id).ToList());
         var result = await Run(() => _engine.Activation.DeactivateAll(), "Deactivating…");
         if (result is null) return;
+        if (result.FilesChanged > 0) RememberActivation("deactivating all fonts", before);
         Report(result, result.FilesChanged, "deactivated");
         AfterChange();
     }
@@ -1464,6 +1474,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private string? DropFaces(long[] ids, NavNode node, bool copy)
     {
         if (node is not { LibraryId: long library, LibraryKind: LibraryKind.Local }) return null;
+        var before = _db.SnapshotUsage(ids);
         var result = _engine.Library.Place(ids, library, node.SetId, copy);
         int leftSource = 0;
         if (!copy && node.SetId is long target && _dragFromSet is long from && from != target)
@@ -1473,6 +1484,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         }
         string text = PlacedText(result, node.Title, node.SetId is not null, copy);
         if (leftSource > 0) text += " They were taken out of the set they were dragged from.";
+        if (result.Changed || leftSource > 0) Remember($"putting {FontCount(ids.Length)} in {node.Title}", () => _db.Restore(before));
         return result.Changed || leftSource > 0 ? text : null;
     }
 
@@ -1606,28 +1618,32 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         }
     }
 
+    /// <summary>
+    /// Removes the selected fonts from WBFonts (Del): they are switched off and leave the catalogue, but no file is
+    /// touched, so nothing needs confirming and Ctrl+Z puts them back. Windows, Adobe and Google fonts linked into a
+    /// library are unlinked from it. Deleting files is Delete font files (Shift+Del).
+    /// </summary>
     private async void OnRemoveFaces(object sender, RoutedEventArgs e)
     {
-        // Linked Windows, Adobe and Google fonts leave this library (and its sets); the fonts themselves stay.
+        if (_busy) return;
         var chosen = Selected;
-        var links = chosen.Where(f => f.IsLink).Select(f => f.Id).ToList();
-        var sel = chosen.Where(f => !f.Row.IsReadOnly && !f.IsLink).ToList();
-        if (links.Count > 0 && _node is { LibraryId: long linkLibrary })
+        var links = _node is { LibraryId: long } ? chosen.Where(f => f.IsLink).Select(f => f.Id).ToList() : new List<long>();
+        var ids = chosen.Where(f => !f.Row.IsReadOnly && !f.IsLink).Select(f => f.Id).ToList();
+        if (links.Count == 0 && ids.Count == 0)
         {
-            int unlinked = _db.UnlinkFaces(links, linkLibrary);
-            ShowStatus($"Removed {unlinked:N0} link(s) from {_libraryNames.GetValueOrDefault(linkLibrary, "the library")}. The fonts are still in Windows, Adobe or Google Fonts.");
-            AfterChange();
+            if (chosen.Count > 0) ShowStatus("Windows and Adobe fonts can't be removed from WBFonts; turn them off in Windows, or deactivate them in Adobe Fonts.");
+            return;
         }
-        if (sel.Count == 0) return;
-        int vault = sel.Count(f => f.Row.Storage == StorageKind.Vault);
-        string detail = vault > 0
-            ? $"{vault:N0} of them are copies WBFonts keeps in the font folder, and those copies will be deleted. Fonts added without copying are only removed from the catalogue."
-            : "The font files stay where they are; they are only removed from the catalogue. To delete the files too, use Delete font files (Shift+Del).";
-        if (Msg.Show(this, $"Remove {sel.Count:N0} font(s) from WBFonts?\n\n{detail}", "Remove fonts", MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK) return;
-        var ids = sel.Select(f => f.Id).ToList();
-        int? removed = await Run<int?>(() => _engine.Library.Remove(ids), "Removing…");
-        if (removed is null) return;
-        ShowStatus($"Removed {removed:N0} font file(s).");
+        var linkUsage = links.Count > 0 ? _db.SnapshotUsage(links) : null;
+        var snapshot = _db.SnapshotFacesFiles(ids);
+        int unlinked = links.Count > 0 && _node is { LibraryId: long linkLibrary } ? _db.UnlinkFaces(links, linkLibrary) : 0;
+        int? removed = ids.Count == 0 ? 0 : await Run<int?>(() => _engine.Library.Remove(ids), "Removing…");
+        RememberRemoval("removing " + FontCount(ids.Count + unlinked), removed is null ? new CatalogueSnapshot() : snapshot, linkUsage);
+        if (removed is null) { AfterChange(); return; }
+        var parts = new List<string>();
+        if (ids.Count > 0) parts.Add($"Removed {FontCount(ids.Count)} from WBFonts; their files are where they were.");
+        if (unlinked > 0) parts.Add($"Unlinked {FontCount(unlinked)} from {_node?.Title ?? "the library"}; they are still in Windows, Adobe or Google Fonts.");
+        ShowStatus(string.Join(" ", parts) + " Ctrl+Z puts them back.");
         AfterChange();
     }
 
@@ -1635,13 +1651,16 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     {
         var sel = Selected;
         if (sel.Count == 0) return;
-        _db.SetFavorite(sel.Select(f => f.Id).ToList(), !sel.All(f => f.Row.Favorite));
+        bool favourite = !sel.All(f => f.Row.Favorite);
+        RememberUsage((favourite ? "making " : "unmaking ") + FontCount(sel.Count) + " favourite", sel.Select(f => f.Id).ToList());
+        _db.SetFavorite(sel.Select(f => f.Id).ToList(), favourite);
         LoadFaces();
     }
 
     /// <summary>"Add to set" and "Move to library": the same rules as dragging the selection there.</summary>
     private void PlaceSelection(long libraryId, long? setId, string name)
     {
+        RememberUsage($"putting {FontCount(SelectedIds.Count)} in {name}", SelectedIds);
         ShowStatus(PlacedText(_engine.Library.Place(SelectedIds, libraryId, setId), name, setId is not null));
         AfterChange();
     }
@@ -1658,6 +1677,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         }
         AddToSetMenu.IsEnabled = AddToSetMenu.Items.Count > 0;
         RemoveFromSetItem.Visibility = _node?.SetId is null ? Visibility.Collapsed : Visibility.Visible;
+        RemoveFacesItem.InputGestureText = _node?.SetId is null ? "Del" : ""; // in a set, Del takes fonts out of the set
         CleanUpPostScriptItem.Visibility = Selected.Any(f => f.Row.Format == WBFonts.Core.Fonts.FontFormat.PostScriptType1 && !f.Row.IsReadOnly)
             ? Visibility.Visible : Visibility.Collapsed;
         var windowsFonts = Selected.Where(f => f.Row.Storage == StorageKind.System).ToList();
@@ -1678,7 +1698,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         foreach (string c in Classifier.All.Union(_db.GetClassifications()).Distinct(StringComparer.OrdinalIgnoreCase))
         {
             var mi = new MenuItem { Header = c };
-            mi.Click += (_, _) => { _db.SetClassification(ids, c); LoadFaces(); };
+            mi.Click += (_, _) => { RememberUsage($"classifying {FontCount(ids.Count)} as {c}", ids); _db.SetClassification(ids, c); LoadFaces(); };
             ClassifyMenu.Items.Add(mi);
         }
         FillMoveToFamilyMenu();
@@ -1689,8 +1709,9 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         if (_node?.SetId is not long setId) return;
         var ids = SelectedIds;
         if (ids.Count == 0) return;
+        RememberUsage($"taking {FontCount(ids.Count)} out of {_node.Title}", ids);
         _db.RemoveFacesFromSet(setId, ids);
-        ShowStatus($"Took {ids.Count:N0} font(s) out of {_node.Title}. They are still in the library.");
+        ShowStatus($"Took {ids.Count:N0} font(s) out of {_node.Title}. They are still in the library. Ctrl+Z puts them back.");
         AfterChange();
     }
 
@@ -1743,8 +1764,10 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         if (Dialogs.Ask(this, where.Length > 0 ? $"New set in {where}" : "New set", "Set name") is not { } name) return;
         var set = _db.CreateSet(libraryId, name, parentId);
         var ids = SelectedIds;
+        var before = _db.SnapshotUsage(ids);
         if (ids.Count > 0 && Dialogs.Choose(this, "New set", $"Add the {ids.Count:N0} selected font(s) to \"{name}\"?", "Add them", "Leave it empty") == 0)
             _engine.Library.Place(ids, libraryId, set.Id);
+        Remember($"making the set \"{name}\"", () => { _db.Restore(before); _db.DeleteSet(set.Id); });
         _node = new NavNode { Key = "set:" + set.Id, Title = name };
         BuildNavigation();
         ReloadCurrent();
@@ -1756,6 +1779,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         if (text.Length == 0) { Msg.Show(this, "Type a search first; the smart set will keep showing whatever matches it.", "Smart set", MessageBoxButton.OK, MessageBoxImage.Information); return; }
         if (Dialogs.Ask(this, "Save search as smart set", "Name", text) is not { } name) return;
         var smart = _db.AddSmartSet(name, (_node?.Query ?? new FaceQuery()) with { Text = text, SearchIn = _searchIn });
+        Remember($"saving the smart set \"{name}\"", () => _db.DeleteSmartSet(smart.Id));
         SearchBox.Clear();
         _node = new NavNode { Key = "smart:" + smart.Id, Title = name };
         BuildNavigation();
@@ -1765,9 +1789,11 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private async void DeleteLibrary(long libraryId, string name)
     {
         int count = _db.GetFaces(new FaceQuery { LibraryId = libraryId }).Count;
-        if (Msg.Show(this, $"Delete the library \"{name}\" and its {count:N0} font(s)?\n\nCopies in the WBFonts vault are deleted. Fonts left in place stay on disk.",
+        if (Msg.Show(this, $"Delete the library \"{name}\" and its {count:N0} font(s)?\n\nThe fonts leave WBFonts with its sets; their files stay where they are. Ctrl+Z puts it all back.",
                 "Delete library", MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK) return;
-        await Run<object?>(() => { _engine.Library.DeleteLibrary(libraryId); return null; }, "Deleting library…");
+        var snapshot = _db.SnapshotLibrary(libraryId);
+        if (await Run<object?>(() => { _engine.Library.DeleteLibrary(libraryId); return true; }, "Deleting library…") is null) return;
+        RememberRemoval($"deleting the library \"{name}\"", snapshot);
         _node = null;
         _engine.EnsureDefaultLibrary();
         AfterChange();
@@ -1878,10 +1904,14 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         if (Dialogs.Choose(this, "Delete font files", text.ToString(), "Delete") != 0) return;
 
         var ids = sel.Select(f => f.Id).ToList();
+        var snapshot = _db.SnapshotFacesFiles(ids);
         var progress = ProgressReporter("Deleting");
         var result = await Run(() => _engine.Library.DeleteFiles(ids, progress), "Deleting font files…");
         if (result is null) return;
-        ShowStatus(result.Files == 0 ? "No font files were deleted." : $"Deleted {result.Files:N0} font file(s) ({result.Fonts:N0} fonts). They are in the Deleted folder.");
+        if (result.Files > 0)
+            Remember($"deleting {result.Files:N0} font file(s)", async () =>
+                await Run<int?>(() => _engine.Library.UndoDelete(result, snapshot), "Putting font files back…") is not null);
+        ShowStatus(result.Files == 0 ? "No font files were deleted." : $"Deleted {result.Files:N0} font file(s) ({result.Fonts:N0} fonts). They are in the Deleted folder; Ctrl+Z puts them back.");
         AfterChange();
         if (result.Failed.Count > 0)
             Msg.Show(this, string.Join("\n", result.Failed.Take(12).Select(f => $"• {f.Font}: {f.Reason}")) +
@@ -1929,12 +1959,22 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         AfterChange();
     }
 
-    private async void OnVerify(object sender, RoutedEventArgs e)
+    private VerifyWindow? _verify;
+
+    private void OnVerify(object sender, RoutedEventArgs e) => OpenVerify(fontFolder: false);
+
+    private void OnVerifyFontFolder(object sender, RoutedEventArgs e) => OpenVerify(fontFolder: true);
+
+    /// <summary>Opens Verify on the check asked for and starts it; fonts it finds outside any library are added to the one in view.</summary>
+    private void OpenVerify(bool fontFolder)
     {
-        int? missing = await Run<int?>(() => _engine.Library.VerifyFiles(), "Checking font files…");
-        if (missing is null) return;
-        ShowStatus(missing == 0 ? "Every font file is where it should be." : $"{missing:N0} font file(s) are missing — see Problem fonts.");
-        AfterChange();
+        _verify?.Close();
+        long library = TargetLibraryId();
+        _verify = new VerifyWindow(_engine, fontFolder, _libraryNames.GetValueOrDefault(library, "the library"),
+            async paths => await ImportPathsAsync(library, paths), AfterChange) { Owner = this };
+        _verify.Closed += (_, _) => _verify = null;
+        _verify.Show();
+        _verify.Start();
     }
 
     private async void OnImportMonotype(object sender, RoutedEventArgs e)

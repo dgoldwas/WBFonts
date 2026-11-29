@@ -168,7 +168,7 @@ public sealed class GoogleFontsSource
     public int UninstallFamily(string family)
     {
         var library = _db.GetOrCreateServiceLibrary(LibraryKind.Google, LibraryName);
-        int removed = _library.Remove(_db.GetFaceIdsBySource(library.Id, family));
+        int removed = _library.Remove(_db.GetFaceIdsBySource(library.Id, family), deleteDownloads: true);
         RemoveEmptyFamilyFolder(FamilyFolder(family));
         return removed;
     }
@@ -185,7 +185,7 @@ public sealed class GoogleFontsSource
         var faces = _db.GetFacesByIds(faceIds).Where(f => google.Contains(f.LibraryId)).ToList();
         if (faces.Count == 0) return 0;
         var folders = faces.Select(f => Path.GetDirectoryName(f.FilePath)).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        int removed = _library.Remove(faces.Select(f => f.Id).ToList());
+        int removed = _library.Remove(faces.Select(f => f.Id).ToList(), deleteDownloads: true);
         string root = Folder;
         foreach (string folder in folders)
             if (LibraryService.IsInside(folder, root) && !LibraryService.IsInside(root, folder)) RemoveEmptyFamilyFolder(folder);

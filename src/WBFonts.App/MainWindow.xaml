@@ -17,6 +17,7 @@
     <KeyBinding Key="Escape" Command="{x:Static local:MainWindow.CloseFamilyCommand}" />
     <KeyBinding Key="S" Modifiers="Control" Command="{x:Static local:MainWindow.SaveCommand}" />
     <KeyBinding Key="I" Modifiers="Control" Command="{x:Static local:MainWindow.ToggleDetailsCommand}" />
+    <KeyBinding Key="Z" Modifiers="Control" Command="{x:Static local:MainWindow.UndoCommand}" />
   </Window.InputBindings>
   <Window.Resources>
     <local:CellConverter x:Key="Cell" />
@@ -227,7 +228,9 @@
           <Separator />
           <MenuItem Header="E_xit WBFonts" Click="OnExit" />
         </MenuItem>
-        <MenuItem Header="_Edit">
+        <MenuItem Header="_Edit" SubmenuOpened="OnEditMenuOpened">
+          <MenuItem x:Name="UndoMenu" Header="_Undo" Click="OnUndoMenu" InputGestureText="Ctrl+Z" />
+          <Separator />
           <MenuItem Header="Activate _temporarily" Click="OnActivateTemporary" InputGestureText="Ctrl+O" />
           <MenuItem Header="Activate _permanently" Click="OnActivatePermanent" InputGestureText="Ctrl+Shift+O" />
           <MenuItem Header="_Deactivate" Click="OnDeactivate" InputGestureText="Ctrl+K" />
@@ -255,7 +258,8 @@
           <MenuItem Header="Save search as s_mart set…" Click="OnSaveSmartSet" />
           <Separator />
           <MenuItem Header="_Re-read Windows and Adobe fonts" Click="OnRefreshSources" InputGestureText="F5" />
-          <MenuItem Header="_Check for missing font files" Click="OnVerify" />
+          <MenuItem Header="_Verify database…" Click="OnVerify"
+                    ToolTip="Check every font in your libraries against its file: missing, moved or changed files, and fonts in the font folder no library holds" />
           <MenuItem Header="Clean up _PostScript fonts…" Click="OnCleanUpPostScript"
                     ToolTip="Retire PostScript Type 1 fonts that have an OpenType or TrueType copy, and convert the rest to OpenType" />
           <MenuItem Header="Relin_k fonts to a folder…" Click="OnRelink" />
@@ -275,6 +279,11 @@
         <MenuItem Header="_Tools">
           <MenuItem Header="_Search folder for fonts…" Click="OnSearchFolder"
                     ToolTip="Browse and search a folder, such as your font archive, and add the fonts you pick to a library" />
+          <Separator />
+          <MenuItem Header="Verify _database…" Click="OnVerify"
+                    ToolTip="Check every font in your libraries against its file: missing, moved or changed files, and fonts in the font folder no library holds" />
+          <MenuItem Header="Verify _font folder…" Click="OnVerifyFontFolder"
+                    ToolTip="Check every file in the font folder: that each is a sound font Windows will load, duplicates, and files that aren't fonts" />
         </MenuItem>
         <MenuItem Header="_Help">
           <MenuItem x:Name="CheckForUpdatesMenu" Header="Check for _Updates…" Click="OnCheckForUpdates" />
@@ -628,10 +637,10 @@
                 <Separator />
                 <MenuItem Header="Show file in Explorer" Click="OnReveal" />
                 <MenuItem Header="Export font files…" Click="OnExport" />
-                <MenuItem Header="Remove from WBFonts…" Click="OnRemoveFaces"
-                          ToolTip="Take the fonts out of WBFonts; fonts added without copying stay where they are" />
+                <MenuItem x:Name="RemoveFacesItem" Header="Remove from WBFonts" Click="OnRemoveFaces" InputGestureText="Del"
+                          ToolTip="Take the fonts out of WBFonts. Their files are left where they are; Ctrl+Z puts the fonts back" />
                 <MenuItem x:Name="DeleteFilesItem" Header="Delete font files…" Click="OnDeleteFontFiles" InputGestureText="Shift+Del"
-                          ToolTip="Take the fonts out of WBFonts and move their files to the Deleted folder in the font folder" />
+                          ToolTip="Take the fonts out of WBFonts and move their files to the Deleted folder in the font folder; Ctrl+Z puts them back" />
               </ContextMenu>
             </ListView.ContextMenu>
             <ListView.ItemContainerStyle>

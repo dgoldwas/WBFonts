@@ -381,8 +381,27 @@ try
             return r.NeedElevation.Count + r.NotFound.Count == 0 ? 0 : 2;
         }
         case "verify":
-            Console.WriteLine($"{engine.Library.VerifyFiles()} managed file(s) are missing.");
-            return 0;
+        {
+            // verify [db|folder] [--fix]: checks the catalogue against its files, or every file in the font folder.
+            bool fix = Flag("--fix");
+            string what = argList.Count > 0 ? argList[0] : "db";
+            var report = what == "folder" ? engine.Verify.VerifyFontFolder() : engine.Verify.VerifyDatabase();
+            Console.WriteLine($"{report.Title}: {report.Checked:N0} checked in {report.Took.TotalSeconds:N1}s; {report.Errors:N0} error(s), {report.Warnings:N0} warning(s), {report.Issues.Count:N0} issue(s) in all.");
+            foreach (var i in report.Issues)
+            {
+                Console.WriteLine($"  {i.Severity,-7} {i.Problem,-17} {i.Font} | {i.Path}");
+                Console.WriteLine($"          {i.Detail}");
+            }
+            if (fix)
+            {
+                var (done, failed) = engine.Verify.Fix(report.Issues);
+                Console.WriteLine($"Fixed {done:N0}.");
+                foreach (var (issue, reason) in failed) Console.WriteLine($"  ! {issue.Path}: {reason}");
+                var add = report.Issues.Where(i => i.Problem == VerifyProblem.NotInLibrary).Select(i => i.Path).ToList();
+                if (add.Count > 0) Console.WriteLine($"Added {engine.Library.Import(engine.EnsureDefaultLibrary().Id, add, copyToVault: true).FacesAdded:N0} font(s) to the library.");
+            }
+            return report.Errors > 0 ? 2 : 0;
+        }
         case "font-folder":
         {
             // font-folder [PATH]: shows the font folder, or makes PATH the font folder (what is in the current one moves there).
@@ -450,7 +469,7 @@ static void PrintHelp() => Console.WriteLine("""
       list [TEXT] [--library NAME] [--active] [--limit N]
       activate TEXT|--id 1,2|--library NAME [--permanent] [--replace]
       deactivate TEXT|--id 1,2|--library NAME | --all
-      remove TEXT|--id 1,2                 forget fonts (vault copies are deleted)
+      remove TEXT|--id 1,2                 forget fonts (their files stay where they are)
       restore                              re-apply permanent activations after sign-in
       refresh                              re-read Windows and Adobe fonts
       adobe [TEXT]                         Adobe Fonts synced by Creative Cloud
@@ -465,7 +484,7 @@ static void PrintHelp() => Console.WriteLine("""
       collect TEXT|--id 1,2|--library NAME --to FOLDER [--name NAME] [--zip]
       archive create FILE [--include-in-place] | archive restore FILE
       system-fonts list | off FILE... | on FILE... | restore-all
-      verify                               flag managed fonts whose files are missing
+      verify [db|folder] [--fix]           check the library against its files, or every file in the font folder
       font-folder [PATH]                   show the font folder, or make PATH the font folder
       share [on|off|sync|status]           share this library with your other computers through the font folder
       convert-type1 FONT.pfb [OUT.otf]     write an OpenType (CFF) copy of a PostScript Type 1 font

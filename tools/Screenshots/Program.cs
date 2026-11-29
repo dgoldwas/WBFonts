@@ -23,6 +23,8 @@ namespace WBFonts.Screenshots;
 ///   Screenshots google-previews DATAFOLDER OUTFOLDER  try the Google Fonts previews and the scroll bar
 ///   Screenshots duplicates DATAFOLDER OUTFOLDER  Duplicates, with a second copy of one family in another library
 ///   Screenshots settings DATAFOLDER OUTFOLDER  Settings on each of its tabs
+///   Screenshots verify DATAFOLDER OUTFOLDER  Verify database and Verify font folder, as found
+///   Screenshots undo DATAFOLDER OUTFOLDER  Del, Shift+Del and Ctrl+Z on a few fonts (use a copy of the demo: it changes the library)
 ///   Screenshots similar DATAFOLDER OUTFOLDER  Find similar twice, its sidebar rows, the scroll reset and the 30-minute clearing
 /// </summary>
 public static class Program
@@ -38,8 +40,8 @@ public static class Program
         if (args[0] == "build-demo") return BuildDemo(data).GetAwaiter().GetResult();
         bool folderSearch = args[0] == "folder-search" && args.Length >= 4;
         bool correct = args[0] == "correct-dialog", google = args[0] == "google-previews", duplicates = args[0] == "duplicates", similar = args[0] == "similar";
-        bool sharing = args[0] == "sharing", settingsTabs = args[0] == "settings";
-        if (args[0] != "shoot" && !folderSearch && !correct && !google && !duplicates && !similar && !sharing && !settingsTabs || args.Length < 3) return 2;
+        bool sharing = args[0] == "sharing", settingsTabs = args[0] == "settings", undo = args[0] == "undo", verify = args[0] == "verify";
+        if (args[0] != "shoot" && !folderSearch && !correct && !google && !duplicates && !similar && !sharing && !settingsTabs && !undo && !verify || args.Length < 3) return 2;
 
         string output = Path.GetFullPath(args[2]);
         Directory.CreateDirectory(output);
@@ -57,6 +59,8 @@ public static class Program
                 else if (similar) await ShootSimilar(app, data, output);
                 else if (sharing) await ShootSharing(app, data, output);
                 else if (settingsTabs) await ShootSettingsTabs(app, data, output);
+                else if (undo) await TryUndo(app, output);
+                else if (verify) await ShootVerify(app, output);
                 else await Shoot(app, data, output);
             }
             catch (Exception ex) { Console.Error.WriteLine(ex); exit = 1; }
@@ -319,6 +323,62 @@ public static class Program
         settings.Show();
         await Save(settings, output, "sharing-settings.png");
         settings.Close();
+    }
+
+    /// <summary>Removes three fonts with Del and undoes it, then deletes their files and undoes that, reporting each step.</summary>
+    static async Task TryUndo(App.App app, string output)
+    {
+        if (!app.OpenCatalogue(Path.Combine(Environment.GetEnvironmentVariable("WBFONTS_DATA")!, CatalogueRegistry.DefaultFileName))) throw new InvalidOperationException("Could not open the catalogue");
+        var w = (MainWindow)Get(app, "_window")!;
+        w.Width = 1400; w.Height = 840;
+        await Wait(2000);
+        var db = app.Engine!.Database;
+        SelectNav(w, "Editorial");
+        await Wait(800);
+        var list = Field<ListView>(w, "FaceList");
+        string Status() => Field<TextBlock>(w, "StatusText").Text;
+        int Count() => db.GetCounts().Faces;
+        list.SelectedItems.Clear();
+        foreach (var item in list.Items.Cast<object>().OfType<FaceItem>().Where(f => f.Row.Storage == StorageKind.Vault).Take(3)) list.SelectedItems.Add(item);
+        var picked = list.SelectedItems.Cast<FaceItem>().Select(f => (f.Id, f.FilePath)).ToList();
+        Console.WriteLine($"before: {Count()} fonts; picked {string.Join(", ", picked.Select(p => Path.GetFileName(p.FilePath)))}");
+        list.Focus();
+        Call(w, "OnRemoveFaces", w, new RoutedEventArgs()); // what Del does outside a set
+        await Wait(1500);
+        Console.WriteLine($"after Del: {Count()} fonts; files still there: {picked.All(p => File.Exists(p.FilePath))}; status: {Status()}");
+        Call(w, "Undo");
+        await Wait(1500);
+        Console.WriteLine($"after Ctrl+Z: {Count()} fonts; back with same ids: {picked.All(p => db.GetFace(p.Id) is not null)}; status: {Status()}");
+
+        list.SelectedItems.Clear();
+        foreach (var item in list.Items.Cast<object>().OfType<FaceItem>().Where(f => picked.Any(p => p.Id == f.Id))) list.SelectedItems.Add(item);
+        bool Fav() => db.GetFace(picked[0].Id)!.Favorite;
+        bool was = Fav();
+        Call(w, "OnToggleFavorite", w, new RoutedEventArgs());
+        Console.WriteLine($"favourite {was} -> {Fav()}");
+        Call(w, "Undo");
+        await Wait(500);
+        Console.WriteLine($"after Ctrl+Z: favourite {Fav()}; status: {Status()}");
+        Call(w, "Undo");
+        await Wait(300);
+        Console.WriteLine($"with nothing left: {Status()}");
+    }
+
+    /// <summary>Tools › Verify database, then Verify font folder, each once its check has finished.</summary>
+    static async Task ShootVerify(App.App app, string output)
+    {
+        if (!app.OpenCatalogue(Path.Combine(Environment.GetEnvironmentVariable("WBFONTS_DATA")!, CatalogueRegistry.DefaultFileName))) throw new InvalidOperationException("Could not open the catalogue");
+        var w = (MainWindow)Get(app, "_window")!;
+        await Wait(1500);
+        Call(w, "OpenVerify", false);
+        var verify = Field<VerifyWindow>(w, "_verify");
+        foreach (bool folder in new[] { false, true })
+        {
+            if (folder) { Field<RadioButton>(verify, "ModeFolder").IsChecked = true; verify.Start(); }
+            for (int i = 0; i < 60 && Get(verify, "_report") is null; i++) await Wait(250);
+            Console.WriteLine($"{(folder ? "folder" : "database")}: {Field<TextBlock>(verify, "SummaryText").Text}");
+            await Save(verify, output, folder ? "verify-folder.png" : "verify-database.png", 600);
+        }
     }
 
     /// <summary>Settings, once on each of its tabs.</summary>

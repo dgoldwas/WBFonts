@@ -21,7 +21,11 @@ public sealed record PlaceResult(int Moved, int Linked, int AddedToSet)
 }
 
 /// <summary>What <see cref="LibraryService.DeleteFiles"/> did: the font files moved to the Deleted folder, the fonts they held, and where they went.</summary>
-public sealed record DeleteResult(int Files, int Fonts, string? Folder, IReadOnlyList<(string Font, string Reason)> Failed);
+public sealed record DeleteResult(int Files, int Fonts, string? Folder, IReadOnlyList<(string Font, string Reason)> Failed)
+{
+    /// <summary>Each file moved: where it was, and where it is in the Deleted folder.</summary>
+    public IReadOnlyList<(string Original, string Deleted)> Moves { get; init; } = Array.Empty<(string, string)>();
+}
 
 public sealed class LibraryService(Database db, string vaultRoot, ActivationService activation)
 {
@@ -207,17 +211,63 @@ public sealed class LibraryService(Database db, string vaultRoot, ActivationServ
     }
 
     /// <summary>
-    /// Removes faces from the catalogue, deactivating them first. Vault copies are deleted; fonts that
-    /// were added in place are only forgotten, never deleted from disk.
+    /// Removes faces from the catalogue, deactivating them first. Their files are never touched, copies in the font
+    /// folder included: removing is undone by <see cref="Restore"/>, and only <see cref="DeleteFiles"/> moves files.
+    /// <paramref name="deleteDownloads"/> also deletes files WBFonts downloaded itself (Google Fonts), for uninstalling them.
     /// </summary>
-    public int Remove(IReadOnlyCollection<long> faceIds)
+    public int Remove(IReadOnlyCollection<long> faceIds, bool deleteDownloads = false)
     {
         var rows = db.GetFacesByIds(faceIds).Where(f => !f.IsReadOnly).ToList();
         if (rows.Count == 0) return 0;
         var ids = rows.Select(f => f.Id).ToList();
         activation.Deactivate(ids);
-        DeleteVaultFiles(db.RemoveFaces(ids));
+        var orphans = db.RemoveFaces(ids);
+        if (deleteDownloads) DeleteVaultFiles(orphans);
         return rows.Select(r => r.FileId).Distinct().Count();
+    }
+
+    /// <summary>Puts back catalogue rows taken out by a removal or a deletion, and switches fonts back on as they were.</summary>
+    public PutBackResult Restore(CatalogueSnapshot snapshot)
+    {
+        var result = db.Restore(snapshot);
+        foreach (var (ids, mode) in result.Active)
+            if (mode is ActivationMode.Temporary or ActivationMode.Permanent) activation.Activate(ids, mode);
+        return result;
+    }
+
+    /// <summary>
+    /// Undoes <see cref="DeleteFiles"/>: moves the files back from the Deleted folder to where they were (a file whose
+    /// place has been taken since stays in the Deleted folder), then puts back the catalogue rows. Returns the files moved back.
+    /// </summary>
+    public int UndoDelete(DeleteResult deleted, CatalogueSnapshot snapshot)
+    {
+        int back = 0;
+        foreach (var (original, moved) in deleted.Moves)
+        {
+            try
+            {
+                if (!File.Exists(moved) || File.Exists(original)) continue;
+                Directory.CreateDirectory(Path.GetDirectoryName(original)!);
+                File.Move(moved, original);
+                back++;
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+        Restore(snapshot);
+        // The dated folder goes when nothing but its notes is left in it.
+        if (deleted.Folder is { } folder && Directory.Exists(folder) && IsInside(folder, DeletedFontsRoot))
+        {
+            try
+            {
+                var left = Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories)
+                    .Where(f => Path.GetFileName(f) is not ("manifest.json" or "READ ME.txt")).Any();
+                if (!left) Directory.Delete(folder, true);
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+        return back;
     }
 
     /// <summary>
@@ -232,6 +282,7 @@ public sealed class LibraryService(Database db, string vaultRoot, ActivationServ
         string stamp = DateTime.Now.ToString("yyyy-MM-dd HHmmss", System.Globalization.CultureInfo.InvariantCulture);
         string folder = Path.Combine(DeletedFontsRoot, stamp);
         var manifest = new List<DeletedEntry>();
+        var moves = new List<(string, string)>();
         var failed = new List<(string, string)>();
         int fonts = 0, step = 0;
         foreach (var face in files)
@@ -246,6 +297,7 @@ public sealed class LibraryService(Database db, string vaultRoot, ActivationServ
                 if (wasActive) activation.Deactivate(ids); // Windows holds a loaded font's file open
                 var moved = File.Exists(face.FilePath) ? MoveAside(face, folder) : new List<MovedFile>();
                 db.RemoveFile(face.FileId);
+                moves.AddRange(moved.Select(m => (m.Original, m.Deleted)));
                 manifest.Add(new DeletedEntry(face.Family, all.Select(f => f.Style).ToList(), all.Select(f => f.PostScriptName).ToList(), moved));
                 fonts += all.Count;
                 wasActive = false;
@@ -271,7 +323,7 @@ public sealed class LibraryService(Database db, string vaultRoot, ActivationServ
                 "To free the space, delete this folder.\r\n");
         }
         progress?.Report(new ImportProgress(files.Count, files.Count, ""));
-        return new DeleteResult(manifest.Count, fonts, manifest.Count > 0 ? folder : null, failed);
+        return new DeleteResult(manifest.Count, fonts, manifest.Count > 0 ? folder : null, failed) { Moves = moves };
     }
 
     /// <summary>Whether <see cref="DeleteFiles"/> deletes this font's file: the user's own fonts, not Windows, Adobe or Google ones.</summary>
@@ -338,7 +390,7 @@ public sealed class LibraryService(Database db, string vaultRoot, ActivationServ
     {
         var ids = db.GetFaces(new FaceQuery { LibraryId = libraryId }).Select(f => f.Id).ToList();
         activation.Deactivate(ids);
-        DeleteVaultFiles(db.DeleteLibrary(libraryId));
+        db.DeleteLibrary(libraryId); // its fonts' files stay, as when removing fonts
     }
 
     /// <summary>Folders outside the font folder whose files are WBFonts' own to delete: Google Fonts downloads.</summary>

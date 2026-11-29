@@ -277,6 +277,7 @@ public partial class MainWindow
 
     private void ToggleFavourite(FaceItem face)
     {
+        RememberUsage((face.Row.Favorite ? "unmaking " : "making ") + face.Row.DisplayName + " a favourite", new[] { face.Id });
         _db.SetFavorite(new[] { face.Id }, !face.Row.Favorite);
         LoadFaces(); // refreshes the list and, through it, this page
     }

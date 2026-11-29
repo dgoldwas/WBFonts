@@ -135,7 +135,22 @@ Its **Deleted** folder holds what WBFonts sets aside instead of deleting for goo
 - **Retired PostScript fonts**: Type 1 files replaced by OpenType or TrueType fonts in **Clean up PostScript fonts…**.
 - **Originals of corrected fonts**: each file as it was before **Correct details…**. **Put back the original font…** needs these.
 
-**Delete font files…** (right-click, or **Shift+Delete**) takes the selected fonts out of WBFonts and moves their files to `Deleted\Deleted fonts`, after a warning that says what happens. A font from inside the font folder keeps its place below it there; one from elsewhere keeps its full path, so nothing collides. A collection file goes as a whole, and a PostScript font's `.pfm`, `.afm` and `.inf` go with it. Windows, Adobe and Google fonts are never deleted. To get a font back, move its files out and add them again. **Remove from WBFonts…** (**Delete**) only forgets fonts that weren't copied, and deletes the copies WBFonts made.
+**Delete font files…** (right-click, or **Shift+Delete**) takes the selected fonts out of WBFonts and moves their files to `Deleted\Deleted fonts`, after a warning that says what happens. A font from inside the font folder keeps its place below it there; one from elsewhere keeps its full path, so nothing collides. A collection file goes as a whole, and a PostScript font's `.pfm`, `.afm` and `.inf` go with it. Windows, Adobe and Google fonts are never deleted. **Edit › Undo** (**Ctrl+Z**) moves the files back; later on, move a font's files out and add them again.
+
+**Remove from WBFonts** (**Delete**) takes the selected fonts out of WBFonts without touching any file, copies in the font folder included, so it doesn't ask first. In a set, **Delete** takes fonts out of the set instead.
+
+### Verify
+
+Two checks in **Tools**, each listing what it finds worst first (errors, then warnings, then notes), with **Fix all** for what can safely be fixed and **Save report…** for the rest.
+
+- **Verify database…** checks every font in your libraries against its file. It finds files that are missing (and marks them, so **Problem fonts** lists them), files moved elsewhere in the font folder (found by their content: **Fix** points the library at the new place), files replaced or edited since they were added (**Fix** reads them again, keeping their sets, tags and notes), PostScript fonts without their `.pfm`, kept originals of corrected fonts that have gone, and font files in the font folder that no library holds (**Fix** adds them to the library you're looking at). It only reads a file that looks different from when it was added, so it takes seconds.
+- **Verify font folder…** reads every file in the font folder: that each font opens, that nothing inside it is damaged (tables cut short or missing, a glyph index pointing outside the glyphs, no Windows names or character map), and that Windows will load it. It loads each font privately for a moment, so no other app sees it. It also finds duplicate copies, and files that aren't fonts, such as a Mac's `.DS_Store` (**Fix** moves those to the Deleted folder). Licences and other documents are left alone.
+
+Nothing changes until you fix something.
+
+### Undo
+
+**Edit › Undo** (**Ctrl+Z**) undoes the last change to your library, then the one before, up to 50 changes back: removing fonts or deleting their files, putting fonts in a library or set (by dragging or from the menu), taking them out of a set, favourites, tags, notes, classifications, activating and deactivating, and making, renaming, moving or deleting libraries, sets and smart sets. Removed fonts come back with their sets, tags, favourites and notes, and active ones are switched back on. Ctrl+Z in a text box undoes typing there instead. Changes to the font files themselves have their own way back: **Put back the original font…** for **Correct details…** and **Move to family**. The list of changes is forgotten when WBFonts closes.
 
 ### Two computers, one library
 
@@ -323,7 +338,7 @@ wbfonts-cli list [TEXT] [--library NAME] [--active] [--limit N]
 wbfonts-cli activate TEXT|--id 1,2|--library NAME [--permanent] [--replace]
 wbfonts-cli deactivate TEXT|--id 1,2|--library NAME | --all
                                                  (Google fonts named are deleted; --all only switches them off)
-wbfonts-cli remove TEXT|--id 1,2                 forget fonts (vault copies are deleted)
+wbfonts-cli remove TEXT|--id 1,2                 forget fonts (their files stay where they are)
 wbfonts-cli restore                              re-apply kept-active fonts after sign-in
 wbfonts-cli refresh                              re-read Windows and Adobe fonts
 wbfonts-cli adobe [TEXT]                         Adobe Fonts synced by Creative Cloud
@@ -337,7 +352,7 @@ wbfonts-cli unfix TEXT|--id 1,2                  put back the original files of 
 wbfonts-cli collect TEXT|--id 1,2|--library NAME --to FOLDER [--name NAME] [--zip]
 wbfonts-cli archive create FILE [--include-in-place] | archive restore FILE
 wbfonts-cli system-fonts list | off FILE... | on FILE... | restore-all
-wbfonts-cli verify                               flag managed fonts whose files are missing
+wbfonts-cli verify [db|folder] [--fix]           check the library against its files, or every file in the font folder
 wbfonts-cli font-folder [PATH]                   show the font folder, or make PATH the font folder
 wbfonts-cli share [on|off|sync|status]           share the library with your other computers through the font folder
 wbfonts-cli document-fonts FILE... [--activate]  list (and find or activate) the fonts an Adobe document uses

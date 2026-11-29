@@ -1,4 +1,4 @@
-using WBFonts.Core.Activation;
+﻿using WBFonts.Core.Activation;
 using WBFonts.Core.Data;
 using WBFonts.Core.Import;
 using WBFonts.Core.Library;
@@ -29,6 +29,8 @@ public sealed class Engine : IDisposable
     public GooglePreviews GooglePreviews { get; }
     public MonotypeVaultImporter MonotypeImporter { get; }
     public RelinkService Relink { get; }
+    /// <summary>Verify database and Verify font folder.</summary>
+    public VerifyService Verify { get; }
     public FontFixService Fixes { get; }
     public SystemFontSwitch SystemSwitch { get; }
     /// <summary>Sharing this library with the user's other computers through the font folder.</summary>
@@ -80,6 +82,8 @@ public sealed class Engine : IDisposable
         PostScript = new PostScriptService(Database, Activation, Library);
         Finder = new FontFinder(Database, Activation);
         Relink = new RelinkService(Database, Library, Activation);
+        // Only the real Windows loader can say whether Windows accepts a font; tests' fake loader can't.
+        Verify = new VerifyService(Database, Library, Activation, loader is GdiFontLoader ? GdiFontLoader.CanLoadPrivately : null);
         Fixes = new FontFixService(Database, Library, Activation);
         SystemSwitch = new SystemFontSwitch(fontRegistry, loader);
         SystemFonts = new SystemFontsSource(Database, fontRegistry);

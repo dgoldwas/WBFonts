@@ -98,7 +98,7 @@ public class LibraryTests
     }
 
     [Fact]
-    public void Removing_deletes_vault_copies_but_never_in_place_originals()
+    public void Removing_forgets_fonts_and_never_deletes_their_files()
     {
         using var t = new TestEngine();
         string inPlace = TestFont.Write(t.Fonts, "kept.ttf", "Kept");
@@ -110,7 +110,7 @@ public class LibraryTests
         string vaultCopy = faces.Single(f => f.Storage == StorageKind.Vault).FilePath;
 
         Assert.Equal(2, t.Engine.Library.Remove(faces.Select(f => f.Id).ToList()));
-        Assert.False(File.Exists(vaultCopy));
+        Assert.True(File.Exists(vaultCopy));
         Assert.True(File.Exists(inPlace));
         Assert.True(File.Exists(toVault));
         Assert.Empty(t.Engine.Database.GetFaces(new FaceQuery { LibraryId = lib.Id }));

@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026.11.29.3 — 2026-11-29
+
+### Added
+
+- **Undo.** **Edit › Undo** (**Ctrl+Z**) takes back the last change to your library, and the ones before it, up to 50: removing fonts or deleting their files (the files move back from the Deleted folder), dragging fonts to a library or set, taking them out of a set, favourites, tags, notes, classifications, activating and deactivating, and making, renaming, moving or deleting libraries, sets and smart sets. Fonts come back with their sets, tags, favourites and notes, switched on as they were. The menu item says what it will undo.
+- **Verify database and Verify font folder** (Tools menu). Verify database checks every font in your libraries against its file: missing, moved or changed files, PostScript fonts without their .pfm, lost originals of corrected fonts, and font files in the font folder that no library holds. Verify font folder reads every file there: that each font opens, isn't damaged inside, and that Windows will load it, plus duplicate copies and files that aren't fonts. Problems are listed worst first, with **Fix all** for the ones that can safely be fixed (relink a moved font, read a changed one again, add loose fonts to the library, move junk to the Deleted folder) and **Save report…**. Also `wbfonts-cli verify db|folder [--fix]`.
+
+### Changed
+
+- **Library › Check for missing font files** is now **Verify database…**, which does that and much more.
+- **Delete removes, it doesn't delete.** **Remove from WBFonts** (the **Delete** key) no longer deletes the copies WBFonts keeps in the font folder: it only takes the fonts out of WBFonts, so it no longer asks first, and Ctrl+Z puts them back. Deleting files is still **Delete font files…** (**Shift+Delete**). Deleting a library or a set with its fonts leaves their files alone in the same way.
+
 ## 2026.11.29.2 — 2026-11-29
 
 ### Changed
