@@ -20,6 +20,15 @@ Matching: exact PostScript name, then the name's letters and digits only, then f
 Regular, Oblique = Italic). Nothing is activated on a looser guess. Among duplicates: already active, then not missing,
 then not Type 1, then newest version, then your own libraries before Windows or Adobe.
 
+Fonts in no library are then looked for in the font folder (`WBFonts.Core.Library.FontFolderLookup`; Settings › Fonts,
+on unless turned off, setting `activation.searchFontFolder`). Only files no library holds are read, outside the
+Deleted and `.wbfonts` folders; each is read once and again when its size or time changes, and the folder listing is
+reused for 30 seconds. They are matched as above (PostScript name, then family + style), and only the files of the
+fonts asked for are added: to the default library, where they are, and to a set `Auto Added yyyy-MM-dd HH:mm` (one
+from the same minute is reused) for sorting by hand later. Then they are activated with the rest. This applies to the
+dialog, a dropped document, the plug-ins' `activate` and `wbfonts-cli document-fonts --activate`; `resolve` and
+`document-fonts` without `--activate` change nothing.
+
 ## 2. The local connection and the Adobe plug-ins (built)
 
 `WBFonts.Core.Bridge.FontBridge`: a WebSocket on 127.0.0.1 and [::1] (port 48620, or the next free one) while WBFonts runs. The
@@ -32,10 +41,10 @@ A client's first message must be `hello` with the key; upgrades with an `http(s)
 → { "id": 2, "op": "resolve", "fonts": [ { "ps": "Helvetica-Bold", "family": "Helvetica", "style": "Bold" } ] }
 ← { "id": 2, "ok": true, "results": [ { "ps": "Helvetica-Bold", "status": "found", "name": "Helvetica Bold", "type1": false } ] }
 → { "id": 3, "op": "activate", "document": "poster.indd", "fonts": [ … ] }
-← { "id": 3, "ok": true, "activated": 2, "results": [ … ] }
+← { "id": 3, "ok": true, "activated": 2, "addedToSet": "Auto Added 2026-11-29 14:05", "results": [ … ] }
 ```
 
-Statuses: `found`, `available`, `activated`, `turnedOffInWindows`, `fileMissing`, `notFound`.
+Statuses: `found`, `available`, `activated`, `turnedOffInWindows`, `fileMissing`, `notFound`. `addedToSet` appears only when fonts were added from the font folder.
 
 ### The plug-ins
 

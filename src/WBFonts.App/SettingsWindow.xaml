@@ -97,6 +97,8 @@
       <TextBlock Text="Needed for Permanent activation: Windows forgets activated fonts at sign-out, and WBFonts turns them back on when it starts." Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="27,4,0,0" TextWrapping="Wrap" />
       <CheckBox x:Name="CopyBox" Content="Copy added fonts into the font folder" Margin="0,14,0,0" Click="Copy_Click" />
       <TextBlock Text="When off, WBFonts points at fonts where they are and they stop working here if you move or delete them. Fonts already in the font folder are never copied." Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="27,4,0,0" TextWrapping="Wrap" />
+      <CheckBox x:Name="SearchFolderBox" Content="Look in the font folder for a document's missing fonts" Margin="0,14,0,0" Click="SearchFolder_Click" />
+      <TextBlock Text="When a document needs a font that's in no library, WBFonts looks for it among the font folder's other files, adds the ones it finds to a set named Auto Added with the date and time, and activates them. Sort them into your own sets later." Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="27,4,0,0" TextWrapping="Wrap" />
 
       <StackPanel x:Name="PreviewsPanel">
         <Border Height="1" Background="{DynamicResource HairlineBrush}" Margin="0,18" />

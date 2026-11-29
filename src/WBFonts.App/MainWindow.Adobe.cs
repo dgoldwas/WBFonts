@@ -24,10 +24,14 @@ public partial class MainWindow
         string fonts = activation.Fonts.Count <= 4
             ? string.Join(", ", activation.Fonts)
             : string.Join(", ", activation.Fonts.Take(3)) + $" and {activation.Fonts.Count - 3} more";
-        ShowStatus($"Activated {fonts} for {document}{(app.Length > 0 ? " in " + app : "")}.");
+        string added = activation.AddedToSet is { } set
+            ? $" {activation.Added.Count} of them {(activation.Added.Count == 1 ? "was" : "were")} in no library; found in the font folder and added to the set “{set}”."
+            : "";
+        ShowStatus($"Activated {fonts} for {document}{(app.Length > 0 ? " in " + app : "")}.{added}");
         ((App)Application.Current).Notify(
             $"{activation.Fonts.Count} font{(activation.Fonts.Count == 1 ? "" : "s")} activated for {document}",
             fonts + (app.Length > 0 ? $" — from your WBFonts libraries, for {app}." : " — from your WBFonts libraries.")
+            + added
             // They are activated Permanent, which needs WBFonts running at sign-in to survive a restart.
             + (Shell.StartsAtSignIn ? "" : " Turn on Start at sign-in in WBFonts' settings to keep them after a restart."));
         AfterChange();

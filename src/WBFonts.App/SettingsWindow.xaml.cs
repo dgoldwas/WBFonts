@@ -52,6 +52,7 @@ public partial class SettingsWindow : Window
         }
         AutoStartBox.IsChecked = Shell.StartsAtSignIn;
         CopyBox.IsChecked = CopiesToVault(db);
+        SearchFolderBox.IsChecked = db.GetSetting(WBFonts.Core.Library.FontFolderLookup.EnabledSetting) != "false";
         ShowPreviewUsage();
         ShowSharing();
         _loading = false;
@@ -146,6 +147,9 @@ public partial class SettingsWindow : Window
     private void AutoStart_Click(object sender, RoutedEventArgs e) => Shell.StartsAtSignIn = AutoStartBox.IsChecked == true;
 
     private void Copy_Click(object sender, RoutedEventArgs e) => _db.SetSetting(CopyKey, CopyBox.IsChecked == true ? "true" : "false");
+
+    private void SearchFolder_Click(object sender, RoutedEventArgs e) =>
+        _db.SetSetting(WBFonts.Core.Library.FontFolderLookup.EnabledSetting, SearchFolderBox.IsChecked == true ? "true" : "false");
 
     private void Done_Click(object sender, RoutedEventArgs e) => Close();
 

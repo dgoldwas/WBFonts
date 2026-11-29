@@ -159,6 +159,8 @@ try
                 foreach (var m in result.Matches)
                     Console.WriteLine($"  {m.Status,-18} {m.Wanted.Display}" + (m.Face is null ? "" : $"  -> {m.Face.FullName} [{m.Face.Storage}, by {m.How}]{(m.IsType1 ? " (Type 1)" : "")}"));
                 foreach (string p in result.Problems) Console.WriteLine("  ! " + p);
+                if (result.AddedFromFontFolder is { } added)
+                    Console.WriteLine($"  Added {added.Files.Count} file(s) from the font folder to the set \"{added.SetName}\".");
             }
             return 0;
         }

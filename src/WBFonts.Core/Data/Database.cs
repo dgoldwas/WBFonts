@@ -346,6 +346,10 @@ public sealed partial class Database : IDisposable
 
     public long? FindFileId(string path) => Scalar<long?>("SELECT id FROM font_file WHERE path=@p0", path);
 
+    /// <summary>Every catalogued file's path, compared ignoring case.</summary>
+    public HashSet<string> GetAllFilePaths() =>
+        Query("SELECT path FROM font_file", r => r.GetString(0)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>Adds a font file and its faces, or returns the existing face ids when the path is already catalogued.</summary>
     public IReadOnlyList<long> AddFile(long libraryId, IReadOnlyList<FontFaceInfo> faces, StorageKind storage,
         ActivationMode activation = ActivationMode.Inactive, string sourceId = "", string externalState = "")

@@ -81,6 +81,7 @@ public sealed class Engine : IDisposable
         Activation.UsesPrivateCopy = path => Sharing.Enabled && Library.IsInFontFolder(path);
         PostScript = new PostScriptService(Database, Activation, Library);
         Finder = new FontFinder(Database, Activation);
+        Finder.FontFolder = new FontFolderLookup(Database, Library, EnsureDefaultLibrary);
         Relink = new RelinkService(Database, Library, Activation);
         // Only the real Windows loader can say whether Windows accepts a font; tests' fake loader can't.
         Verify = new VerifyService(Database, Library, Activation, loader is GdiFontLoader ? GdiFontLoader.CanLoadPrivately : null);

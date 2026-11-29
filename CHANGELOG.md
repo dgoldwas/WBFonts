@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026.11.29.5 — 2026-11-29
+
+### Added
+
+- **Missing fonts are looked for in the font folder.** When a document needs a font that's in no library, **Activate fonts for document** (and dropping a document on the window, the Photoshop and InDesign plug-ins, and `wbfonts-cli document-fonts --activate`) now looks for it among the font folder's files that no library holds. The files found are added to your default library where they are, and to a set named **Auto Added** with the date and time (for example "Auto Added 2026-11-29 14:05"), then activated with the rest, so you can sort them into your own sets later. Only the styles the document uses are added. Turn it off in **Settings › Fonts**.
+
 ## 2026.11.29.4 — 2026-11-29
 
 ### Fixed

@@ -26,6 +26,12 @@ public sealed record FontMatch(DocumentFont Wanted, FindStatus Status, FaceRow? 
 
 public sealed record DocumentActivation(IReadOnlyList<FontMatch> Matches, int Activated, IReadOnlyList<string> Problems)
 {
+    /// <summary>Fonts that were in no library but were found in the font folder, and added to a set before activating.</summary>
+    public FolderAddition? AddedFromFontFolder { get; init; }
+
+    /// <summary>Whether a match's face is one of those added from the font folder.</summary>
+    public bool WasAdded(FontMatch m) => m.Face is not null && AddedFromFontFolder?.FaceIds.Contains(m.Face.Id) == true;
+
     public int Count(FindStatus s) => Matches.Count(m => m.Status == s);
 }
 
@@ -37,6 +43,9 @@ public sealed record DocumentActivation(IReadOnlyList<FontMatch> Matches, int Ac
 /// </summary>
 public sealed class FontFinder(Database db, ActivationService activation)
 {
+    /// <summary>Where <see cref="ActivateFor"/> looks for fonts no library holds, when that is turned on.</summary>
+    public FontFolderLookup? FontFolder { get; set; }
+
     private sealed record Index(Dictionary<string, List<FaceRow>> ByPs, Dictionary<string, List<FaceRow>> ByName,
         Dictionary<string, List<FaceRow>> AliasByPs, Dictionary<string, List<FaceRow>> AliasByName);
 
@@ -75,7 +84,7 @@ public sealed class FontFinder(Database db, ActivationService activation)
     internal static string Key(string s) => new(s.ToLowerInvariant().Where(char.IsLetterOrDigit).ToArray());
 
     /// <summary>Style names that mean the same thing ("Roman", "Book", "Normal" and "Regular"; "Oblique" and "Italic").</summary>
-    private static string Style(string style)
+    internal static string Style(string style)
     {
         string s = style.Trim();
         if (s.Length == 0 || s.Equals("Roman", StringComparison.OrdinalIgnoreCase) || s.Equals("Normal", StringComparison.OrdinalIgnoreCase)
@@ -128,7 +137,7 @@ public sealed class FontFinder(Database db, ActivationService activation)
         return results;
     }
 
-    private static double VersionNumber(string v)
+    internal static double VersionNumber(string v)
     {
         var m = System.Text.RegularExpressions.Regex.Match(v, @"\d+(\.\d+)?");
         return m.Success && double.TryParse(m.Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double d) ? d : 0;
@@ -136,11 +145,18 @@ public sealed class FontFinder(Database db, ActivationService activation)
 
     /// <summary>
     /// Finds a document's fonts and activates the ones found in your libraries that are not active. They are activated
-    /// Permanent, so a document that needed them keeps working after a restart (while WBFonts starts at sign-in).
+    /// Permanent, so a document that needed them keeps working after a restart (while WBFonts starts at sign-in). Fonts in
+    /// no library are looked for in the font folder first (unless that is turned off), and the ones found there are added
+    /// to the set "Auto Added" with the date and time.
     /// </summary>
     public DocumentActivation ActivateFor(IEnumerable<DocumentFont> wanted)
     {
-        var matches = Find(wanted);
+        var list = wanted.ToList();
+        var matches = Find(list);
+        FolderAddition? added = null;
+        var notFound = matches.Where(m => m.Status == FindStatus.NotFound).Select(m => m.Wanted).ToList();
+        if (notFound.Count > 0 && FontFolder is { Enabled: true } folder && (added = folder.AddMissing(notFound)) is not null)
+            matches = Find(list);
         var ids = matches.Where(m => m.Status == FindStatus.Found).Select(m => m.Face!.Id).Distinct().ToList();
         var problems = new List<string>();
         int activated = 0;
@@ -150,7 +166,7 @@ public sealed class FontFinder(Database db, ActivationService activation)
             activated = result.FilesChanged;
             problems.AddRange(result.Issues.Select(i => i.Describe()));
         }
-        return new DocumentActivation(matches, activated, problems);
+        return new DocumentActivation(matches, activated, problems) { AddedFromFontFolder = added };
     }
 
     public DocumentActivation ActivateForDocument(string path) => ActivateFor(DocumentFonts.Read(path));

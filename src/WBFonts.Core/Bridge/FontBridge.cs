@@ -235,9 +235,12 @@ public sealed class FontBridge : IDisposable
                     WBFonts.Core.Activation.SessionFonts.Forget(); // what Windows has loaded just changed
                     var reply = Results(result.Matches, result.Activated);
                     if (result.Problems.Count > 0) reply["problems"] = new JsonArray(result.Problems.Select(p => (JsonNode?)p).ToArray());
+                    if (result.AddedFromFontFolder is { } added) reply["addedToSet"] = added.SetName; // found in the font folder, in no library
                     var activated = result.Matches.Where(m => m.Status == FindStatus.Found && m.Face is not null).ToList();
                     var names = activated.Select(m => m.Face!.FullName).Distinct().ToList();
-                    if (names.Count > 0) Activated?.Invoke(new BridgeActivation(Text(request, "document") ?? "", client, names));
+                    var addedNames = activated.Where(result.WasAdded).Select(m => m.Face!.FullName).Distinct().ToList();
+                    if (names.Count > 0) Activated?.Invoke(new BridgeActivation(Text(request, "document") ?? "", client, names)
+                        { AddedToSet = result.AddedFromFontFolder?.SetName, Added = addedNames });
                     return reply;
                 }
                 finally { _work.Release(); }
@@ -301,4 +304,10 @@ public sealed class FontBridge : IDisposable
 }
 
 /// <summary>Fonts a plug-in had WBFonts activate for a document.</summary>
-public sealed record BridgeActivation(string Document, string Client, IReadOnlyList<string> Fonts);
+public sealed record BridgeActivation(string Document, string Client, IReadOnlyList<string> Fonts)
+{
+    /// <summary>The "Auto Added" set fonts found in the font folder (and in no library) were added to, if any were.</summary>
+    public string? AddedToSet { get; init; }
+    /// <summary>Which of <see cref="Fonts"/> were added from the font folder.</summary>
+    public IReadOnlyList<string> Added { get; init; } = Array.Empty<string>();
+}

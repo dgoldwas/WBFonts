@@ -1417,21 +1417,27 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             var all = names.ToList();
             return string.Join("\n", all.Take(8).Select(n => "    " + n)) + (all.Count > 8 ? $"\n    …and {all.Count - 8:N0} more" : "");
         }
-        var activated = result.Matches.Where(m => m.Status == WBFonts.Core.Library.FindStatus.Found).ToList();
+        var found = result.Matches.Where(m => m.Status == WBFonts.Core.Library.FindStatus.Found).ToList();
+        var activated = found.Where(m => !result.WasAdded(m)).ToList();
+        var added = found.Where(result.WasAdded).ToList();
         var missing = result.Matches.Where(m => m.Status == WBFonts.Core.Library.FindStatus.NotFound).ToList();
         var other = result.Matches.Where(m => m.Status is WBFonts.Core.Library.FindStatus.TurnedOffInWindows or WBFonts.Core.Library.FindStatus.FileMissing).ToList();
         var type1 = result.Matches.Where(m => m.IsType1 && m.Status is WBFonts.Core.Library.FindStatus.Found or WBFonts.Core.Library.FindStatus.Available).ToList();
         var text = new System.Text.StringBuilder($"{name} uses {fonts.Count:N0} font(s).\n\n");
         if (activated.Count > 0) text.Append($"Activated from your libraries ({activated.Count:N0}):\n").Append(List(activated.Select(m => m.Face!.FullName))).Append("\n\n");
+        if (added.Count > 0)
+            text.Append($"Found in the font folder, added to the set “{result.AddedFromFontFolder!.SetName}” and activated ({added.Count:N0}):\n")
+                .Append(List(added.Select(m => m.Face!.FullName))).Append("\n\n");
         int available = result.Count(WBFonts.Core.Library.FindStatus.Available);
         if (available > 0) text.Append($"Already available ({available:N0}): active, installed in Windows, or synced by Adobe Fonts.\n\n");
         if (other.Count > 0)
             text.Append($"Found but not usable ({other.Count:N0}):\n").Append(List(other.Select(m => m.Wanted.Display + (m.Status == WBFonts.Core.Library.FindStatus.FileMissing
                 ? " (file missing)" : " (turned off in Windows)")))).Append("\n\n");
-        if (missing.Count > 0) text.Append($"Not in WBFonts ({missing.Count:N0}):\n").Append(List(missing.Select(m => m.Wanted.Display))).Append("\n\n");
+        if (missing.Count > 0) text.Append(_engine.Finder.FontFolder is { Enabled: true } ? $"Not in WBFonts or the font folder ({missing.Count:N0}):\n" : $"Not in WBFonts ({missing.Count:N0}):\n").Append(List(missing.Select(m => m.Wanted.Display))).Append("\n\n");
         if (type1.Count > 0) text.Append($"{type1.Count:N0} of these are PostScript Type 1 fonts, which Adobe apps no longer load. Clean up PostScript fonts can convert them.\n\n");
         if (result.Problems.Count > 0) text.Append(string.Join("\n", result.Problems.Take(5))).Append("\n\n");
-        ShowStatus($"{name}: {activated.Count:N0} font(s) activated, {available:N0} already available, {missing.Count:N0} not in WBFonts.");
+        ShowStatus($"{name}: {found.Count:N0} font(s) activated, {available:N0} already available, {missing.Count:N0} not in WBFonts." +
+                   (added.Count > 0 ? $" {added.Count:N0} came from the font folder and are in the set “{result.AddedFromFontFolder!.SetName}”." : ""));
         if (Dialogs.Choose(this, "Activate fonts for document", text.ToString().TrimEnd(), withCancel: false, "Open document", "Close") == 0)
         {
             try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true }); }

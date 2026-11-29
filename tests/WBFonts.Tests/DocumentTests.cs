@@ -112,6 +112,62 @@ public class FontFinderTests
         Assert.Equal(1, result.Activated);
         Assert.Equal(ActivationMode.Permanent, t.Engine.Database.GetFace(face)!.Activation);
     }
+
+    [Fact]
+    public void A_font_in_no_library_is_found_in_the_font_folder_added_to_an_Auto_Added_set_and_activated()
+    {
+        var (t, _, _) = Setup();
+        using var __ = t;
+        string folder = Path.Combine(t.Engine.VaultFolder, "Loose");
+        string wanted = TestFont.Write(folder, "gamma.ttf", "Gamma Serif", "Italic", psName: "GammaSerif-Italic");
+        TestFont.Write(folder, "other.ttf", "Delta Mono", "Regular", psName: "DeltaMono-Regular"); // not asked for: stays out
+        TestFont.Write(Path.Combine(t.Engine.Library.DeletedRoot, "Deleted fonts"), "old.ttf", "Epsilon", "Regular", psName: "Epsilon-Regular");
+        t.Engine.Finder.FontFolder!.Clock = () => new DateTime(2026, 11, 29, 14, 5, 0);
+
+        var result = t.Engine.Finder.ActivateFor(new[]
+        {
+            new DocumentFont("GammaSerif-Italic", null, null),
+            new DocumentFont("AlphaSans-Bold", null, null),   // in a library already
+            new DocumentFont("Epsilon-Regular", null, null),  // only in the Deleted folder
+            new DocumentFont("Nowhere-Regular", null, null),
+        });
+
+        Assert.Equal(new[] { FindStatus.Found, FindStatus.Found, FindStatus.NotFound, FindStatus.NotFound }, result.Matches.Select(m => m.Status));
+        var added = result.AddedFromFontFolder!;
+        Assert.Equal("Auto Added 2026-11-29 14:05", added.SetName);
+        Assert.Equal(new[] { wanted }, added.Files);
+        Assert.True(result.WasAdded(result.Matches[0]));
+        Assert.False(result.WasAdded(result.Matches[1]));
+        Assert.Equal(2, result.Activated);
+
+        var db = t.Engine.Database;
+        var gamma = db.GetFaces(new FaceQuery { SetId = added.SetId }).Single();
+        Assert.Equal("GammaSerif-Italic", gamma.PostScriptName);
+        Assert.Equal(t.Engine.EnsureDefaultLibrary().Id, gamma.LibraryId);
+        Assert.Equal(wanted, gamma.FilePath, ignoreCase: true); // added where it is, not copied
+        Assert.Equal(ActivationMode.Permanent, gamma.Activation);
+        Assert.Empty(db.FindByPostScriptName("DeltaMono-Regular"));
+
+        // A second document in the same minute uses the same set; the font is in a library now, so nothing more is added.
+        var again = t.Engine.Finder.ActivateFor(new[] { new DocumentFont(null, "Gamma Serif", "Oblique") });
+        Assert.Equal(FindStatus.Available, again.Matches.Single().Status);
+        Assert.Null(again.AddedFromFontFolder);
+    }
+
+    [Fact]
+    public void Looking_in_the_font_folder_can_be_turned_off()
+    {
+        var (t, _, _) = Setup();
+        using var __ = t;
+        TestFont.Write(Path.Combine(t.Engine.VaultFolder, "Loose"), "gamma.ttf", "Gamma Serif", "Italic", psName: "GammaSerif-Italic");
+        t.Engine.Finder.FontFolder!.Enabled = false;
+
+        var result = t.Engine.Finder.ActivateFor(new[] { new DocumentFont("GammaSerif-Italic", null, null) });
+
+        Assert.Equal(FindStatus.NotFound, result.Matches.Single().Status);
+        Assert.Null(result.AddedFromFontFolder);
+        Assert.Empty(t.Engine.Database.GetSets());
+    }
 }
 
 public class FontBridgeTests
