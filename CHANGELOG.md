@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026.12.01.1 — 2026-12-01
+
+### Added
+
+- **Help inside WBFonts.** **Help › WBFonts Help** (**F1**) opens the guide and a new list of frequently asked questions, by topic, with a search box that finds and marks every mention. It's built into WBFonts, so it works without the internet, and says the same as the GitHub page. **Help › Frequently asked questions** and **Keyboard shortcuts** open it at those topics.
+- **Report a problem.** **Help › Report a problem…** opens a new GitHub issue with your WBFonts and Windows versions filled in. **What's new** and **WBFonts on GitHub** are in the Help menu too.
+- **FAQ** ([docs/FAQ.md](docs/FAQ.md)) and a table of keyboard shortcuts in the README.
+- **MIT License.** WBFonts is open source under the [MIT License](LICENSE); the licence is installed beside the program as `LICENSE.txt`. About, the Help window and the Help menu link to [warmbutter.com](https://warmbutter.com).
+
+### Changed
+
+- **Checking for updates needs no GitHub sign-in.** WBFonts' releases are public now. A GitHub token or CLI sign-in is still used when there is one, and dropped if GitHub turns it down.
+
 ## 2026.11.29.5 — 2026-11-29
 
 ### Added

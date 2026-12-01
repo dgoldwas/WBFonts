@@ -286,8 +286,18 @@
                     ToolTip="Check every file in the font folder: that each is a sound font Windows will load, duplicates, and files that aren't fonts" />
         </MenuItem>
         <MenuItem Header="_Help">
-          <MenuItem x:Name="CheckForUpdatesMenu" Header="Check for _Updates…" Click="OnCheckForUpdates" />
+          <MenuItem Header="WBFonts _Help" Command="ApplicationCommands.Help" InputGestureText="F1"
+                    ToolTip="The guide and the frequently asked questions, searchable, without needing the internet" />
+          <MenuItem Header="_Frequently asked questions" Click="OnHelpFaq" />
+          <MenuItem Header="_Keyboard shortcuts" Click="OnHelpShortcuts" />
           <Separator />
+          <MenuItem Header="_Report a problem…" Click="OnReportProblem"
+                    ToolTip="Open a new issue on GitHub, with your WBFonts and Windows versions filled in" />
+          <MenuItem Header="What's _new" Click="OnWhatsNew" ToolTip="The changes in each version, on GitHub" />
+          <MenuItem Header="WBFonts on _GitHub" Click="OnOpenGitHub" />
+          <MenuItem Header="_Warm Butter Design website" Click="OnOpenWarmButter" ToolTip="warmbutter.com" />
+          <Separator />
+          <MenuItem x:Name="CheckForUpdatesMenu" Header="Check for _Updates…" Click="OnCheckForUpdates" />
           <MenuItem Header="Open _data folder" Click="OnOpenDataFolder" />
           <MenuItem Header="_About WBFonts" Click="OnAbout" />
         </MenuItem>

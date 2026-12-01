@@ -11,7 +11,8 @@
     <RootNamespace>WBFonts.App</RootNamespace>
     <Product>WBFonts</Product>
     <Company>Warm Butter Design</Company>
-    <Version>2026.11.29.5</Version>
+    <Copyright>Copyright (c) 2026 Warm Butter Design</Copyright>
+    <Version>2026.12.01.1</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <ApplicationIcon>assets\WBFonts.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
@@ -19,6 +20,12 @@
 
   <ItemGroup>
     <Resource Include="assets\WBFonts.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Help › WBFonts Help shows these, so it says the same as the GitHub page and works offline. -->
+    <EmbeddedResource Include="..\..\README.md" LogicalName="Help.README.md" Link="Help\README.md" />
+    <EmbeddedResource Include="..\..\docs\FAQ.md" LogicalName="Help.FAQ.md" Link="Help\FAQ.md" />
   </ItemGroup>
 
   <ItemGroup>

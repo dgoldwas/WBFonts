@@ -26,6 +26,7 @@ namespace WBFonts.Screenshots;
 ///   Screenshots verify DATAFOLDER OUTFOLDER  Verify database and Verify font folder, as found
 ///   Screenshots nav-state DATAFOLDER OUTFOLDER  folds sidebar rows, refreshes and reopens, and says what stayed folded
 ///   Screenshots undo DATAFOLDER OUTFOLDER  Del, Shift+Del and Ctrl+Z on a few fonts (use a copy of the demo: it changes the library)
+///   Screenshots help DATAFOLDER OUTFOLDER  Help (F1) on a few topics, light and dark, and a search
 ///   Screenshots similar DATAFOLDER OUTFOLDER  Find similar twice, its sidebar rows, the scroll reset and the 30-minute clearing
 /// </summary>
 public static class Program
@@ -41,8 +42,8 @@ public static class Program
         if (args[0] == "build-demo") return BuildDemo(data).GetAwaiter().GetResult();
         bool folderSearch = args[0] == "folder-search" && args.Length >= 4;
         bool correct = args[0] == "correct-dialog", google = args[0] == "google-previews", duplicates = args[0] == "duplicates", similar = args[0] == "similar";
-        bool sharing = args[0] == "sharing", settingsTabs = args[0] == "settings", undo = args[0] == "undo", verify = args[0] == "verify", navState = args[0] == "nav-state";
-        if (args[0] != "shoot" && !folderSearch && !correct && !google && !duplicates && !similar && !sharing && !settingsTabs && !undo && !verify && !navState || args.Length < 3) return 2;
+        bool sharing = args[0] == "sharing", settingsTabs = args[0] == "settings", undo = args[0] == "undo", verify = args[0] == "verify", navState = args[0] == "nav-state", help = args[0] == "help";
+        if (args[0] != "shoot" && !folderSearch && !correct && !google && !duplicates && !similar && !sharing && !settingsTabs && !undo && !verify && !navState && !help || args.Length < 3) return 2;
 
         string output = Path.GetFullPath(args[2]);
         Directory.CreateDirectory(output);
@@ -73,6 +74,7 @@ public static class Program
                 else if (undo) await TryUndo(app, output);
                 else if (verify) await ShootVerify(app, output);
                 else if (navState) await TryNavState(app);
+                else if (help) await ShootHelp(app, output);
                 else await Shoot(app, data, output);
             }
             catch (Exception ex) { Console.Error.WriteLine(ex); exit = 1; }
@@ -391,6 +393,29 @@ public static class Program
             Console.WriteLine($"{(folder ? "folder" : "database")}: {Field<TextBlock>(verify, "SummaryText").Text}");
             await Save(verify, output, folder ? "verify-folder.png" : "verify-database.png", 600);
         }
+    }
+
+    static async Task ShootHelp(App.App app, string output)
+    {
+        if (!app.OpenCatalogue(Path.Combine(Environment.GetEnvironmentVariable("WBFONTS_DATA")!, CatalogueRegistry.DefaultFileName))) throw new InvalidOperationException("Could not open the catalogue");
+        var w = (MainWindow)Get(app, "_window")!;
+        await Wait(800);
+        Call(w, "ShowHelp", (string?)null);
+        var help = Field<HelpWindow>(w, "_help");
+        Console.WriteLine($"{HelpContent.Topics.Count} topics: " + string.Join(" | ", HelpContent.Topics.Select(t => $"{t.Group}/{t.Title}")));
+        await Save(help, output, "help-start.png", 800);
+        foreach (var anchor in new[] { HelpContent.FaqAnchor, "keyboard-shortcuts", "two-computers-one-library", "command-line" })
+        {
+            if (!help.ShowTopic(anchor)) Console.WriteLine("no topic for " + anchor);
+            await Save(help, output, $"help-{anchor}.png", 600);
+        }
+        Field<TextBox>(help, "SearchBox").Text = "sign in";
+        await Save(help, output, "help-search.png", 600);
+        Theme.Apply("Light", "Sky");
+        Field<TextBox>(help, "SearchBox").Text = "";
+        help.ShowTopic("keyboard-shortcuts");
+        await Save(help, output, "help-light.png", 600);
+        Theme.Apply("Dark", "Butter");
     }
 
     /// <summary>Folds the library holding a selected set, refreshes the sidebar, then rebuilds it as a restart would.</summary>

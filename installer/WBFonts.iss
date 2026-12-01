@@ -10,6 +10,9 @@ AppName=WBFonts
 AppVersion={#AppVersion}
 VersionInfoVersion={#AppVersion}
 AppPublisher=Warm Butter Design
+AppPublisherURL=https://warmbutter.com
+AppSupportURL=https://github.com/dgoldwas/WBFonts/issues
+AppCopyright=Copyright (c) 2026 Warm Butter Design. MIT License.
 DefaultDirName={autopf}\WarmButter\WBFonts
 UsePreviousAppDir=no
 DefaultGroupName=WBFonts
@@ -37,6 +40,7 @@ RestartApplications=no
 [Files]
 Source: "{#PayloadRoot}\WBFonts.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#PayloadRoot}\wbfonts-cli.exe"; DestDir: "{app}"; Flags: ignoreversion; Tasks: cli
+Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\WBFonts"; Filename: "{app}\WBFonts.exe"

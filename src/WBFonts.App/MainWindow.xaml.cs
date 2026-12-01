@@ -126,6 +126,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         CommandBindings.Add(new CommandBinding(DeactivateCommand, (_, _) => Deactivate()));
         CommandBindings.Add(new CommandBinding(RefreshCommand, (_, _) => RefreshSources()));
         CommandBindings.Add(new CommandBinding(UndoCommand, OnUndoKey));
+        CommandBindings.Add(new CommandBinding(ApplicationCommands.Help, (_, _) => ShowHelp()));
         CommandBindings.Add(new CommandBinding(ToggleDetailsCommand, (_, _) => ShowDetailsPanel(!_detailsShown, remember: true)));
         CommandBindings.Add(new CommandBinding(CloseFamilyCommand, (_, _) => CloseFamily(), (_, e) => e.CanExecute = FamilyPage.IsVisible));
 
@@ -1767,7 +1768,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     {
         string version = WBFonts.Core.Updates.UpdateService.CurrentVersion;
         Msg.Show(this, $"WBFonts {version}\nWarm Butter Design\n\nA font manager for Windows: libraries and sets, activation on demand, " +
-                       "Google Fonts and the fonts Adobe Creative Cloud has synced.", "About WBFonts");
+                       "Google Fonts and the fonts Adobe Creative Cloud has synced.\n\n" +
+                       $"Copyright (c) 2026 Warm Butter Design. Free and open source under the MIT License.\n\n{HelpLinks.WarmButter}\n{HelpLinks.Repository}", "About WBFonts");
     }
 
     private void OnNewLibrary(object sender, RoutedEventArgs e)

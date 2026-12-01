@@ -49,12 +49,14 @@ public partial class MainWindow
         return update;
     }
 
-    /// <summary>GitHub hides a private repository's releases from anyone not signed in, so say how to sign in.</summary>
+    /// <summary>Says why GitHub didn't answer in words a user can act on.</summary>
     private static string DescribeCheckFailure(Exception ex) => ex switch
     {
-        HttpRequestException { StatusCode: System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden } =>
-            "GitHub didn't show WBFonts' releases. They are private, so this computer needs a GitHub sign-in that can see them: " +
-            "sign in with the GitHub CLI (gh auth login), or set the WBFONTS_GITHUB_TOKEN environment variable to an access token.",
+        HttpRequestException { StatusCode: System.Net.HttpStatusCode.Forbidden or System.Net.HttpStatusCode.TooManyRequests } =>
+            "GitHub is limiting how often this computer can ask. Try again in an hour, or see the releases at " +
+            $"https://github.com/{WBFonts.Core.Updates.UpdateService.Repository}/releases.",
+        HttpRequestException { StatusCode: System.Net.HttpStatusCode.NotFound } =>
+            "GitHub didn't find a WBFonts release. See " + $"https://github.com/{WBFonts.Core.Updates.UpdateService.Repository}/releases.",
         HttpRequestException or TaskCanceledException => "GitHub couldn't be reached. Check the internet connection and try again.\n\n" + ex.Message,
         _ => ex.Message,
     };

@@ -14,7 +14,11 @@
   &nbsp;·&nbsp;
   <a href="#what-it-does">Features</a>
   &nbsp;·&nbsp;
+  <a href="docs/FAQ.md">FAQ</a>
+  &nbsp;·&nbsp;
   <a href="CHANGELOG.md">What's new</a>
+  &nbsp;·&nbsp;
+  <a href="https://warmbutter.com">Warm Butter Design</a>
 </p>
 
 ![WBFonts with the Editorial library open and Crimson Pro selected, showing its waterfall and details](docs/screenshots/hero.png)
@@ -77,11 +81,13 @@ Windows 10 or later, 64-bit. See [Install](#install) for details.
 - [Install](#install)
 - [What it does](#what-it-does)
 - [Using it](#using-it)
+- [Questions and help](#questions-and-help)
 - [Command line](#command-line)
 - [Where things live](#where-things-live)
 - [Building](#building)
 - [How it works](#how-it-works)
 - [Limits and things not built yet](#limits-and-things-not-built-yet)
+- [Licence](#licence)
 
 ## Install
 
@@ -319,11 +325,39 @@ WBFonts checks GitHub for a newer release shortly after it starts and every six 
 
 Choosing to update downloads the installer while you keep working and checks it against the SHA-256 GitHub publishes. WBFonts then asks before closing; Windows asks for permission to install, and WBFonts opens again. Fonts you have activated stay active. If the install does not finish, WBFonts says so the next time it starts and offers the update again.
 
-The releases are private, so the computer needs a GitHub sign-in that can see them. WBFonts uses, in this order: the `WBFONTS_GITHUB_TOKEN`, `GH_TOKEN` or `GITHUB_TOKEN` environment variable, then the GitHub CLI's sign-in (`gh auth login`). Without one, the automatic check stays quiet and Check for Updates explains what is missing. This is the same mechanism WBTunes and WBDAW use.
+The releases are public, so no sign-in is needed. If the `WBFONTS_GITHUB_TOKEN`, `GH_TOKEN` or `GITHUB_TOKEN` environment variable is set, or the GitHub CLI is signed in (`gh auth login`), WBFonts sends that sign-in along, which GitHub allows more checks an hour for; one GitHub turns down is dropped and the check made without it. This is the same mechanism WBTunes and WBDAW use.
+
+### Keyboard shortcuts
+
+| Shortcut | Does |
+|---|---|
+| Ctrl+F | Search |
+| Esc | Clear the search, or close a family page |
+| Ctrl+A | Select every font shown |
+| Ctrl+O | Activate until you sign out |
+| Ctrl+Shift+O | Keep active |
+| Ctrl+K | Deactivate |
+| Ctrl+Z | Undo |
+| Delete | Remove from WBFonts (or, in a set, from the set); files are left alone |
+| Shift+Delete | Delete font files (to the Deleted folder) |
+| F2 | Correct details; in the sidebar, rename |
+| Ctrl+I | Show or hide the details panel |
+| Ctrl+S | Save the library database |
+| F5 | Re-read Windows and Adobe fonts |
+| Right, Left | Open or close a family in Google Fonts |
+| F1 | WBFonts Help |
+
+Double-click a font or family to open its family page.
 
 ### Settings
 
 **Edit › Settings**: theme (System, Light, Dark), accent, the font folder, start at sign-in, and whether added fonts are copied into the font folder. Each library database has its own font folder.
+
+## Questions and help
+
+The [FAQ](docs/FAQ.md) answers the questions people ask most. Inside WBFonts, **Help › WBFonts Help** (**F1**) shows the FAQ and this guide, searchable and without needing the internet.
+
+Found a bug, or missing something? **Help › Report a problem…** opens a new [issue](https://github.com/dgoldwas/WBFonts/issues) with your WBFonts and Windows versions filled in.
 
 ## Command line
 
@@ -440,3 +474,9 @@ The icon is drawn by `src/WBFonts.App/assets/make-icon.ps1`, which mirrors `WBFo
 - **Correcting a font replaces its localised names** (a family name in Japanese, say) with the one you enter, and keeps only English for the names it changes.
 - **Similar fonts** compares Latin letters, so symbol fonts and fonts without them are left out.
 - **Windows only.**
+
+## Licence
+
+WBFonts is made by [Warm Butter Design](https://warmbutter.com) and released under the [MIT License](LICENSE): use it, change it and share it freely, keeping the copyright notice. It comes with no warranty.
+
+The demo fonts in the screenshots are from Google Fonts, under the SIL Open Font License. Fonts you manage with WBFonts keep their own licences; check that yours allow what you do with them, such as correcting or collecting them.

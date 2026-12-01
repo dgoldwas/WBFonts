@@ -69,10 +69,8 @@ public static class UpdateService
     /// <summary>Asks GitHub for the latest release, including the installed version.</summary>
     public static async Task<AvailableUpdate?> CheckLatestAsync(CancellationToken cancellation)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Get, $"https://api.github.com/repos/{Repository}/releases/latest");
-        request.Headers.Accept.ParseAdd("application/vnd.github+json");
-        await AuthorizeAsync(request, cancellation);
-        using var response = await http.SendAsync(request, cancellation);
+        using var response = await SendAsync($"https://api.github.com/repos/{Repository}/releases/latest", "application/vnd.github+json",
+            HttpCompletionOption.ResponseContentRead, cancellation);
         response.EnsureSuccessStatusCode();
         return ParseLatestRelease(await response.Content.ReadAsStringAsync(cancellation), "0.0.0.0");
     }
@@ -83,11 +81,8 @@ public static class UpdateService
         Directory.CreateDirectory(WorkDirectory);
         var target = Path.Combine(WorkDirectory, Path.GetFileName(update.AssetName));
         var partial = target + ".partial";
-        using var request = new HttpRequestMessage(HttpMethod.Get, update.AssetApiUrl);
         // The asset API URL redirects to the file itself; HttpClient drops the token on that redirect.
-        request.Headers.Accept.ParseAdd("application/octet-stream");
-        await AuthorizeAsync(request, cancellation);
-        using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellation);
+        using var response = await SendAsync(update.AssetApiUrl, "application/octet-stream", HttpCompletionOption.ResponseHeadersRead, cancellation);
         response.EnsureSuccessStatusCode();
         var length = response.Content.Headers.ContentLength ?? update.Size;
         using (var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256))
@@ -165,13 +160,25 @@ public static class UpdateService
         """;
 
     /// <summary>
-    /// The repository is private, so GitHub needs a token to show its releases. Use WBFONTS_GITHUB_TOKEN, GH_TOKEN or
-    /// GITHUB_TOKEN when set, otherwise the GitHub CLI's sign-in; with none, ask anonymously (enough for a public repository).
+    /// The repository is public, so GitHub shows its releases to anyone. A token, when there is one (WBFONTS_GITHUB_TOKEN,
+    /// GH_TOKEN, GITHUB_TOKEN or the GitHub CLI's sign-in), only raises GitHub's hourly limit, so one GitHub turns down
+    /// (expired, or revoked) is dropped and the request made again without it.
     /// </summary>
-    static async Task AuthorizeAsync(HttpRequestMessage request, CancellationToken cancellation)
+    static async Task<HttpResponseMessage> SendAsync(string url, string accept, HttpCompletionOption completion, CancellationToken cancellation)
     {
         var token = await GetTokenAsync(cancellation);
+        var response = await http.SendAsync(Request(url, accept, token), completion, cancellation);
+        if (string.IsNullOrWhiteSpace(token) || response.StatusCode != System.Net.HttpStatusCode.Unauthorized) return response;
+        response.Dispose();
+        return await http.SendAsync(Request(url, accept, null), completion, cancellation);
+    }
+
+    static HttpRequestMessage Request(string url, string accept, string? token)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Get, url);
+        request.Headers.Accept.ParseAdd(accept);
         if (!string.IsNullOrWhiteSpace(token)) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return request;
     }
 
     static string? cachedToken; static bool tokenLookedUp;
