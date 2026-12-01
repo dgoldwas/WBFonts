@@ -236,7 +236,7 @@ rect(44, 591, 912, 59, '#3E3829', 4)
 text('EXPLORE THE PROJECT', 60, 600, 9, BUTTER, 'Bold')
 text('github.com/dgoldwas/WBFonts', 60, 617, 16, WHITE, 'Bold')
 pdf.linkURL(REPO_URL, (60, H - 641, 410, H - 615), relative=0, thickness=0)
-para('Currently private. Access requires permission. This link remains the project home if it becomes public.',
+para('Free and open source under the MIT License. Download the installer, read the code, or report a problem there.',
      555, 606, 380, 10.5, MUTED, leading=16)
 footer(7, 'Features & repository  /  WBFonts')
 pdf.showPage()

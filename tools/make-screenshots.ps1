@@ -1,13 +1,13 @@
 # Renders the README screenshots into docs\screenshots from the real WBFonts windows.
 #
-# The first run builds a demo library of free Google Fonts in -DataFolder (default P:\Demo\WBFonts): three libraries
+# The first run builds a demo library of free Google Fonts in -DataFolder (default %LOCALAPPDATA%\WBFonts-Demo): three libraries
 # with sets, favourites, tags and a note. Your own library database is never opened. Windows Fonts and Adobe Fonts
 # show what this PC has, as they would in the app.
 #
 # The windows are drawn off-screen (RenderTargetBitmap), so this works with the screen locked. A few demo fonts are
 # activated for the shots and deactivated again at the end.
 param(
-    [string]$DataFolder = 'P:\Demo\WBFonts',
+    [string]$DataFolder = (Join-Path $env:LOCALAPPDATA 'WBFonts-Demo'),
     [string]$OutFolder = (Join-Path $PSScriptRoot '..\docs\screenshots'),
     [switch]$Rebuild  # delete the demo library and build it again
 )
