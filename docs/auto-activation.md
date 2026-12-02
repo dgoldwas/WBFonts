@@ -5,7 +5,7 @@ WBFonts can make the fonts an Adobe document needs active before (or while) the 
 ## 1. Activate fonts for document (built)
 
 File › Activate fonts for document… (or drop the file on the window) reads the font names a document stores, finds
-them in the catalogue and activates the ones in your libraries (Permanent), then offers to open the document. The app
+them in the catalog and activates the ones in your libraries (Permanent), then offers to open the document. The app
 then finds the fonts ready and shows no Missing Fonts dialog.
 
 | Format | Where the names come from | Notes |
@@ -122,7 +122,7 @@ that came from tests on a PC with the same Monotype plug-in installed, and was w
 So the bridge now looks for such clashes. `WBFonts.Core.Activation.SessionFonts` lists the session's fonts of a
 face's families with `EnumFontFamiliesEx`, and reports a conflict (`conflict: { text, type1, loader }` on a
 `resolve` or `activate` result) when a font that isn't WBFonts' file looks like the same font:
-- a Type 1 font (recognised by `NTM_TYPE1`; `GetFontData` returns nothing for those) with the same weight and slant,
+- a Type 1 font (recognized by `NTM_TYPE1`; `GetFontData` returns nothing for those) with the same weight and slant,
   or whose family name ends with the style (old Type 1 fonts often put "Bold" in the family name at weight 400);
 - any other font with the same PostScript name (read from its `name` table) whose `head` table differs from ours.
 

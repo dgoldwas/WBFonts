@@ -36,7 +36,7 @@
 - **Help inside WBFonts.** **Help › WBFonts Help** (**F1**) opens the guide and a new list of frequently asked questions, by topic, with a search box that finds and marks every mention. It's built into WBFonts, so it works without the internet, and says the same as the GitHub page. **Help › Frequently asked questions** and **Keyboard shortcuts** open it at those topics.
 - **Report a problem.** **Help › Report a problem…** opens a new GitHub issue with your WBFonts and Windows versions filled in. **What's new** and **WBFonts on GitHub** are in the Help menu too.
 - **FAQ** ([docs/FAQ.md](docs/FAQ.md)) and a table of keyboard shortcuts in the README.
-- **MIT License.** WBFonts is open source under the [MIT License](LICENSE); the licence is installed beside the program as `LICENSE.txt`. About, the Help window and the Help menu link to [warmbutter.com](https://warmbutter.com).
+- **MIT License.** WBFonts is open source under the [MIT License](LICENSE); the license is installed beside the program as `LICENSE.txt`. About, the Help window and the Help menu link to [warmbutter.com](https://warmbutter.com).
 
 ### Changed
 
@@ -58,7 +58,7 @@
 
 ### Added
 
-- **Undo.** **Edit › Undo** (**Ctrl+Z**) takes back the last change to your library, and the ones before it, up to 50: removing fonts or deleting their files (the files move back from the Deleted folder), dragging fonts to a library or set, taking them out of a set, favourites, tags, notes, classifications, activating and deactivating, and making, renaming, moving or deleting libraries, sets and smart sets. Fonts come back with their sets, tags, favourites and notes, switched on as they were. The menu item says what it will undo.
+- **Undo.** **Edit › Undo** (**Ctrl+Z**) takes back the last change to your library, and the ones before it, up to 50: removing fonts or deleting their files (the files move back from the Deleted folder), dragging fonts to a library or set, taking them out of a set, favorites, tags, notes, classifications, activating and deactivating, and making, renaming, moving or deleting libraries, sets and smart sets. Fonts come back with their sets, tags, favorites and notes, switched on as they were. The menu item says what it will undo.
 - **Verify database and Verify font folder** (Tools menu). Verify database checks every font in your libraries against its file: missing, moved or changed files, PostScript fonts without their .pfm, lost originals of corrected fonts, and font files in the font folder that no library holds. Verify font folder reads every file there: that each font opens, isn't damaged inside, and that Windows will load it, plus duplicate copies and files that aren't fonts. Problems are listed worst first, with **Fix all** for the ones that can safely be fixed (relink a moved font, read a changed one again, add loose fonts to the library, move junk to the Deleted folder) and **Save report…**. Also `wbfonts-cli verify db|folder [--fix]`.
 
 ### Changed
@@ -76,7 +76,7 @@
 
 ### Added
 
-- **Two computers, one library.** If a sync program (FreeFileSync, a NAS client, Dropbox) keeps the same font folder on your computers, tick **Share this library with my other computers** in Settings on each one. WBFonts then keeps the library the same on all of them: which fonts are in which library, sets, tags, favourites, notes, classifications, saved searches, corrections and removals. A second computer pointed at its copy of the folder is offered the library and takes it in without importing anything. WBFonts copies nothing between computers itself. See "Two computers, one library" in the README.
+- **Two computers, one library.** If a sync program (FreeFileSync, a NAS client, Dropbox) keeps the same font folder on your computers, tick **Share this library with my other computers** in Settings on each one. WBFonts then keeps the library the same on all of them: which fonts are in which library, sets, tags, favorites, notes, classifications, saved searches, corrections and removals. A second computer pointed at its copy of the folder is offered the library and takes it in without importing anything. WBFonts copies nothing between computers itself. See "Two computers, one library" in the README.
 - **WBFonts follows the font folder.** In a shared library, a font file you move inside the font folder keeps its sets and tags, and font files that turn up there without being in a library are counted in the status bar and listed by **Library › Add new fonts from the font folder…**.
 - **Active fonts in a shared font folder load from their own copies,** so the folder's files are never held open and your sync program can always update them. A font kept active stays active at sign-in even when the font folder's drive isn't connected.
 - **Library › Sync shared library now**, and `wbfonts-cli share on|off|sync|status` and `wbfonts-cli font-folder [PATH]`.
@@ -119,7 +119,7 @@
 
 ### Changed
 
-- **Deactivating a Google font deletes it.** Deactivate (Ctrl+K), Disabled on the state dot, and `wbfonts-cli deactivate` now delete the downloaded file of each Google font, not just switch it off. The font leaves the library and any sets it was in, and the file is deleted for good rather than moved to the Deleted folder, since it downloads again in one click from Browse all families. Deactivating one style leaves the rest of the family; when the last style goes, the family's folder and licence go too. Deactivate works on a selected Google font even when it isn't active, and its tooltip says the files will be deleted. **Deactivate all** and closing a library database still only switch Google fonts off.
+- **Deactivating a Google font deletes it.** Deactivate (Ctrl+K), Disabled on the state dot, and `wbfonts-cli deactivate` now delete the downloaded file of each Google font, not just switch it off. The font leaves the library and any sets it was in, and the file is deleted for good rather than moved to the Deleted folder, since it downloads again in one click from Browse all families. Deactivating one style leaves the rest of the family; when the last style goes, the family's folder and license go too. Deactivate works on a selected Google font even when it isn't active, and its tooltip says the files will be deleted. **Deactivate all** and closing a library database still only switch Google fonts off.
 
 ## 2026.11.28.14 — 2026-11-28
 
@@ -138,7 +138,7 @@
 
 ### Changed
 
-- **Browse all families uses the same action bar as the other lists**: the selection count, then **Download**, **Download and activate** and **Remove** where the activation buttons usually sit, with the preview sentence and size slider on the right. The category list, Downloaded only and refresh stay on the filter line above it. Buttons that can't act on the selection are greyed out.
+- **Browse all families uses the same action bar as the other lists**: the selection count, then **Download**, **Download and activate** and **Remove** where the activation buttons usually sit, with the preview sentence and size slider on the right. The category list, Downloaded only and refresh stay on the filter line above it. Buttons that can't act on the selection are grayed out.
 
 ## 2026.11.28.12 — 2026-11-28
 
@@ -152,7 +152,7 @@
 
 - **Previews of Google Fonts you haven't downloaded.** Browse all families has a **Preview** column showing your preview sentence in each family. Google sends a cut-down copy of the family with just the sentence's letters, a few kilobytes, so nothing is installed and WBFonts itself is no bigger. Samples are fetched only for the rows on screen once scrolling stops, never for rows scrolled past, and they're kept and reused, so a sentence with the same letters doesn't fetch again. A new sentence fetches samples for the visible rows once typing pauses. Until a sample arrives, or while offline, the row shows the sentence in the interface font. Layouts saved before this get the column once, after the family name.
 - **Google families open to show their styles.** Click the arrow beside a family, or press Right (Left closes it), to list every style it has (Thin to Black, with the italics), each previewed in that style. A family's row is previewed in its regular style, or its first style when it has no regular, such as an italic-only family.
-- **Details for Google families.** Selecting a family or one of its styles fills the details pane: a large "Aa Gg" and your sentence in that style, Download and Download and activate buttons, the category, designers, number of styles, variable axes ("wght 100–900"), languages, popularity, when Google added it, when it was last updated, and every style. WBFonts now keeps each family's styles, designers and axes from Google's catalogue, which is fetched again once after updating.
+- **Details for Google families.** Selecting a family or one of its styles fills the details pane: a large "Aa Gg" and your sentence in that style, Download and Download and activate buttons, the category, designers, number of styles, variable axes ("wght 100–900"), languages, popularity, when Google added it, when it was last updated, and every style. WBFonts now keeps each family's styles, designers and axes from Google's catalog, which is fetched again once after updating.
 - **Settings › Clear previews** shows how many samples are kept and how much room they take, and deletes them. Samples older than four months are deleted on their own.
 
 ### Fixed
@@ -184,7 +184,7 @@
 
 ### Added
 
-- **Tools › Search folder for fonts.** Choose a folder, such as your font archive, and WBFonts reads every font file in it and its subfolders without adding or activating anything. Each font shows a preview, its name, its path in the folder, its format and whether WBFonts already has it: "Not in WBFonts", "In *library*", or "Another version in *library*" when a font with the same PostScript name but a different file is catalogued. Fonts already in WBFonts are hidden unless you untick the box. Search by family, style, PostScript name, foundry or file path, select the fonts you want, choose a library and optionally a set, and press **Add**. Right-click for Show in Explorer and Copy file path. The last folder is remembered.
+- **Tools › Search folder for fonts.** Choose a folder, such as your font archive, and WBFonts reads every font file in it and its subfolders without adding or activating anything. Each font shows a preview, its name, its path in the folder, its format and whether WBFonts already has it: "Not in WBFonts", "In *library*", or "Another version in *library*" when a font with the same PostScript name but a different file is cataloged. Fonts already in WBFonts are hidden unless you untick the box. Search by family, style, PostScript name, foundry or file path, select the fonts you want, choose a library and optionally a set, and press **Add**. Right-click for Show in Explorer and Copy file path. The last folder is remembered.
 
 ## 2026.11.28.7 — 2026-11-28
 
@@ -234,8 +234,8 @@
 
 ### Added
 
-- **Move columns by dragging their headings,** in the font list (Name and Preview included) and in the Google Fonts catalogue. The order is remembered.
-- **The Google Fonts catalogue sorts, resizes and chooses its columns** like the font list: click a heading to sort by it (again to reverse), drag its edge to resize, and right-click the headings to show or hide columns or go back to most popular first.
+- **Move columns by dragging their headings,** in the font list (Name and Preview included) and in the Google Fonts catalog. The order is remembered.
+- **The Google Fonts catalog sorts, resizes and chooses its columns** like the font list: click a heading to sort by it (again to reverse), drag its edge to resize, and right-click the headings to show or hide columns or go back to most popular first.
 - **A folder dropped on a library or set becomes a set** named after the folder, inside the library or set it was dropped on, holding the folder's fonts. Fonts already in the library still go into the set, and a set of that name already there is used instead of making another. This works when dropping on a library or set in the sidebar, or on its font list.
 
 ### Changed
@@ -329,14 +329,14 @@
 
 ### Changed
 
-- **Rename libraries, sets and smart sets in place.** The name turns into a text box right in the sidebar, with the whole name selected. **Enter** or clicking elsewhere keeps the new name, and **Esc** puts the old one back. It starts from **F2**, from **Rename** in the row's right-click menu, or from the **Library** menu. The Library menu says what it will rename ("Rename library", "Rename set") and is greyed out when the selection can't be renamed.
+- **Rename libraries, sets and smart sets in place.** The name turns into a text box right in the sidebar, with the whole name selected. **Enter** or clicking elsewhere keeps the new name, and **Esc** puts the old one back. It starts from **F2**, from **Rename** in the row's right-click menu, or from the **Library** menu. The Library menu says what it will rename ("Rename library", "Rename set") and is grayed out when the selection can't be renamed.
 
 ## 2026.11.27.9 — 2026-11-27
 
 ### Added
 
 - **Clean up PostScript fonts** (Library menu). Finds the PostScript Type 1 fonts in your libraries (or among the selected fonts) and shows what it will do before doing it:
-  - **Fonts with an OpenType or TrueType copy are retired.** A copy is matched by PostScript name, or by family and style. The copy takes the PostScript font's place in your sets, libraries, tags, favourites and notes, and is activated if the PostScript font was active.
+  - **Fonts with an OpenType or TrueType copy are retired.** A copy is matched by PostScript name, or by family and style. The copy takes the PostScript font's place in your sets, libraries, tags, favorites and notes, and is activated if the PostScript font was active.
   - **Fonts with no modern copy can be converted to OpenType (.otf).** The new file is written into the folder the font is in now and replaces it in WBFonts. Outlines, widths, accented letters, kerning (from the .afm or .pfm), and the names and Bold/Italic grouping Windows used for the font all carry over. Screen hinting doesn't.
   - **Nothing is deleted.** The PostScript files (.pfb, .pfm, .afm, .inf) move to a dated folder under "Retired PostScript fonts" in the data folder, with a list of where each came from. **Open retired PostScript fonts** in the Library menu opens it.
   - PostScript fonts installed in Windows are left alone.
@@ -386,17 +386,17 @@
 
 ### Fixed
 
-- Dialogs such as **New library** had a black strip along their right and bottom edges. They now fit their content exactly and stay centred.
+- Dialogs such as **New library** had a black strip along their right and bottom edges. They now fit their content exactly and stay centered.
 
 ## 2026.11.27.6 — 2026-11-27
 
 ### Changed
 
 - **A new main window.** The toolbar row is gone, and the window follows the "WBFonts UI refresh" design:
-  - The search box sits in the middle of the title bar, with the field picker, a Ctrl F hint and the clear button. The library database's name and the counts are on the right, with the active count in the accent colour.
+  - The search box sits in the middle of the title bar, with the field picker, a Ctrl F hint and the clear button. The library database's name and the counts are on the right, with the active count in the accent color.
   - Above the list, an action bar shows how many fonts are selected and has Activate, Keep active, Deactivate and a **…** button that opens the same menu as right-clicking. The preview text and size are on its right. When the list is narrow, the preview controls move to their own line and Keep active and Deactivate become icon buttons.
   - The list never scrolls sideways. The preview takes the room that is left, and the Library, Foundry and Type columns drop out as the list narrows.
-  - Each row has a state dot: hollow when not active, filled when active, and half filled for a family with only some styles active. A favourite shows a star after its name, and family rows show their style and active counts under the name. An arrow at the end of a row opens the family page.
+  - Each row has a state dot: hollow when not active, filled when active, and half filled for a family with only some styles active. A favorite shows a star after its name, and family rows show their style and active counts under the name. An arrow at the end of a row opens the family page.
   - The details panel was redesigned. It shows a sample, how much of the selection is active, Activate and Deactivate buttons, **Open family page**, the details, and tags with **+ Add tag**. It has separate layouts for one font, a whole family, and a mixed selection. Tags shown for several fonts are the ones they all share.
   - **Add fonts** moved to the bottom of the sidebar, and the status bar lists the main shortcuts.
 
@@ -440,10 +440,10 @@
 ### Added
 
 - **Families view.** A Fonts | Families switch above the font list. Families shows one heading per family: whether it is active, how many styles it has, which library it is in, and a preview in its Regular style. Expand a family to see its styles. Click a heading to select the whole family, so Activate, Keep active and Deactivate act on all of it; Ctrl+click adds or removes a family. The choice is remembered.
-- **Family page**, laid out like Monotype Connect's. Open it with **View family** on a family heading, the link under a font's name in the details pane, or **View family** in the right-click menu. One style leads with a large preview, its favourite star and an activation pill, and three tabs sit beneath:
+- **Family page**, laid out like Monotype Connect's. Open it with **View family** on a family heading, the link under a font's name in the details pane, or **View family** in the right-click menu. One style leads with a large preview, its favorite star and an activation pill, and three tabs sit beneath:
   - **Info**: name, PostScript name, family, style, classification, tags, designer, type, version, weight and width, foundry, library, where the file is kept, notes and copyright.
   - **Glyphs**: every character the style maps, with a link to the full glyph browser.
-  - **Styles**: every style in the family with its own preview, favourite star and activation pill. Click a style, or its View info link, to make it the lead.
+  - **Styles**: every style in the family with its own preview, favorite star and activation pill. Click a style, or its View info link, to make it the lead.
 - Back or Esc returns to the list. While the page is open, the toolbar's Activate, Keep active and Deactivate act on the whole family.
 - Searching in **All fonts** now covers Windows Fonts and Adobe Fonts as well as your libraries, and counts matching Google Fonts families you have not downloaded yet.
 
@@ -473,9 +473,9 @@ The first release.
 ### Fonts and libraries
 
 - Libraries and nested sets, with drag and drop of files and folders. Fonts are copied into the WBFonts vault or left in place, your choice in Settings.
-- Reads TrueType, OpenType, collections and PostScript Type 1. A font already in a library is recognised by its content and not added twice, even under another file name.
-- Search by name, foundry, classification or tag, and save a search as a smart set. Built-in smart sets for active fonts, favourites, recently added, duplicates and problem fonts.
-- Favourites, tags, notes and classifications per font.
+- Reads TrueType, OpenType, collections and PostScript Type 1. A font already in a library is recognized by its content and not added twice, even under another file name.
+- Search by name, foundry, classification or tag, and save a search as a smart set. Built-in smart sets for active fonts, favorites, recently added, duplicates and problem fonts.
+- Favorites, tags, notes and classifications per font.
 - A check for fonts whose files have gone missing.
 
 ### Activation
@@ -492,16 +492,16 @@ The first release.
 
 ### Font services
 
-- Google Fonts: browse the whole catalogue, download any family, and use it like any other font. Only the family name is sent to Google.
+- Google Fonts: browse the whole catalog, download any family, and use it like any other font. Only the family name is sent to Google.
 - Adobe Fonts: fonts synced by Creative Cloud appear automatically, read-only, split into those active for every Windows app and those available only inside Adobe apps.
 - Windows fonts: listed read-only, and can be turned off and back on without moving any file. Fonts Windows relies on are refused, and one command turns everything back on.
 
 ### Moving and sharing
 
-- Import from Monotype Connect, Extensis Connect Fonts and Suitcase Fusion: libraries, sets, favourites and classifications. The Monotype vault is only read.
-- Relink: point a library at your own copies of its fonts. WBFonts searches a folder and its subfolders, matches fonts by content, and keeps every font's sets, favourites, tags and notes.
+- Import from Monotype Connect, Extensis Connect Fonts and Suitcase Fusion: libraries, sets, favorites and classifications. The Monotype vault is only read.
+- Relink: point a library at your own copies of its fonts. WBFonts searches a folder and its subfolders, matches fonts by content, and keeps every font's sets, favorites, tags and notes.
 - Collect for output: copies fonts into a folder or zip with a report. Adobe fonts are listed but not copied.
-- Vault archives: one file with the catalogue and the vault's fonts. Restoring moves the current catalogue and vault into a Backup folder rather than deleting them.
+- Vault archives: one file with the catalog and the vault's fonts. Restoring moves the current catalog and vault into a Backup folder rather than deleting them.
 
 ### Appearance and install
 

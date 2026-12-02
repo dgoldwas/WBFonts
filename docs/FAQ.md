@@ -26,7 +26,7 @@ By default each font is copied into the font folder, so it keeps working if the 
 
 ### I'm moving from Monotype Connect, Extensis Connect Fonts or Suitcase Fusion. What comes across?
 
-**File › Import from Monotype Connect…** brings across personal libraries, sets, favourites and classifications from any of the three. Choose whether to copy the fonts or reference them in the old vault. Afterwards, **Library › Relink fonts to a folder…** can point the library at your own copies of the fonts instead. The old app's vault is only read, never changed.
+**File › Import from Monotype Connect…** brings across personal libraries, sets, favorites and classifications from any of the three. Choose whether to copy the fonts or reference them in the old vault. Afterwards, **Library › Relink fonts to a folder…** can point the library at your own copies of the fonts instead. The old app's vault is only read, never changed.
 
 Quit the old font manager once you've switched. Two font managers activating fonts at once can leave an app using the other one's copy of a font.
 
@@ -68,7 +68,7 @@ That's on purpose: deactivating a Google font deletes its downloaded file, so un
 
 ### Why can't I activate, deactivate or export Adobe Fonts?
 
-Adobe's licence keeps those fonts inside Creative Cloud, so only Creative Cloud can switch them on and off. WBFonts shows them, read-only, and updates by itself when you change them in Creative Cloud. **Deactivate in Adobe Fonts…** opens the family's page on fonts.adobe.com, where you can switch it off.
+Adobe's license keeps those fonts inside Creative Cloud, so only Creative Cloud can switch them on and off. WBFonts shows them, read-only, and updates by itself when you change them in Creative Cloud. **Deactivate in Adobe Fonts…** opens the family's page on fonts.adobe.com, where you can switch it off.
 
 ### Can I turn off fonts that came with Windows?
 
@@ -92,11 +92,11 @@ Uninstalling removes the program and its start-at-sign-in entry. Your library da
 
 ### How do I back up, or move to a new computer?
 
-**File › Create vault archive…** writes one file holding your libraries, sets, tags, favourites, notes and the fonts themselves. On the new computer, install WBFonts and choose **File › Restore from archive…**. What was there before is kept in a backup folder, not deleted.
+**File › Create vault archive…** writes one file holding your libraries, sets, tags, favorites, notes and the fonts themselves. On the new computer, install WBFonts and choose **File › Restore from archive…**. What was there before is kept in a backup folder, not deleted.
 
 ### Can I use the same library on two computers?
 
-Yes, if a sync program (FreeFileSync, a NAS client, Dropbox) mirrors the font folder between them. Tick **Share this library with my other computers** in **Edit › Settings › Font folder**. Libraries, sets, tags, favourites and notes then stay in step; what's active stays each computer's own. See [Two computers, one library](../README.md#two-computers-one-library).
+Yes, if a sync program (FreeFileSync, a NAS client, Dropbox) mirrors the font folder between them. Tick **Share this library with my other computers** in **Edit › Settings › Font folder**. Libraries, sets, tags, favorites and notes then stay in step; what's active stays each computer's own. See [Two computers, one library](../README.md#two-computers-one-library).
 
 ### Does WBFonts change my font files?
 
@@ -106,7 +106,7 @@ Only when you ask it to, with **Correct details…** or **Move to family**, whic
 
 Only for these:
 
-- **Google Fonts.** Browsing fetches the catalogue; downloading a family sends Google its name; a preview sends the family name and the letters of your preview sentence.
+- **Google Fonts.** Browsing fetches the catalog; downloading a family sends Google its name; a preview sends the family name and the letters of your preview sentence.
 - **Updates.** WBFonts asks GitHub for the latest release shortly after it starts and every six hours.
 - **Adobe Fonts.** **Deactivate in Adobe Fonts…** opens fonts.adobe.com in your browser.
 - **Help.** Help menu links open GitHub in your browser.
