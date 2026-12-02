@@ -96,9 +96,9 @@ Windows 10 or later, 64-bit. See [Install](#install) for details.
 Download `WBFonts-<version>-Setup.exe` from the [latest release](https://github.com/dgoldwas/WBFonts/releases/latest) and run it.
 
 - Installs to `C:\Program Files\WarmButter\WBFonts`, like the other Warm Butter apps.
-- Needs Windows 10 or 11 (64-bit). The .NET runtime is built in; nothing else has to be installed.
+- Needs Windows 10 or 11 (64-bit) and the Microsoft .NET 8 Desktop Runtime. Setup installs the runtime from Microsoft if it isn't already there (it needs the internet for that, once); other Warm Butter apps share it, so WBFonts itself is only a few megabytes.
 - The `wbfonts-cli` command-line tool is an optional tick-box in Setup.
-- Uninstalling removes the program and its start-at-sign-in entry. Your catalog and vault in `%LOCALAPPDATA%\WBFonts` are left alone.
+- Uninstalling removes the program and its start-at-sign-in entry. Your catalog and vault in `%LOCALAPPDATA%\WBFonts` are left alone. So is the .NET runtime, which other apps may use; remove it from Windows Settings if nothing needs it.
 
 Closing the window leaves WBFonts in the notification area. Use **File › Exit WBFonts** or the tray menu to quit.
 

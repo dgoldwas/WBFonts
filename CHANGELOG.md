@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026.12.02.1 — 2026-12-02
+
+### Changed
+
+- **Much smaller download and install.** WBFonts and `wbfonts-cli` now run on the Microsoft .NET 8 Desktop Runtime that other Warm Butter apps share, instead of each carrying their own copy of .NET. Setup is about 3 MB instead of 98 MB, and `WBFonts.exe` is about 4 MB instead of 73 MB.
+- **Setup installs the .NET 8 Desktop Runtime when it's missing.** It downloads it from Microsoft and installs it before WBFonts, silent updates included. If that can't be done (no internet, for example), Setup stops and says where to get the runtime instead of installing a WBFonts that can't start.
+
 ## 2026.12.01.5 — 2026-12-01
 
 ### Fixed

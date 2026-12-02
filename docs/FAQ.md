@@ -10,7 +10,7 @@ It keeps the fonts you own in libraries and sets, shows them with live previews,
 
 ### Which versions of Windows does it run on?
 
-Windows 10 or 11, 64-bit. The .NET runtime is built into the installer, so nothing else needs installing. There is no Mac version.
+Windows 10 or 11, 64-bit, with the Microsoft .NET 8 Desktop Runtime. Setup installs the runtime from Microsoft when it's missing, so there's nothing to do yourself unless the computer is offline; then install it from [dotnet.microsoft.com](https://dotnet.microsoft.com/download/dotnet/8.0) (".NET Desktop Runtime", Windows x64) and run Setup again. There is no Mac version.
 
 ### Which font formats can it read?
 

@@ -23,11 +23,12 @@ try {
   $payload = Join-Path $PSScriptRoot 'obj\installer-payload'
   if (Test-Path -LiteralPath $payload) { Remove-Item -LiteralPath $payload -Recurse -Force }
   foreach ($project in $app, $cli) {
-    # Each program is one self-contained exe, so the installed folder needs no .NET runtime.
-    dotnet publish $project -c Release -r win-x64 --self-contained true `
+    # Each program is one framework-dependent exe that runs on the machine-wide .NET 8 Desktop Runtime, which
+    # Setup installs when it is missing and every installed Warm Butter .NET app shares. SQLite's native library
+    # stays inside the exe. (Single-file compression is only available to self-contained builds.)
+    dotnet publish $project -c Release -r win-x64 --self-contained false `
       -p:PublishSingleFile=true `
       -p:IncludeNativeLibrariesForSelfExtract=true `
-      -p:EnableCompressionInSingleFile=true `
       -p:DebugType=none `
       -p:Version=$version `
       -v:quiet -nologo `
@@ -54,7 +55,8 @@ if ($Verify) {
   try {
     $exe = Join-Path $target 'app\WBFonts.exe'
     if ((Get-Item -LiteralPath $exe).VersionInfo.ProductVersion -ne $version) { throw "Installed WBFonts.exe does not report version $version." }
-    # The command-line tool opens the catalogue, which proves the bundled SQLite library loads from a single-file exe.
+    # The command-line tool opens the catalog, which proves the bundled SQLite library loads from a single-file exe
+    # running on the shared .NET runtime.
     $status = & (Join-Path $target 'app\wbfonts-cli.exe') --data $data status
     if ($LASTEXITCODE -ne 0) { throw "Installed wbfonts-cli.exe failed: $status" }
     $env:WBFONTS_DATA = $data
