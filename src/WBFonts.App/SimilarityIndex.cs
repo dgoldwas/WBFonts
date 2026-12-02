@@ -176,18 +176,7 @@ internal sealed class SimilarityIndex(Database db, string? logPath = null)
         return drawn >= ShapeMatcher.Characters.Length / 2 ? features : null;
     }
 
-    private static GlyphTypeface? LoadTypeface(string path, int faceIndex)
-    {
-        string ext = System.IO.Path.GetExtension(path).ToLowerInvariant();
-        if (ext is not (".ttf" or ".otf" or ".ttc" or ".otc")) return null;
-        try
-        {
-            var typeface = new GlyphTypeface(new UriBuilder(new Uri(path)) { Fragment = faceIndex > 0 ? faceIndex.ToString() : "" }.Uri);
-            _ = typeface.CharacterToGlyphMap.Count;
-            return typeface;
-        }
-        catch (Exception) { return null; }
-    }
+    private static GlyphTypeface? LoadTypeface(string path, int faceIndex) => FontPreview.Open(path, faceIndex);
 
     private static (byte[]? Coverage, int Width, int Height) DrawWpf(GlyphTypeface typeface, char ch)
     {

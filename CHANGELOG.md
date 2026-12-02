@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026.12.01.3 — 2026-12-01
+
+### Changed
+
+- **Font lists are much snappier.** Previews no longer hold up the window while their fonts are opened. A font from a folder WBFonts hasn't read yet is opened in the background and its sample appears a moment later, so scrolling, switching lists and searching stay responsive; on a library of fonts kept in place, showing the first screenful went from about five seconds to a tenth of a second. Each font is also opened about 30 times faster than before, which speeds up the family page, the details panel, the folder search and **Find similar fonts**' first study of your fonts.
+- A font that turns out to be damaged while its sample is drawn now shows "Preview not available" instead of an error message.
+
 ## 2026.12.01.2 — 2026-12-01
 
 ### Added

@@ -38,64 +38,212 @@ public sealed class FontPreview : FrameworkElement
     public int GdiWeight { get => (int)GetValue(GdiWeightProperty); set => SetValue(GdiWeightProperty, value); }
     public bool GdiItalic { get => (bool)GetValue(GdiItalicProperty); set => SetValue(GdiItalicProperty, value); }
 
+    // ---- loading typefaces --------------------------------------------------------------
+    //
+    // WPF opens a font file by reading every font in its folder (a DirectWrite collection for the folder), and keeps
+    // that folder's list for the rest of the process. The first font from a folder can therefore take from 10 ms to
+    // several seconds; later fonts from the same folder take about a millisecond. Fonts from folders already read are
+    // opened straight away; the first one from any other folder is opened on a background thread, so scrolling never
+    // waits for a disk to be read, and the preview draws itself when the font arrives.
+
     // Loaded typefaces are kept for reuse while scrolling; failures are remembered so a bad file is tried once.
+    private static readonly object Gate = new();
     private static readonly Dictionary<string, GlyphTypeface?> Cache = new(StringComparer.OrdinalIgnoreCase);
     private static readonly LinkedList<string> CacheOrder = new();
     private const int CacheLimit = 400;
+    private static readonly HashSet<string> ReadFolders = new(StringComparer.OrdinalIgnoreCase);
+    // Requests for the background thread: the newest first, so the rows on screen now come before rows scrolled past.
+    private static readonly List<(string Key, string Path, int FaceIndex)> Queue = new();
+    private static readonly Dictionary<string, List<WeakReference<FontPreview>>> Waiting = new(StringComparer.OrdinalIgnoreCase);
+    private static Thread? _loader;
 
-    internal static GlyphTypeface? Load(string path, int faceIndex)
+    private static string KeyFor(string path, int faceIndex) => path + "#" + faceIndex;
+
+    private static bool WpfCanOpen(string path)
     {
-        if (string.IsNullOrEmpty(path)) return null;
-        string key = path + "#" + faceIndex;
-        if (Cache.TryGetValue(key, out var cached)) return cached;
-        GlyphTypeface? typeface = null;
         string ext = System.IO.Path.GetExtension(path);
-        bool wpfCanOpen = ext.Equals(".ttf", StringComparison.OrdinalIgnoreCase) || ext.Equals(".otf", StringComparison.OrdinalIgnoreCase)
-                          || ext.Equals(".ttc", StringComparison.OrdinalIgnoreCase) || ext.Equals(".otc", StringComparison.OrdinalIgnoreCase);
-        if (wpfCanOpen)
+        return ext.Equals(".ttf", StringComparison.OrdinalIgnoreCase) || ext.Equals(".otf", StringComparison.OrdinalIgnoreCase)
+               || ext.Equals(".ttc", StringComparison.OrdinalIgnoreCase) || ext.Equals(".otc", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Opens a font file for drawing, or returns null when WPF cannot use it. Touches what drawing will use, so a damaged
+    /// font fails here rather than while drawing. (Counting the character map would read the whole of it: 20 ms a font.)
+    /// </summary>
+    internal static GlyphTypeface? Open(string path, int faceIndex)
+    {
+        if (string.IsNullOrEmpty(path) || !WpfCanOpen(path)) return null;
+        try
         {
-            try
+            var builder = new UriBuilder(new Uri(path)) { Fragment = faceIndex > 0 ? faceIndex.ToString() : "" };
+            var typeface = new GlyphTypeface(builder.Uri);
+            typeface.CharacterToGlyphMap.TryGetValue('a', out ushort glyph);
+            _ = typeface.AdvanceWidths[glyph];
+            _ = typeface.Height + typeface.Baseline;
+            return typeface;
+        }
+        catch (Exception)
+        {
+            // WPF reports unreadable fonts with many different exception types; any of them means "no WPF preview".
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// True with the typeface (or null for a file that cannot be drawn) when it is ready; false when it is being opened on
+    /// the background thread, in which case <paramref name="waiter"/> is told when it is ready.
+    /// </summary>
+    private static bool TryLoad(string path, int faceIndex, FontPreview waiter, out GlyphTypeface? face)
+    {
+        face = null;
+        if (string.IsNullOrEmpty(path) || !WpfCanOpen(path)) return true;
+        string key = KeyFor(path, faceIndex);
+        string folder = System.IO.Path.GetDirectoryName(path) ?? "";
+        lock (Gate)
+        {
+            if (Cache.TryGetValue(key, out face)) return true;
+            if (!ReadFolders.Contains(folder))
             {
-                var builder = new UriBuilder(new Uri(path)) { Fragment = faceIndex > 0 ? faceIndex.ToString() : "" };
-                typeface = new GlyphTypeface(builder.Uri);
-                _ = typeface.CharacterToGlyphMap.Count; // touch the tables now so a damaged font fails here, not while drawing
-            }
-            catch (Exception)
-            {
-                // WPF reports unreadable fonts with many different exception types; any of them means "no WPF preview".
-                typeface = null;
+                if (!Waiting.TryGetValue(key, out var waiters))
+                {
+                    Waiting[key] = waiters = new List<WeakReference<FontPreview>>();
+                    Queue.Add((key, path, faceIndex));
+                }
+                else
+                {
+                    // Asked for again: move it to the front of the queue.
+                    int at = Queue.FindIndex(q => string.Equals(q.Key, key, StringComparison.OrdinalIgnoreCase));
+                    if (at >= 0) { var item = Queue[at]; Queue.RemoveAt(at); Queue.Add(item); }
+                }
+                if (!waiters.Any(w => w.TryGetTarget(out var p) && ReferenceEquals(p, waiter))) waiters.Add(new WeakReference<FontPreview>(waiter));
+                StartLoader();
+                Monitor.PulseAll(Gate);
+                return false;
             }
         }
-        Cache[key] = typeface;
-        CacheOrder.AddLast(key);
-        while (CacheOrder.Count > CacheLimit) { Cache.Remove(CacheOrder.First!.Value); CacheOrder.RemoveFirst(); }
-        return typeface;
+        face = Open(path, faceIndex);
+        Remember(key, folder, face);
+        return true;
     }
+
+    private static void Remember(string key, string folder, GlyphTypeface? face)
+    {
+        lock (Gate)
+        {
+            if (face is not null) ReadFolders.Add(folder); // a file that failed early may not have read its folder
+            if (Cache.ContainsKey(key)) return;
+            Cache[key] = face;
+            CacheOrder.AddLast(key);
+            while (CacheOrder.Count > CacheLimit) { Cache.Remove(CacheOrder.First!.Value); CacheOrder.RemoveFirst(); }
+        }
+    }
+
+    private static void StartLoader()
+    {
+        if (_loader is not null) return;
+        _loader = new Thread(LoadInBackground) { IsBackground = true, Name = "font-preview-loader" };
+        _loader.Start();
+    }
+
+    private static void LoadInBackground()
+    {
+        while (true)
+        {
+            (string Key, string Path, int FaceIndex) next;
+            lock (Gate)
+            {
+                while (Queue.Count == 0) Monitor.Wait(Gate);
+                next = Queue[^1];
+                Queue.RemoveAt(Queue.Count - 1);
+                // A row scrolled out of view, or showing another font now, no longer needs it.
+                if (!Waiting.TryGetValue(next.Key, out var waiters)
+                    || !waiters.Any(w => w.TryGetTarget(out var p) && string.Equals(p._wantedKey, next.Key, StringComparison.OrdinalIgnoreCase)))
+                {
+                    Waiting.Remove(next.Key);
+                    continue;
+                }
+            }
+            // Nothing may end this thread: every preview from a folder not yet read waits on it.
+            GlyphTypeface? face = null;
+            try { face = Open(next.Path, next.FaceIndex); }
+            catch (Exception) { }
+            Remember(next.Key, System.IO.Path.GetDirectoryName(next.Path) ?? "", face);
+            List<WeakReference<FontPreview>>? ready;
+            lock (Gate) { Waiting.Remove(next.Key, out ready); }
+            foreach (var weak in ready ?? new())
+                if (weak.TryGetTarget(out var preview))
+                    try { preview.Dispatcher.BeginInvoke(() => preview.OnTypefaceReady(next.Key)); }
+                    catch (Exception) { } // that window's thread has ended
+        }
+    }
+
+    // The font this preview is waiting for, read by the background thread to skip fonts no longer wanted.
+    private volatile string? _wantedKey;
+
+    private void OnTypefaceReady(string key)
+    {
+        if (!string.Equals(_wantedKey, key, StringComparison.OrdinalIgnoreCase)) return;
+        _layout = null;
+        InvalidateMeasure();
+        InvalidateVisual();
+    }
+
+    // ---- layout -------------------------------------------------------------------------
 
     private sealed record Line(ushort[] Glyphs, double[] Advances, double Width);
 
-    private (GlyphTypeface? Face, List<Line> Lines, double LineHeight, double Baseline) Layout(double maxWidth)
+    private sealed record LayoutResult(GlyphTypeface? Face, bool Pending, List<Line> Lines, double LineHeight, double Baseline, double MaxWidth);
+
+    // Measuring and drawing need the same layout; it is kept until a property or (when wrapping) the width changes.
+    private LayoutResult? _layout;
+
+    protected override void OnPropertyChanged(DependencyPropertyChangedEventArgs e)
     {
-        var face = Load(FilePath, FaceIndex);
+        base.OnPropertyChanged(e);
+        if (e.Property == FilePathProperty || e.Property == FaceIndexProperty || e.Property == TextProperty
+            || e.Property == SizeProperty || e.Property == WrapProperty) _layout = null;
+    }
+
+    private LayoutResult Layout(double maxWidth)
+    {
+        if (_layout is { } cached && (!Wrap || cached.MaxWidth == maxWidth)) return cached;
+        _wantedKey = string.IsNullOrEmpty(FilePath) ? null : KeyFor(FilePath, FaceIndex);
+        if (!TryLoad(FilePath, FaceIndex, this, out var face)) return _layout = new LayoutResult(null, true, new List<Line>(), 0, 0, maxWidth);
+        _wantedKey = null;
         var lines = new List<Line>();
-        if (face is null || string.IsNullOrEmpty(Text)) return (face, lines, 0, 0);
+        if (face is null || string.IsNullOrEmpty(Text)) return _layout = new LayoutResult(face, false, lines, 0, 0, maxWidth);
+        try { LayLines(face, lines, maxWidth); }
+        catch (Exception)
+        {
+            // A font damaged somewhere the first look did not reach: shown as not available rather than stopping WBFonts.
+            lines.Clear();
+            return _layout = new LayoutResult(null, false, lines, 0, 0, maxWidth);
+        }
+        return _layout = new LayoutResult(face, false, lines, face.Height * Size, face.Baseline * Size, maxWidth);
+    }
+
+    private void LayLines(GlyphTypeface face, List<Line> lines, double maxWidth)
+    {
+        string text = Text;
         double size = Size;
+        bool wrap = Wrap;
         var glyphs = new List<ushort>();
         var advances = new List<double>();
         double width = 0;
         void Flush() { lines.Add(new Line(glyphs.ToArray(), advances.ToArray(), width)); glyphs.Clear(); advances.Clear(); width = 0; }
         var map = face.CharacterToGlyphMap;
+        var widths = face.AdvanceWidths;
         bool any = false;
         int lastSpace = -1;
-        for (int i = 0; i < Text.Length; i++)
+        for (int i = 0; i < text.Length; i++)
         {
-            int cp = char.ConvertToUtf32(Text, i);
-            if (char.IsHighSurrogate(Text[i])) i++;
+            int cp = char.ConvertToUtf32(text, i);
+            if (char.IsHighSurrogate(text[i])) i++;
             if (cp == '\n') { Flush(); continue; }
             if (!map.TryGetValue(cp, out ushort glyph)) { if (!map.TryGetValue(' ', out glyph)) continue; }
             else if (cp != ' ') any = true;
-            double advance = face.AdvanceWidths[glyph] * size;
-            if (Wrap && width + advance > maxWidth && glyphs.Count > 0)
+            double advance = widths[glyph] * size;
+            if (wrap && width + advance > maxWidth && glyphs.Count > 0)
             {
                 // Break after the last space on the line when there is one, so words stay whole.
                 int cut = lastSpace >= 0 ? lastSpace + 1 : glyphs.Count;
@@ -117,7 +265,6 @@ public sealed class FontPreview : FrameworkElement
         }
         if (glyphs.Count > 0) Flush();
         if (!any) lines.Clear(); // the font has none of the sample characters (symbol fonts, other scripts)
-        return (face, lines, face.Height * size, face.Baseline * size);
     }
 
     private System.Windows.Media.Imaging.BitmapSource? GdiImage()
@@ -137,19 +284,22 @@ public sealed class FontPreview : FrameworkElement
     protected override Size MeasureOverride(Size availableSize)
     {
         double max = double.IsInfinity(availableSize.Width) ? 4000 : availableSize.Width;
-        var (_, lines, lineHeight, _) = Layout(max);
-        if (lines.Count == 0)
+        var layout = Layout(max);
+        // While the font is being opened, a line's room is kept, so the row hardly moves when it arrives.
+        if (layout.Pending) return new Size(0, Math.Ceiling(Size * 1.3));
+        if (layout.Lines.Count == 0)
         {
             if (GdiImage() is { } image) return new Size(Math.Min(image.Width, max), image.Height);
             var f = Fallback();
             return new Size(Math.Min(f.Width, max), Math.Max(f.Height, 4));
         }
-        return new Size(Math.Min(lines.Max(l => l.Width), max), lineHeight * lines.Count);
+        return new Size(Math.Min(layout.Lines.Max(l => l.Width), max), layout.LineHeight * layout.Lines.Count);
     }
 
     protected override void OnRender(DrawingContext dc)
     {
-        var (face, lines, lineHeight, baseline) = Layout(ActualWidth);
+        var (face, pending, lines, lineHeight, baseline, _) = Layout(ActualWidth);
+        if (pending) return;
         if (face is null || lines.Count == 0)
         {
             if (GdiImage() is { } image)
@@ -159,7 +309,8 @@ public sealed class FontPreview : FrameworkElement
                 dc.Pop();
                 return;
             }
-            dc.DrawText(Fallback(), new Point(0, Math.Max(0, (ActualHeight - Fallback().Height) / 2)));
+            var fallback = Fallback();
+            dc.DrawText(fallback, new Point(0, Math.Max(0, (ActualHeight - fallback.Height) / 2)));
             return;
         }
         dc.PushClip(new RectangleGeometry(new Rect(0, 0, ActualWidth, ActualHeight)));
