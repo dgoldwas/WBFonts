@@ -26,7 +26,7 @@ public class VerifyTests
     }
 
     [Fact]
-    public void Verify_database_finds_moved_missing_changed_and_loose_fonts_and_fixes_them()
+    public void Verify_database_finds_moved_missing_and_changed_fonts_and_fixes_them()
     {
         var (t, lib) = Library("Alpha", "Bravo", "Charlie", "Delta");
         using var _ = t;
@@ -47,7 +47,7 @@ public class VerifyTests
         Assert.Equal(movedTo, moved.FoundAt);
         Assert.Single(report.Issues, i => i.Problem == VerifyProblem.Missing && i.Font.StartsWith("Bravo"));
         Assert.Single(report.Issues, i => i.Problem == VerifyProblem.Changed && i.FileId == charlie.FileId);
-        Assert.Single(report.Issues, i => i.Problem == VerifyProblem.NotInLibrary && i.Path.EndsWith("echo.ttf"));
+        Assert.DoesNotContain(report.Issues, i => i.Path.EndsWith("echo.ttf"));
         Assert.True(db.GetFace(Font(t, "Bravo").Id)!.Missing);
 
         var (fixedCount, failed) = t.Engine.Verify.Fix(report.Issues);
@@ -88,12 +88,24 @@ public class VerifyTests
         var report = t.Engine.Verify.VerifyFontFolder();
         Assert.Single(report.Issues, i => i.Problem == VerifyProblem.Unreadable && i.Path == bravo.FilePath);
         Assert.Single(report.Issues, i => i.Problem == VerifyProblem.Duplicate && i.Path.EndsWith("copy of alpha.ttf"));
+        Assert.DoesNotContain(report.Issues, i => i.Problem == VerifyProblem.NotInLibrary);
         var junk = Assert.Single(report.Issues, i => i.Problem == VerifyProblem.Junk);
         Assert.EndsWith(".DS_Store", junk.Path);
 
         t.Engine.Verify.Fix(new[] { junk });
         Assert.False(File.Exists(junk.Path));
         Assert.True(File.Exists(Path.Combine(vault, "OFL.txt")));
+    }
+
+    [Fact]
+    public void Verify_font_folder_finds_fonts_no_library_holds()
+    {
+        var (t, _) = Library("Alpha");
+        using var _ = t;
+        TestFont.Write(Path.Combine(t.Engine.VaultFolder, "E"), "echo.ttf", "Echo", filler: 7);
+        var report = t.Engine.Verify.VerifyFontFolder();
+        Assert.Single(report.Issues, i => i.Problem == VerifyProblem.NotInLibrary && i.Path.EndsWith("echo.ttf"));
+        Assert.Empty(t.Engine.Verify.VerifyDatabase().Issues);
     }
 
     [Fact]

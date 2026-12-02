@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026.12.01.5 — 2026-12-01
+
+### Fixed
+
+- **Verify database checks only your libraries.** It was also reading every font file in the font folder to look for ones no library holds, so with a big font folder it read tens of thousands of files instead of the fonts in your libraries. That check now belongs to **Verify font folder**, which reads every file there anyway. Verify database still finds a missing font that moved elsewhere in the font folder, reading only files of the same size.
+
 ## 2026.12.01.4 — 2026-12-01
 
 ### Fixed

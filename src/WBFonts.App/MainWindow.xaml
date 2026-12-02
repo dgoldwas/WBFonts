@@ -332,7 +332,7 @@
           <Separator />
           <MenuItem Header="_Re-read Windows and Adobe fonts" Click="OnRefreshSources" InputGestureText="F5" />
           <MenuItem Header="_Verify database…" Click="OnVerify"
-                    ToolTip="Check every font in your libraries against its file: missing, moved or changed files, and fonts in the font folder no library holds" />
+                    ToolTip="Check every font in your libraries against its file: missing, moved or changed files" />
           <MenuItem Header="Clean up _PostScript fonts…" Click="OnCleanUpPostScript"
                     ToolTip="Retire PostScript Type 1 fonts that have an OpenType or TrueType copy, and convert the rest to OpenType" />
           <MenuItem Header="Relin_k fonts to a folder…" Click="OnRelink" />
@@ -354,7 +354,7 @@
                     ToolTip="Browse and search a folder, such as your font archive, and add the fonts you pick to a library" />
           <Separator />
           <MenuItem Header="Verify _database…" Click="OnVerify"
-                    ToolTip="Check every font in your libraries against its file: missing, moved or changed files, and fonts in the font folder no library holds" />
+                    ToolTip="Check every font in your libraries against its file: missing, moved or changed files" />
           <MenuItem Header="Verify _font folder…" Click="OnVerifyFontFolder"
                     ToolTip="Check every file in the font folder: that each is a sound font Windows will load, duplicates, and files that aren't fonts" />
         </MenuItem>

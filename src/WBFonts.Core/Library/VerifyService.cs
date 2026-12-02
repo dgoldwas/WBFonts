@@ -53,8 +53,9 @@ public sealed record VerifyReport(string Title, int Checked, IReadOnlyList<Verif
 }
 
 /// <summary>
-/// Verify database: checks every font the catalogue holds against its file. Verify font folder: checks every file in the
-/// font folder is a sound font. Nothing is changed while checking, except that missing files are marked missing (as the
+/// Verify database: checks every font the catalogue holds against its file, reading the font folder only to find where a
+/// missing file went. Verify font folder: checks every file in the font folder is a sound font, and finds the ones no
+/// library holds. Nothing is changed while checking, except that missing files are marked missing (as the
 /// old Check for missing font files did) so Problem fonts shows them; <see cref="Fix"/> makes the changes the user picks.
 /// </summary>
 public sealed class VerifyService(Database db, LibraryService library, ActivationService activation, Func<string, bool>? windowsCanLoad = null)
@@ -100,31 +101,31 @@ public sealed class VerifyService(Database db, LibraryService library, Activatio
         var files = new[] { StorageKind.Vault, StorageKind.InPlace }.SelectMany(s => db.GetFiles(s).Select(f => (f.Id, f.Path, f.Size, f.Modified, f.Activation, Storage: s))).ToList();
         var catalogued = new HashSet<string>(files.Select(f => f.Path), StringComparer.OrdinalIgnoreCase);
         var faces = db.GetFaces(new FaceQuery { ManagedOnly = true }).ToLookup(f => f.FileId);
-        var allPrints = db.GetFaces(new FaceQuery()).Where(f => f.Fingerprint.Length > 0).GroupBy(f => f.Fingerprint).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
 
-        // Font files in the font folder that no library holds, read only once something needs them.
-        Dictionary<string, (string Path, string? Companion)>? loose = null;
-        var looseFaces = new List<(string Path, IReadOnlyList<FontFaceInfo> Faces)>();
-        var unreadableLoose = new List<(string Path, string Reason)>();
-        var looseFiles = FontFolderFiles().Where(f => IsFont(f) && !catalogued.Contains(f)).ToList();
-        int total = files.Count + looseFiles.Count, done = 0;
-        Dictionary<string, (string Path, string? Companion)> Loose()
+        int total = files.Count, done = 0;
+
+        // Where a missing file went: only font files in the font folder that no library holds and that are the same size
+        // as the missing one are read, and only once a file is found missing, so a big font folder costs nothing here.
+        ILookup<long, string>? looseBySize = null;
+        var looseRead = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        (string Path, string? Companion)? FindMoved(long size, string key)
         {
-            if (loose is not null) return loose;
-            loose = new(StringComparer.Ordinal);
-            foreach (string file in looseFiles)
+            looseBySize ??= FontFolderFiles().Where(f => IsFont(f) && !catalogued.Contains(f))
+                .Select(f => { try { return (Path: f, Size: new FileInfo(f).Length); } catch (IOException) { return (Path: f, Size: -1L); } })
+                .ToLookup(f => f.Size, f => f.Path);
+            foreach (string candidate in looseBySize[size])
             {
                 cancel.ThrowIfCancellationRequested();
-                progress?.Report(new ImportProgress(done++, total, file));
-                try
+                if (!looseRead.TryGetValue(candidate, out string? print))
                 {
-                    var parsed = FontReader.ReadFile(file);
-                    looseFaces.Add((file, parsed));
-                    loose.TryAdd(string.Join("+", parsed.Select(p => p.Fingerprint)), (file, parsed[0].CompanionPath));
+                    try { var parsed = FontReader.ReadFile(candidate); print = string.Join("+", parsed.Select(p => p.Fingerprint)) + "|" + parsed[0].CompanionPath; }
+                    catch (FontParseException) { print = ""; }
+                    looseRead[candidate] = print;
                 }
-                catch (FontParseException ex) { unreadableLoose.Add((file, ex.Message)); }
+                int bar = print.IndexOf('|');
+                if (bar > 0 && print[..bar] == key) return (candidate, bar + 1 < print.Length ? print[(bar + 1)..] : null);
             }
-            return loose;
+            return null;
         }
 
         var originalsToCheck = db.GetOriginals();
@@ -140,7 +141,8 @@ public sealed class VerifyService(Database db, LibraryService library, Activatio
             if (!info.Exists)
             {
                 string key = string.Join("+", its.Select(f => f.Fingerprint));
-                if (Loose().TryGetValue(key, out var found))
+                var claimedAlready = issues.Where(i => i.FoundAt is not null).Select(i => i.FoundAt!);
+                if (FindMoved(file.Size, key) is { } found && !claimedAlready.Contains(found.Path, StringComparer.OrdinalIgnoreCase))
                     issues.Add(new VerifyIssue(VerifyProblem.Moved, CheckSeverity.Warning, file.Path, font,
                         $"The file isn't there, but the same font is at {found.Path}.{active}") { FileId = file.Id, FoundAt = found.Path, FoundCompanion = found.Companion });
                 else
@@ -181,22 +183,6 @@ public sealed class VerifyService(Database db, LibraryService library, Activatio
                 issues.Add(new VerifyIssue(VerifyProblem.MissingOriginal, CheckSeverity.Info, backup,
                     faces[fileId].FirstOrDefault()?.DisplayName ?? "", "The original kept from before Correct details is gone, so it can't be put back.") { FileId = fileId });
 
-        Loose();
-        var claimed = issues.Where(i => i.FoundAt is not null).Select(i => i.FoundAt!).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        foreach (var (path, parsed) in looseFaces.Where(l => !claimed.Contains(l.Path)))
-        {
-            if (parsed.All(p => allPrints.ContainsKey(p.Fingerprint)))
-            {
-                var twin = allPrints[parsed[0].Fingerprint];
-                issues.Add(new VerifyIssue(VerifyProblem.Duplicate, CheckSeverity.Info, path, twin.DisplayName,
-                    $"Another copy of a font WBFonts already has, at {twin.FilePath}."));
-            }
-            else
-                issues.Add(new VerifyIssue(VerifyProblem.NotInLibrary, CheckSeverity.Info, path, Describe(parsed),
-                    "In the font folder but not in any library: removed earlier, or put there by hand or by a sync program."));
-        }
-        foreach (var (path, reason) in unreadableLoose)
-            issues.Add(new VerifyIssue(VerifyProblem.Unreadable, CheckSeverity.Warning, path, "", "In the font folder but not a font WBFonts can read: " + reason));
         progress?.Report(new ImportProgress(total, total, ""));
         return new VerifyReport("Verify database", files.Count, Order(issues), DateTime.UtcNow - started);
     }
@@ -208,6 +194,8 @@ public sealed class VerifyService(Database db, LibraryService library, Activatio
         var all = FontFolderFiles();
         var byPrint = new Dictionary<string, string>(StringComparer.Ordinal);
         var known = db.GetFaces(new FaceQuery()).GroupBy(f => f.FilePath, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First().DisplayName, StringComparer.OrdinalIgnoreCase);
+        var allPrints = db.GetFaces(new FaceQuery()).Where(f => f.Fingerprint.Length > 0).GroupBy(f => f.Fingerprint).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+        var unheld = new List<(string Path, IReadOnlyList<FontFaceInfo> Parsed)>();
         int done = 0, fonts = 0;
         foreach (string file in all)
         {
@@ -264,9 +252,26 @@ public sealed class VerifyService(Database db, LibraryService library, Activatio
             }
             else byPrint[print] = file;
 
+            if (!known.ContainsKey(file)) unheld.Add((file, parsed));
+
             if (windowsCanLoad is not null && (parsed[0].Format != FontFormat.PostScriptType1 || parsed[0].CompanionPath is not null)
                 && !windowsCanLoad(ActivationService.ActivationString(file, parsed[0].CompanionPath)))
                 issues.Add(new VerifyIssue(VerifyProblem.WindowsRejects, CheckSeverity.Error, file, font, "Windows refused to load this font, so it can't be activated."));
+        }
+
+        // Font files no library holds: another copy of a font WBFonts has, or one to add.
+        var reported = issues.Where(i => i.Problem == VerifyProblem.Duplicate).Select(i => i.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var (path, parsed) in unheld.Where(u => !reported.Contains(u.Path)))
+        {
+            if (parsed.All(p => allPrints.ContainsKey(p.Fingerprint)))
+            {
+                var twin = allPrints[parsed[0].Fingerprint];
+                issues.Add(new VerifyIssue(VerifyProblem.Duplicate, CheckSeverity.Info, path, twin.DisplayName,
+                    $"Another copy of a font WBFonts already has, at {twin.FilePath}."));
+            }
+            else
+                issues.Add(new VerifyIssue(VerifyProblem.NotInLibrary, CheckSeverity.Info, path, Describe(parsed),
+                    "In the font folder but not in any library: removed earlier, or put there by hand or by a sync program."));
         }
         progress?.Report(new ImportProgress(all.Count, all.Count, ""));
         return new VerifyReport("Verify font folder", fonts, Order(issues), DateTime.UtcNow - started);

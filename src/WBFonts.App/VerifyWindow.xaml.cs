@@ -82,8 +82,8 @@ public partial class VerifyWindow : Window
     private void ShowMode()
     {
         ModeText.Text = FolderMode
-            ? "Reads every file in the font folder: that each font opens, isn't damaged inside, and that Windows will load it. Also finds duplicates and files that aren't fonts."
-            : "Checks every font in your libraries against its file: missing, moved or changed files, PostScript fonts without their .pfm, and font files in the font folder that no library holds.";
+            ? "Reads every file in the font folder: that each font opens, isn't damaged inside, and that Windows will load it. Also finds duplicates, font files no library holds, and files that aren't fonts."
+            : "Checks every font in your libraries against its file: missing, moved or changed files, and PostScript fonts without their .pfm. Only the fonts in your libraries are read.";
         EmptyText.Text = FolderMode ? "Press Verify to check every file in the font folder. Nothing is changed until you fix something."
             : "Press Verify to check your libraries against the font files. Nothing is changed until you fix something, except that missing fonts are marked missing.";
     }
