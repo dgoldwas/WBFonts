@@ -21,7 +21,7 @@
   <a href="https://warmbutter.com">Warm Butter Design</a>
 </p>
 
-![WBFonts with the Editorial library open and Crimson Pro selected, showing its waterfall and details](docs/screenshots/hero.png)
+![WBFonts showing the Display & Script library as specimens: Abril Fatface, Anton and Archivo Black each set large across the window, with Abril Fatface selected and its Temporary, Permanent and Deactivate choices showing](docs/screenshots/hero.png)
 
 Installing every font you might need slows Windows down, clutters every font menu, and leaves you guessing which version of a font a document used. WBFonts keeps your fonts out of Windows until you ask for them: browse and compare everything you own with live previews, then activate just the ones the job needs.
 
@@ -29,7 +29,9 @@ It's made for designers, studios and anyone moving off Monotype Connect, Extensi
 
 ## Why WBFonts
 
-**📚 Organised the way you work.** Libraries hold fonts; sets group them by client, project or style and nest as deep as you like. Switch between a list of every style and one row per family, and open any family for all its styles side by side.
+**🔤 See the fonts, not a spreadsheet.** The Specimens view sets your sentence in every font, large and across the whole window, with the name, classification and foundry above it. Point at one to activate it right there.
+
+**📚 Organised the way you work.** Libraries hold fonts; sets group them by client, project or style and nest as deep as you like. Switch between a list of every style, one row per family, and specimens, and open any family for all its styles side by side.
 
 ![The Studio library grouped by family, with Figtree selected](docs/screenshots/families.png)
 
@@ -107,6 +109,7 @@ Closing the window leaves WBFonts in the notification area. Use **File › Exit 
 | **Libraries and sets** | Fonts live in libraries; sets group them and can nest. A font can be in any number of sets. |
 | **Activation** | *Activate* lasts until you sign out or restart. *Keep active* comes back each time WBFonts starts. |
 | **Live previews** | Drawn straight from the font file, including PostScript Type 1. Looking at a font never activates it. |
+| **Specimens view** | Each font's sample across the whole list, large and unclipped, with Temporary, Permanent and Deactivate on the row. |
 | **Google Fonts** | The whole catalogue is browsable; download a family and it behaves like any other font. |
 | **Adobe Fonts** | Fonts synced by Creative Cloud appear automatically, read-only. |
 | **Windows fonts** | Listed read-only, used to catch name clashes, and can be turned off and back on. |
@@ -207,6 +210,16 @@ Everything WBFonts knows (libraries, sets, tags, favourites and which fonts are 
 - **New**, **Open** and **Close** take the fonts of the open database out of Windows first. What was active is remembered: open that database again in the same sign-in and they all come back; after a restart, the fonts kept active come back.
 - **Save as** copies the database and its vault to a new place, so the two never share font files, and switches to the copy.
 - With no database open, WBFonts shows a start window with recent databases. The original one is `wbfonts.db` in the data folder; others are `.wbfonts` files with a "<name> Vault" folder beside them.
+
+### Three ways to see a list
+
+The switch above the list chooses how fonts are shown, and WBFonts remembers it:
+
+- **Fonts**: a table, one row per style, with the columns you choose. Best for sorting by foundry, version or date.
+- **Families**: one row per family; the arrow opens its styles.
+- **Specimens**: your preview text in each font, large and as wide as the list, wrapping instead of being cut off. Above each sample is the font's name, classification and foundry. Point at a font, or select it, and **Temporary**, **Permanent** and **Deactivate** appear on its row, filled in for the state it's in, with **Family** to open its family page. They act on that font alone, whatever else is selected; the buttons above the list still act on the whole selection.
+
+Specimens have their own size (16 to 144 px, 56 to start) and fold the details panel away to give the samples the room; **Ctrl+I** brings it back, and each view remembers whether it's shown. Lists of similar fonts can be shown as specimens too, most alike first.
 
 ### Activating
 

@@ -149,6 +149,79 @@
         </StackPanel>
       </Border>
     </DataTemplate>
+    <!-- An activation choice on a specimen row: filled with the accent when the font is in that state. -->
+    <Style x:Key="SpecimenPill" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+      <Setter Property="Height" Value="28" />
+      <Setter Property="Padding" Value="11,0" />
+      <Setter Property="Margin" Value="6,0,0,0" />
+      <Setter Property="FontSize" Value="12.5" />
+      <Style.Triggers>
+        <Trigger Property="Tag" Value="on">
+          <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+          <Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}" />
+          <Setter Property="BorderBrush" Value="Transparent" />
+          <Setter Property="FontWeight" Value="SemiBold" />
+        </Trigger>
+      </Style.Triggers>
+    </Style>
+    <!-- The Specimens view: a caption line (state, name, classification and foundry), then the sample across the whole
+         width, wrapping instead of being cut off. Pointing at a row, or selecting it, shows its activation choices. -->
+    <DataTemplate x:Key="SpecimenRowTemplate">
+      <Grid Margin="0,2,0,8">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="26" />
+          <ColumnDefinition Width="22" />
+          <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+        <Grid.RowDefinitions>
+          <RowDefinition Height="32" />
+          <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <Button Grid.Column="1" Style="{StaticResource StateDotButton}" Click="OnStateDotClick" ToolTip="{Binding StatusText}"
+                AutomationProperties.Name="{Binding StatusText}" />
+        <DockPanel Grid.Column="2" Margin="4,0,12,0">
+          <StackPanel x:Name="Actions" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Visibility="Collapsed">
+            <Button Style="{StaticResource LinkButton}" Content="Family" Padding="6,0" Margin="0,0,8,0" Click="OnRowOpenFamily"
+                    ToolTip="Open this font's family page" AutomationProperties.Name="Open family page" />
+            <StackPanel Orientation="Horizontal" Visibility="{Binding ToggleVisibility}">
+              <Button Style="{StaticResource SpecimenPill}" Content="Temporary" Tag="{Binding TemporaryPill}" Click="OnSpecimenTemporary"
+                      ToolTip="Active until you sign out or restart" />
+              <Button Style="{StaticResource SpecimenPill}" Content="Permanent" Tag="{Binding PermanentPill}" Click="OnSpecimenPermanent"
+                      ToolTip="Active now, and again after you restart" />
+              <Button Style="{StaticResource SpecimenPill}" Content="Deactivate" Tag="{Binding InactivePill}" Click="OnSpecimenDeactivate"
+                      ToolTip="Not active" />
+            </StackPanel>
+          </StackPanel>
+          <TextBlock x:Name="StateNote" DockPanel.Dock="Right" Text="{Binding SpecimenState}" FontSize="12" Foreground="{DynamicResource FaintBrush}"
+                     VerticalAlignment="Center" Margin="12,0,0,0" />
+          <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+            <TextBlock Text="&#xE735;" FontFamily="{StaticResource Icons}" FontSize="11" Margin="6,0,0,0" VerticalAlignment="Center"
+                       Foreground="{DynamicResource AccentInkBrush}" Visibility="{Binding FavoriteVisibility}" ToolTip="Favourite" />
+            <TextBlock Text="&#xE71B;" FontFamily="{StaticResource Icons}" FontSize="11" Margin="6,0,0,0" VerticalAlignment="Center"
+                       Foreground="{DynamicResource MutedBrush}" Visibility="{Binding LinkVisibility}" ToolTip="{Binding LinkTip}" />
+            <TextBlock Text="&#xE70F;" FontFamily="{StaticResource Icons}" FontSize="11" Margin="6,0,0,0" VerticalAlignment="Center"
+                       Foreground="{DynamicResource MutedBrush}" Visibility="{Binding CorrectedVisibility}" ToolTip="Corrected in WBFonts. The original file is kept." />
+            <TextBlock Text="{Binding SpecimenMeta}" FontSize="12.5" Foreground="{DynamicResource FaintBrush}" Margin="12,0,0,0" VerticalAlignment="Center" />
+          </StackPanel>
+        </DockPanel>
+        <local:FontPreview Grid.Row="1" Grid.Column="2" Wrap="True" Margin="4,0,16,2" FilePath="{Binding FilePath}" FaceIndex="{Binding FaceIndex}"
+                           FallbackText="{Binding PreviewFallback}" GdiSource="{Binding GdiSource}" GdiFamily="{Binding GdiFamily}" GdiWeight="{Binding GdiWeight}" GdiItalic="{Binding GdiItalic}"
+                           Text="{Binding DataContext.PreviewText, RelativeSource={RelativeSource AncestorType=Window}}"
+                           Size="{Binding DataContext.PreviewSize, RelativeSource={RelativeSource AncestorType=Window}}"
+                           Foreground="{DynamicResource TextBrush}" />
+      </Grid>
+      <DataTemplate.Triggers>
+        <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=ListViewItem}}" Value="True">
+          <Setter TargetName="Actions" Property="Visibility" Value="Visible" />
+          <Setter TargetName="StateNote" Property="Visibility" Value="Collapsed" />
+        </DataTrigger>
+        <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListViewItem}}" Value="True">
+          <Setter TargetName="Actions" Property="Visibility" Value="Visible" />
+          <Setter TargetName="StateNote" Property="Visibility" Value="Collapsed" />
+        </DataTrigger>
+      </DataTemplate.Triggers>
+    </DataTemplate>
     <LinearGradientBrush x:Key="PreviewFade" StartPoint="0,0" EndPoint="1,0">
       <GradientStop Offset="0" Color="Black" /><GradientStop Offset="0.88" Color="Black" /><GradientStop Offset="1" Color="Transparent" />
     </LinearGradientBrush>
@@ -476,6 +549,8 @@
                                Checked="OnViewModeChanged" ToolTip="List every style on its own row" />
                   <RadioButton x:Name="ViewFamilies" Style="{StaticResource SegmentOption}" GroupName="ViewMode" Content="Families"
                                Checked="OnViewModeChanged" ToolTip="Group the styles under their font family" />
+                  <RadioButton x:Name="ViewSpecimens" Style="{StaticResource SegmentOption}" GroupName="ViewMode" Content="Specimens"
+                               Checked="OnViewModeChanged" ToolTip="Show each font's sample across the whole list, large, with its details above it" />
                 </StackPanel>
               </Border>
               <StackPanel>

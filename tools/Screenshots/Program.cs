@@ -42,8 +42,9 @@ public static class Program
         if (args[0] == "build-demo") return BuildDemo(data).GetAwaiter().GetResult();
         bool folderSearch = args[0] == "folder-search" && args.Length >= 4;
         bool correct = args[0] == "correct-dialog", google = args[0] == "google-previews", duplicates = args[0] == "duplicates", similar = args[0] == "similar";
+        bool specimens = args[0] == "specimens";
         bool sharing = args[0] == "sharing", settingsTabs = args[0] == "settings", undo = args[0] == "undo", verify = args[0] == "verify", navState = args[0] == "nav-state", help = args[0] == "help";
-        if (args[0] != "shoot" && !folderSearch && !correct && !google && !duplicates && !similar && !sharing && !settingsTabs && !undo && !verify && !navState && !help || args.Length < 3) return 2;
+        if (args[0] != "shoot" && !specimens && !folderSearch && !correct && !google && !duplicates && !similar && !sharing && !settingsTabs && !undo && !verify && !navState && !help || args.Length < 3) return 2;
 
         string output = Path.GetFullPath(args[2]);
         Directory.CreateDirectory(output);
@@ -75,6 +76,7 @@ public static class Program
                 else if (verify) await ShootVerify(app, output);
                 else if (navState) await TryNavState(app);
                 else if (help) await ShootHelp(app, output);
+                else if (specimens) await ShootSpecimens(app, data, output);
                 else await Shoot(app, data, output);
             }
             catch (Exception ex) { Console.Error.WriteLine(ex); exit = 1; }
@@ -175,7 +177,10 @@ public static class Program
         db0.Database.SetSetting(SettingsWindow.ThemeKey, "Dark");
         db0.Database.SetSetting(SettingsWindow.AccentKey, "Butter");
         db0.Database.SetSetting("ui.groupByFamily", "0");
+        db0.Database.SetSetting("ui.viewMode", "fonts");
         db0.Database.SetSetting("ui.previewSize", "30");
+        db0.Database.SetSetting("ui.specimenSize", "58");
+        db0.Database.SetSetting("ui.specimenDetailsHidden", "1");
         db0.Database.SetSetting("ui.previewText", "Quiet mornings bring sharp, vivid ideas");
         db0.Dispose();
 
@@ -189,17 +194,12 @@ public static class Program
 
         // A few families active, so the list shows both states.
         var managed = db.GetFaces(new FaceQuery { ManagedOnly = true });
-        var active = managed.Where(f => f.Family is "Crimson Pro" or "Figtree" or "Instrument Serif" or "JetBrains Mono" or "Gloock"
+        var active = managed.Where(f => f.Family is "Abril Fatface" or "Crimson Pro" or "Figtree" or "Instrument Serif" or "JetBrains Mono" or "Gloock"
             || f.Family == "Plus Jakarta Sans" && f.Style is "Regular" or "Medium" or "Bold").Select(f => f.Id).ToList();
         engine.Activation.Activate(active, ActivationMode.Temporary);
 
-        // 1. Hero: the Editorial library with Crimson Pro selected.
-        SelectNav(w, "Editorial");
-        await Wait(1500);
-        TopOfList(w, f => f.Family == "Crimson Pro");
-        SelectFace(w, f => f.Family == "Crimson Pro" && f.Style == "Regular");
-        w.ShowStatus("Activated 16 fonts from Crimson Pro.");
-        await Save(w, output, "hero.png");
+        // 1. Hero: the Display & Script library as specimens, with Abril Fatface selected.
+        await SpecimensShot(w, output, "hero.png");
 
         // 2. Families view of the Studio library.
         SelectNav(w, "Studio");
@@ -271,6 +271,44 @@ public static class Program
         settings.Close();
 
         engine.Activation.Deactivate(active);
+    }
+
+    /// <summary>The Specimens view on its own, for trying it out: the same set-up as the hero shot.</summary>
+    static async Task ShootSpecimens(App.App app, string data, string output)
+    {
+        var db0 = new Engine(dataFolder: data);
+        db0.Database.SetSetting(SettingsWindow.ThemeKey, "Dark");
+        db0.Database.SetSetting(SettingsWindow.AccentKey, "Butter");
+        db0.Database.SetSetting("ui.viewMode", "fonts");
+        db0.Database.SetSetting("ui.specimenSize", "58");
+        db0.Database.SetSetting("ui.specimenDetailsHidden", "1");
+        db0.Database.SetSetting("ui.previewText", "Quiet mornings bring sharp, vivid ideas");
+        db0.Dispose();
+        if (!app.OpenCatalogue(Path.Combine(data, CatalogueRegistry.DefaultFileName))) throw new InvalidOperationException("Could not open the demo library");
+        var w = (MainWindow)Get(app, "_window")!;
+        w.Width = 1400; w.Height = 840;
+        w.Left = 40; w.Top = 40;
+        await Wait(3000);
+        var engine = app.Engine!;
+        var active = engine.Database.GetFaces(new FaceQuery { ManagedOnly = true })
+            .Where(f => f.Family is "Abril Fatface" or "Pacifico" || f.Family == "Caveat" && f.Style == "Regular").Select(f => f.Id).ToList();
+        engine.Activation.Activate(active, ActivationMode.Temporary);
+        await SpecimensShot(w, output, "specimens.png");
+        engine.Activation.Deactivate(active);
+    }
+
+    /// <summary>Display &amp; Script as specimens from the top, Abril Fatface selected so its activation choices show.</summary>
+    static async Task SpecimensShot(MainWindow w, string output, string name)
+    {
+        SelectNav(w, "Display & Script");
+        Field<RadioButton>(w, "ViewSpecimens").IsChecked = true;
+        await Wait(1800);
+        TopOfList(w, f => f.Family == "Abril Fatface");
+        SelectFace(w, f => f.Family == "Abril Fatface");
+        w.ShowStatus("Activated Abril Fatface Regular until you sign out.");
+        await Save(w, output, name, 2500);
+        Field<RadioButton>(w, "ViewFonts").IsChecked = true;
+        await Wait(1200);
     }
 
     /// <summary>Tools › Search folder for fonts: scans a folder, then adds two of the fonts not in WBFonts.</summary>

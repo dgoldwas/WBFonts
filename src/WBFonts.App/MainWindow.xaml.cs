@@ -43,6 +43,15 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private readonly HashSet<string> _expandedFamilies = new(StringComparer.OrdinalIgnoreCase);
     private bool _bulkSelecting;
 
+    // The Specimens view: each font's sample across the whole list, wrapping, at its own (larger) size.
+    private bool _specimens;
+    private bool _specimenList; // the font list is showing, in the Specimens view
+    private DataTemplate? _tableRowTemplate;
+    private double _listSize = 26;
+    private double _specimenSize = 56;
+    private bool _settingSlider;
+    private const double DefaultSpecimenSize = 56;
+
     private string _previewText = DefaultPreviewText;
     private double _previewSize = 26;
     public string PreviewText { get => _previewText; set { _previewText = value; Notify(nameof(PreviewText)); } }
@@ -131,19 +140,23 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         CommandBindings.Add(new CommandBinding(CloseFamilyCommand, (_, _) => CloseFamily(), (_, e) => e.CanExecute = FamilyPage.IsVisible));
 
         _previewText = _db.GetSetting("ui.previewText") is { Length: > 0 } t ? t : DefaultPreviewText;
-        if (double.TryParse(_db.GetSetting("ui.previewSize"), NumberStyles.Float, CultureInfo.InvariantCulture, out double size)) _previewSize = Math.Clamp(size, 12, 72);
+        if (double.TryParse(_db.GetSetting("ui.previewSize"), NumberStyles.Float, CultureInfo.InvariantCulture, out double size)) _listSize = Math.Clamp(size, 12, 72);
+        _specimenSize = double.TryParse(_db.GetSetting("ui.specimenSize"), NumberStyles.Float, CultureInfo.InvariantCulture, out double big)
+            ? Math.Clamp(big, SpecimenMinSize, SpecimenMaxSize) : DefaultSpecimenSize;
+        _tableRowTemplate = FaceList.ItemTemplate;
         PreviewTextBox.Text = _previewText;
-        SizeSlider.Value = _previewSize;
-        SizeText.Text = $"{_previewSize:0} px";
         FaceList.SizeChanged += OnFaceListSizeChanged;
         GoogleList.SizeChanged += (_, e) => LayoutActionBar(e.NewSize.Width - 24);
         FaceList.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler(OnFaceListScrolled));
-        _groupByFamily = _db.GetSetting("ui.groupByFamily") == "1";
+        _specimens = _db.GetSetting("ui.viewMode") == "specimens";
+        _groupByFamily = !_specimens && _db.GetSetting("ui.groupByFamily") == "1";
+        ViewSpecimens.IsChecked = _specimens;
         ViewFamilies.IsChecked = _groupByFamily;
-        ViewFonts.IsChecked = !_groupByFamily;
+        ViewFonts.IsChecked = !_groupByFamily && !_specimens;
         if (double.TryParse(_db.GetSetting("ui.detailsWidth"), NumberStyles.Float, CultureInfo.InvariantCulture, out double detailsWidth))
             _detailsWidth = Math.Max(detailsWidth, DetailsColumn.MinWidth);
         ShowDetailsPanel(_db.GetSetting("ui.detailsHidden") != "1", remember: false);
+        ApplyListMode(_specimens);
         LoadColumnSettings();
         LoadGoogleColumns();
         if (Enum.TryParse(_db.GetSetting("ui.searchIn"), out SearchField searchIn) && Enum.IsDefined(searchIn)) _searchIn = searchIn;
@@ -471,6 +484,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         GoogleBar.Visibility = Visibility.Collapsed;
         ActionBar.Visibility = ColumnHeader.Visibility = Visibility.Visible;
         SetActionBarMode(google: false);
+        ApplyListMode(_specimens);
         FaceList.Visibility = Visibility.Visible;
         int version = ++_loadVersion;
         string text = SearchBox.Text.Trim();
@@ -537,7 +551,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         }
         else SourceFilterBar.Visibility = Visibility.Collapsed;
         ViewModeBar.Visibility = Visibility.Visible;
-        ViewModeBar.IsEnabled = similarTo is null;
+        ViewFamilies.IsEnabled = similarTo is null; // a ranked list keeps its order, but can still be shown as specimens
         foreach (var g in _groups) if (g.IsExpanded) _expandedFamilies.Add(g.Name); else _expandedFamilies.Remove(g.Name);
         SaveFamiliesOpen();
         _groups = grouped ? BuildFamilyGroups(items) : new List<FamilyGroup>();
@@ -606,18 +620,68 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         DetailsToggle.ToolTip = tip + " (Ctrl+I)";
         System.Windows.Automation.AutomationProperties.SetName(DetailsToggle, tip);
         if (!remember) return;
-        _db.SetSetting("ui.detailsHidden", show ? "0" : "1");
+        // The Specimens view remembers its own choice: the panel starts folded away there, to give the samples the room.
+        _db.SetSetting(_specimenList ? "ui.specimenDetailsHidden" : "ui.detailsHidden", show ? "0" : "1");
         _db.SetSetting("ui.detailsWidth", _detailsWidth.ToString(CultureInfo.InvariantCulture));
     }
 
     private void OnViewModeChanged(object sender, RoutedEventArgs e)
     {
-        if (ViewFamilies is null || !IsLoaded) return; // the buttons are set up while the window is built
-        bool families = ViewFamilies.IsChecked == true;
-        if (families == _groupByFamily) return;
+        if (ViewFamilies is null || ViewSpecimens is null || !IsLoaded) return; // the buttons are set up while the window is built
+        bool families = ViewFamilies.IsChecked == true, specimens = ViewSpecimens.IsChecked == true;
+        if (families == _groupByFamily && specimens == _specimens) return;
         _groupByFamily = families;
+        _specimens = specimens;
         _db.SetSetting("ui.groupByFamily", families ? "1" : "0");
+        _db.SetSetting("ui.viewMode", specimens ? "specimens" : families ? "families" : "fonts");
         LoadFaces();
+    }
+
+    private const double SpecimenMinSize = 16, SpecimenMaxSize = 144;
+
+    /// <summary>
+    /// Sets the font list up as a table (Fonts and Families) or as specimens. Specimens hide the column headings, wrap
+    /// the sample instead of scrolling sideways, have their own size range, and fold the details panel away unless it
+    /// was opened in this view before. Called with false when the Google Fonts catalogue takes the list's place.
+    /// </summary>
+    private void ApplyListMode(bool specimens)
+    {
+        bool changed = specimens != _specimenList;
+        _specimenList = specimens;
+        var template = specimens ? (DataTemplate)FindResource("SpecimenRowTemplate") : _tableRowTemplate;
+        if (!ReferenceEquals(FaceList.ItemTemplate, template)) FaceList.ItemTemplate = template;
+        ScrollViewer.SetHorizontalScrollBarVisibility(FaceList, specimens ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto);
+        if (specimens) ColumnHeader.Visibility = Visibility.Collapsed;
+
+        _settingSlider = true;
+        try
+        {
+            SizeSlider.Minimum = specimens ? SpecimenMinSize : 12;
+            SizeSlider.Maximum = specimens ? SpecimenMaxSize : 72;
+            double size = specimens ? _specimenSize : _listSize;
+            SizeSlider.Value = size;
+            PreviewSize = size;
+            SizeText.Text = $"{size:0} px";
+        }
+        finally { _settingSlider = false; }
+
+        if (!changed && IsLoaded) return; // the details panel keeps whatever was chosen while in this view
+        bool showDetails = specimens ? _db.GetSetting("ui.specimenDetailsHidden") == "0" : _db.GetSetting("ui.detailsHidden") != "1";
+        if (showDetails != _detailsShown) ShowDetailsPanel(showDetails, remember: false);
+    }
+
+    // The activation choices on a specimen row act on that font only, whatever else is selected.
+    private void OnSpecimenTemporary(object sender, RoutedEventArgs e) => SetSpecimenState(sender, e, ActivationMode.Temporary);
+    private void OnSpecimenPermanent(object sender, RoutedEventArgs e) => SetSpecimenState(sender, e, ActivationMode.Permanent);
+    private void OnSpecimenDeactivate(object sender, RoutedEventArgs e) => SetSpecimenState(sender, e, null);
+
+    private void SetSpecimenState(object sender, RoutedEventArgs e, ActivationMode? mode)
+    {
+        e.Handled = true;
+        if (sender is not FrameworkElement { DataContext: FaceItem face } || !face.CanToggle) return;
+        var ids = new List<long> { face.Id };
+        if (mode is { } m) { if (face.Row.Activation != m) ActivateIds(ids, m); }
+        else if (face.Row.IsActive) DeactivateIds(ids);
     }
 
     /// <summary>
@@ -779,10 +843,11 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
     private void OnSizeChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
-        if (!IsInitialized) return;
+        if (!IsInitialized || _settingSlider) return;
         PreviewSize = Math.Round(e.NewValue);
         SizeText.Text = $"{PreviewSize:0} px";
-        _db.SetSetting("ui.previewSize", PreviewSize.ToString(CultureInfo.InvariantCulture));
+        if (_specimenList) _specimenSize = PreviewSize; else _listSize = PreviewSize;
+        _db.SetSetting(_specimenList ? "ui.specimenSize" : "ui.previewSize", PreviewSize.ToString(CultureInfo.InvariantCulture));
     }
 
     private void OnFaceSelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -2038,6 +2103,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         HideFamilyPage();
         GoogleList.Visibility = Visibility.Visible;
         GoogleBar.Visibility = Visibility.Visible;
+        ApplyListMode(false); // the catalogue is always a table, at the list's own preview size
         ColumnHeader.Visibility = SourceFilterBar.Visibility = Visibility.Collapsed;
         ActionBar.Visibility = Visibility.Visible;
         SetActionBarMode(google: true);

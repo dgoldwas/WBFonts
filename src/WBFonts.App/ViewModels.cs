@@ -176,6 +176,28 @@ public sealed class FaceItem(FaceRow row, string libraryName)
         _ => $"In {Library} · {Row.FilePath}",
     };
 
+    // ---- the Specimens view ----------------------------------------------------
+
+    /// <summary>The caption beside the name: classification and foundry, whichever are known.</summary>
+    public string SpecimenMeta => string.Join(" · ", new[] { Classification.Equals("Unclassified", StringComparison.OrdinalIgnoreCase) ? "" : Classification, Foundry }
+        .Where(s => s.Length > 0));
+
+    /// <summary>Shown at the end of the caption while the activation choices are hidden; blank for a font that isn't active.</summary>
+    public string SpecimenState => Row.Missing ? "File is missing" : Row.Activation switch
+    {
+        ActivationMode.Permanent => "Permanent",
+        ActivationMode.Temporary => "Temporary",
+        ActivationMode.External => Row.ExternalState.Length > 0 ? Row.ExternalState : "Active",
+        _ => Row.ExternalState,
+    };
+
+    // The activation choice the font is in is marked "on", which fills it with the accent.
+    public string TemporaryPill => Row.Activation == ActivationMode.Temporary ? "on" : "";
+    public string PermanentPill => Row.Activation == ActivationMode.Permanent ? "on" : "";
+    public string InactivePill => Row.Activation == ActivationMode.Inactive ? "on" : "";
+    /// <summary>Windows, Adobe and missing fonts have no activation choices; their state dot says why.</summary>
+    public System.Windows.Visibility ToggleVisibility => CanToggle ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
+
     /// <summary>The family this row is shown under when the list is grouped by family; the list groups on this object.</summary>
     public FamilyGroup? Group { get; set; }
 }

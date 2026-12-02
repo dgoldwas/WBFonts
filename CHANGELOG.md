@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026.12.01.2 — 2026-12-01
+
+### Added
+
+- **Specimens view.** A third choice beside **Fonts** and **Families** shows your preview text in every font, large and across the whole list, wrapping onto a second line instead of being cut off. A small caption above each sample gives the name, classification and foundry. Point at a font, or select it, and **Temporary**, **Permanent** and **Deactivate** appear on its row, filled in for the state it's in, so you can try a font and switch it on in one click; **Family** opens its family page. The view has its own preview size (16 to 144 px), folds the details panel away until you bring it back with **Ctrl+I**, and works for lists of similar fonts too.
+
+### Changed
+
+- The README's first screenshot shows the Specimens view.
+
 ## 2026.12.01.1 — 2026-12-01
 
 ### Added

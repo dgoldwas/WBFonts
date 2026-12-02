@@ -12,7 +12,7 @@
     <Product>WBFonts</Product>
     <Company>Warm Butter Design</Company>
     <Copyright>Copyright (c) 2026 Warm Butter Design</Copyright>
-    <Version>2026.12.01.1</Version>
+    <Version>2026.12.01.2</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <ApplicationIcon>assets\WBFonts.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
