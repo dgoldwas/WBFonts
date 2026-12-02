@@ -34,7 +34,7 @@ public sealed class MonotypeVaultImporter(Database db, LibraryService library)
     public MonotypeImportResult Import(string vaultFolder, bool copyToVault, IProgress<ImportProgress>? progress = null, CancellationToken cancel = default)
     {
         string source = Path.Combine(vaultFolder, "SuitcaseFusion.db");
-        if (!File.Exists(source)) throw new FileNotFoundException("No Monotype catalogue was found in that folder.", source);
+        if (!File.Exists(source)) throw new FileNotFoundException("No Monotype catalog was found in that folder.", source);
 
         string tempDir = Path.Combine(Path.GetTempPath(), "wbfonts-import-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(tempDir);

@@ -121,7 +121,7 @@ public partial class MainWindow
         HeroStyle.Text = "// " + current.Style;
         HeroStarGlyph.Text = current.StarGlyph;
         HeroStarGlyph.Foreground = current.StarBrush;
-        HeroStar.ToolTip = current.Row.Favorite ? "Remove from favourites" : "Add to favourites";
+        HeroStar.ToolTip = current.Row.Favorite ? "Remove from favorites" : "Add to favorites";
         HeroStateGlyph.Text = current.StateGlyph;
         HeroStateGlyph.Foreground = current.StatusBrush;
         HeroStateText.Text = current.StateLabel;
@@ -277,7 +277,7 @@ public partial class MainWindow
 
     private void ToggleFavourite(FaceItem face)
     {
-        RememberUsage((face.Row.Favorite ? "unmaking " : "making ") + face.Row.DisplayName + " a favourite", new[] { face.Id });
+        RememberUsage((face.Row.Favorite ? "unmaking " : "making ") + face.Row.DisplayName + " a favorite", new[] { face.Id });
         _db.SetFavorite(new[] { face.Id }, !face.Row.Favorite);
         LoadFaces(); // refreshes the list and, through it, this page
     }

@@ -170,11 +170,11 @@ def section(page, key, index, title, headline, sub, features, caption, ribbon, v
 
 section(2, 'hero', 0, 'Libraries & Sets', 'Every font, in its place.',
         'Libraries hold your fonts. Sets group them by client, project or style, and nest as deep as you like.',
-        [('Organise your way', 'Put a font in any number of sets. Add favourites, tags, notes and classifications.'),
+        [('Organize your way', 'Put a font in any number of sets. Add favorites, tags, notes and classifications.'),
          ('Find it fast', 'Search by name, foundry, classification or tag, then save the search as a smart set.'),
          ('Preview without installing', 'Live previews come straight from the font file, PostScript Type 1 included.')],
         'Libraries & Sets / the Editorial library, with Crimson Pro selected.',
-        'NOTHING ACTIVATES BY ACCIDENT  /  Looking at a font never installs it in Windows.', 'Organise')
+        'NOTHING ACTIVATES BY ACCIDENT  /  Looking at a font never installs it in Windows.', 'Organize')
 
 section(3, 'family', 1, 'Families', 'See the whole family at once.',
         'Switch between one row per style and one per family. Open any family to compare all its styles side by side.',
@@ -193,7 +193,7 @@ section(4, 'similar', 2, 'Find Similar', 'Find the font that looks like that one
         'ALTERNATIVES IN SECONDS  /  Find a substitute you already own before you buy another.', 'Compare')
 
 section(5, 'google', 3, 'Google & Adobe', 'Google Fonts and Adobe Fonts, built in.',
-        'Browse the whole Google Fonts catalogue beside your own fonts, and see what Creative Cloud has synced.',
+        'Browse the whole Google Fonts catalog beside your own fonts, and see what Creative Cloud has synced.',
         [('One-click downloads', 'Download a Google family and it behaves like any other font in your libraries.'),
          ('Adobe Fonts, kept current', 'Fonts Creative Cloud has synced appear by themselves and stay up to date.'),
          ('Documents open complete', 'Activate the fonts an InDesign, Illustrator, Photoshop or PDF file uses, before you open it.')],
@@ -213,15 +213,15 @@ backdrop()
 header('AT A GLANCE  /  FEATURES & REPOSITORY')
 text('THE COMPLETE FONT MANAGER', 44, 99, 10, BUTTER, 'Bold')
 text('One library. All the essentials.', 44, 122, 39, WHITE, 'Bold')
-para('From the first import to handing fonts to a printer, keep every font you own organised and under control.',
+para('From the first import to handing fonts to a printer, keep every font you own organized and under control.',
      44, 179, 880, 13, MUTED, leading=19)
 summary = [
-    ('Libraries, sets & smart sets', 'Nested sets, favourites, tags, notes and classifications; save any search as a smart set.'),
+    ('Libraries, sets & smart sets', 'Nested sets, favorites, tags, notes and classifications; save any search as a smart set.'),
     ('Activation', 'Temporary or Permanent activation; name clashes caught first; Windows fonts can be turned off and back on.'),
     ('Find similar & glyphs', 'The 200 closest matches by letterform across every source; every character by Unicode block.'),
-    ('Google Fonts & Adobe Fonts', 'The full Google catalogue with one-click downloads; Creative Cloud fonts appear automatically.'),
+    ('Google Fonts & Adobe Fonts', 'The full Google catalog with one-click downloads; Creative Cloud fonts appear automatically.'),
     ('Adobe documents', 'Activate a document\u2019s fonts before it opens; Photoshop and InDesign plug-ins catch missing fonts.'),
-    ('Move from Monotype Connect', 'Import libraries, sets, favourites and classifications, also from Extensis and Suitcase Fusion.'),
+    ('Move from Monotype Connect', 'Import libraries, sets, favorites and classifications, also from Extensis and Suitcase Fusion.'),
     ('Keep it healthy', 'Verify the database and font folder, correct font details inside the file, and undo deletes.'),
     ('Share, hand off & back up', 'One library on two PCs; collect fonts for output with a report; archive everything in one file.'),
 ]

@@ -152,7 +152,7 @@ public sealed class FontFixService(Database db, LibraryService library, Activati
 
     private void RewriteFile(PlannedFile plan, FixOptions options)
     {
-        var record = db.GetFile(plan.FileId) ?? throw new InvalidOperationException("The font is no longer in the catalogue.");
+        var record = db.GetFile(plan.FileId) ?? throw new InvalidOperationException("The font is no longer in the catalog.");
         var before = db.GetFacesByFile(plan.FileId);
         string oldPath = record.Path;
         byte[] original = File.ReadAllBytes(oldPath);
@@ -291,7 +291,7 @@ public sealed class FontFixService(Database db, LibraryService library, Activati
 
     private IReadOnlyList<long> Restore(long fileId)
     {
-        var record = db.GetFile(fileId) ?? throw new InvalidOperationException("The font is no longer in the catalogue.");
+        var record = db.GetFile(fileId) ?? throw new InvalidOperationException("The font is no longer in the catalog.");
         var original = db.GetOriginal(fileId) ?? throw new InvalidOperationException("This font wasn't corrected in WBFonts.");
         string backup = Path.Combine(library.VaultRoot, original.BackupPath);
         if (!File.Exists(backup)) throw new InvalidOperationException("The original file kept for this font can't be found.");

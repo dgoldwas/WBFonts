@@ -134,7 +134,7 @@ public partial class MainWindow
         GoogleDetailStyles.ItemsSource = styles;
         GoogleDetailStylesLabel.Visibility = styles.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         if (styles.Count == 0)
-            GoogleDetailFacts.ItemsSource = facts.Append(new InfoFact("Note", "Refresh the catalogue to see each style and the designers.")).ToList();
+            GoogleDetailFacts.ItemsSource = facts.Append(new InfoFact("Note", "Refresh the catalog to see each style and the designers.")).ToList();
 
         // The sample: "Aa Gg" and the preview sentence, in this style (or the family's regular), fetched from Google.
         int version = ++_googleDetailVersion;

@@ -409,7 +409,7 @@ wbfonts-cli check-update [--download]            ask GitHub for the latest relea
 wbfonts-cli info FILE...                         read a font file without adding it
 ```
 
-Commands use the library database the app has open; `--catalogue FILE` uses another one, and `--data FOLDER` uses `wbfonts.db` in that folder. In lists: `P` kept active, `T` active until sign-out, `x` active through Windows or Adobe.
+Commands use the library database the app has open; `--catalog FILE` uses another one, and `--data FOLDER` uses `wbfonts.db` in that folder. In lists: `P` kept active, `T` active until sign-out, `x` active through Windows or Adobe.
 
 Finding similar fonts and the glyph browser need the app, since they draw the fonts.
 

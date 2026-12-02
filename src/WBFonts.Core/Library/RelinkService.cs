@@ -90,7 +90,7 @@ public sealed class RelinkService(Database db, LibraryService library, Activatio
             if (!File.Exists(m.NewPath)) { skipped.Add((m.Name, "the file found earlier is no longer there")); continue; }
             if (db.FindFileId(m.NewPath) is long other && other != m.FileId)
             {
-                skipped.Add((m.Name, "that file is already in the catalogue as a separate font"));
+                skipped.Add((m.Name, "that file is already in the catalog as a separate font"));
                 continue;
             }
             var faceIds = db.GetFacesByFile(m.FileId).Select(f => f.Id).ToList();

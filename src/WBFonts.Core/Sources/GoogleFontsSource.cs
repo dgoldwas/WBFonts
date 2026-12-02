@@ -85,7 +85,7 @@ public sealed class GoogleFontsSource
     {
         string body = await _http.GetStringAsync(CatalogueUrl, cancel).ConfigureAwait(false);
         var families = ParseCatalogue(body);
-        if (families.Count == 0) throw new InvalidDataException("Google returned an empty font catalogue.");
+        if (families.Count == 0) throw new InvalidDataException("Google returned an empty font catalog.");
         _db.ReplaceGoogleCatalogue(families);
         _db.SetSetting("google.catalogue.refreshed", DateTime.UtcNow.ToString("o"));
         return families.Count;

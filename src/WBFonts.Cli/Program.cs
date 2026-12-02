@@ -108,14 +108,14 @@ try
     {
         var restored = ArchiveService.Restore(argList[1], dataFolder ?? Engine.DefaultDataFolder);
         Console.WriteLine($"Restored {restored.Faces} fonts. {restored.MissingFiles} font file(s) are missing." +
-                          (restored.BackupFolder is null ? "" : $" The previous catalogue and vault were moved to {restored.BackupFolder}."));
+                          (restored.BackupFolder is null ? "" : $" The previous catalog and vault were moved to {restored.BackupFolder}."));
         return 0;
     }
 
-    // Without --data or --catalogue, use the library database the desktop app has open.
-    string? cataloguePath = Option("--catalogue");
+    // Without --data or --catalog, use the library database the desktop app has open.
+    string? cataloguePath = Option("--catalog") ?? Option("--catalogue"); // --catalogue still accepted
     if (cataloguePath is null && dataFolder is null)
-        cataloguePath = CatalogueRegistry.Current ?? throw new ArgumentException("No library database is open. Open one in WBFonts, or name one with --catalogue FILE.");
+        cataloguePath = CatalogueRegistry.Current ?? throw new ArgumentException("No library database is open. Open one in WBFonts, or name one with --catalog FILE.");
     using var engine = new Engine(dataFolder, cataloguePath: cataloguePath);
     var db = engine.Database;
 
@@ -255,7 +255,7 @@ try
             switch (sub)
             {
                 case "refresh":
-                    Console.WriteLine($"Google Fonts catalogue: {await engine.GoogleFonts.RefreshCatalogueAsync()} families.");
+                    Console.WriteLine($"Google Fonts catalog: {await engine.GoogleFonts.RefreshCatalogueAsync()} families.");
                     return 0;
                 case "search":
                     if (db.GoogleCatalogueCount() == 0) await engine.GoogleFonts.RefreshCatalogueAsync();
@@ -285,7 +285,7 @@ try
             string vault = Option("--vault") ?? MonotypeVaultImporter.FindVault() ?? throw new ArgumentException("No Monotype vault was found; pass --vault PATH.");
             var progress = new Progress<ImportProgress>(p => { if (p.Done % 1000 == 0 && p.Done > 0) Console.WriteLine($"  {p.Done}/{p.Total}"); });
             var r = engine.MonotypeImporter.Import(vault, copy, progress);
-            Console.WriteLine($"Imported {r.Faces} faces from {r.Files} files into {r.Libraries} libraries, {r.Sets} sets, {r.Favorites} favourites. " +
+            Console.WriteLine($"Imported {r.Faces} faces from {r.Files} files into {r.Libraries} libraries, {r.Sets} sets, {r.Favorites} favorites. " +
                               $"{r.MissingFiles} files missing, {r.Unreadable} unreadable.");
             return 0;
         }
@@ -354,7 +354,7 @@ try
             bool includeInPlace = Flag("--include-in-place");
             if (argList.Count < 2 || argList[0] != "create") throw new ArgumentException("Use: archive create FILE [--include-in-place] | archive restore FILE");
             var r = ArchiveService.Create(db, engine.VaultFolder, Path.GetFullPath(argList[1]), includeInPlace);
-            Console.WriteLine($"Archived the catalogue and {r.FontFiles} files to {r.Path} ({r.Bytes / 1048576.0:F1} MB).");
+            Console.WriteLine($"Archived the catalog and {r.FontFiles} files to {r.Path} ({r.Bytes / 1048576.0:F1} MB).");
             return 0;
         }
         case "system-fonts":
@@ -478,7 +478,7 @@ static void PrintHelp() => Console.WriteLine("""
       google refresh | search TEXT | install FAMILY [--activate] [--permanent] | remove FAMILY
       import-monotype [--vault PATH] [--copy]
       relink FOLDER [--library NAME] [--loose] [--dry-run]
-                                           point catalogued fonts at copies found under FOLDER
+                                           point cataloged fonts at copies found under FOLDER
       fix TEXT|--id 1,2 [--family X] [--style X] [--weight N] [--width 1-9] [--italic yes|no] [--foundry X] [--class X]
           [--ps-name] [--keep-place] [--keep-styles] [--yes]
                                            correct fonts: rewrite the font files and move them to match
@@ -496,7 +496,7 @@ static void PrintHelp() => Console.WriteLine("""
       check-update [--download]            ask GitHub for the latest release
       info FILE...                         read a font file without adding it
 
-    Commands use the library database WBFonts has open. --catalogue FILE uses another one; --data FOLDER uses wbfonts.db in that folder. In lists: P permanent, T temporary, x active through Windows or Adobe.
+    Commands use the library database WBFonts has open. --catalog FILE uses another one; --data FOLDER uses wbfonts.db in that folder. In lists: P permanent, T temporary, x active through Windows or Adobe.
     """);
 
 /// <summary>Reports progress straight to the console, on whichever thread the work runs.</summary>

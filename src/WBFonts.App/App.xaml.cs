@@ -202,7 +202,7 @@ public partial class App : Application
             if (restore.Result is { } r)
                 Msg.Show(_window, $"Restored {r.Faces:N0} fonts from the archive." +
                     (r.MissingFiles > 0 ? $"\n\n{r.MissingFiles:N0} font files the archive refers to are not on this computer; see Problem fonts." : "") +
-                    (r.BackupFolder is null ? "" : $"\n\nThe catalogue and vault that were here before were moved to:\n{r.BackupFolder}"), "Restore from archive");
+                    (r.BackupFolder is null ? "" : $"\n\nThe catalog and vault that were here before were moved to:\n{r.BackupFolder}"), "Restore from archive");
             else Msg.Show(_window, "The archive could not be restored, and nothing was changed:\n\n" + restore.Error, "Restore from archive");
         }
     }

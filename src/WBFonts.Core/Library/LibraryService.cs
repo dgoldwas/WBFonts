@@ -486,7 +486,7 @@ public sealed class LibraryService(Database db, string vaultRoot, ActivationServ
             }
             report.AppendLine();
         }
-        report.AppendLine("Check each font's licence before passing it on.");
+        report.AppendLine("Check each font's license before passing it on.");
         File.WriteAllText(Path.Combine(folder, "Fonts in this collection.txt"), report.ToString());
         if (!zip) return new CollectResult(folder, copied, faces.Count, adobe, missing);
         string archive = folder + ".zip";

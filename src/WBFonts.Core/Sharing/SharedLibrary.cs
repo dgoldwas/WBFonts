@@ -393,7 +393,7 @@ public sealed class SharedLibrary(Database db, LibraryService library, Activatio
             if (!File.Exists(readMe))
                 File.WriteAllText(readMe,
                     "WBFonts keeps here what each of your computers knows about this font library: which fonts are in it,\r\n" +
-                    "your sets, tags, favourites and notes. There is one file for each computer. Keep this folder in step\r\n" +
+                    "your sets, tags, favorites and notes. There is one file for each computer. Keep this folder in step\r\n" +
                     "between your computers along with the fonts; WBFonts on each one reads the others' files.\r\n" +
                     "Deleting a file makes that computer write it again. Nothing here is a font.\r\n");
             var facts = db.GetFacts();

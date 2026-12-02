@@ -83,7 +83,7 @@ public partial class MainWindow
         int mine = _db.GetCounts().Faces;
         string text = $"This font folder holds a library shared by {string.Join(" and ", others.Select(o => o.Name).Distinct())}" +
                       $" ({newest.Fonts:N0} fonts, {newest.Sets:N0} sets, last changed {newest.Written.ToLocalTime():g}).\n\n" +
-                      "Share it on this PC too? WBFonts then takes in its fonts, sets, tags and favourites, and keeps both computers' " +
+                      "Share it on this PC too? WBFonts then takes in its fonts, sets, tags and favorites, and keeps both computers' " +
                       "changes in step as your sync program copies the folder between them." +
                       (mine > 0 ? $"\n\nThe {mine:N0} font(s) already in this PC's libraries join the shared library." : "");
         if (Dialogs.Choose(this, "Shared library found", text, "Share it here", "Not now") != 0) return;

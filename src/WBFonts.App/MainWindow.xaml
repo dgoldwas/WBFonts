@@ -136,7 +136,7 @@
           <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"
                      MaxWidth="{Binding DataContext.NameTextMaxWidth, RelativeSource={RelativeSource AncestorType=Window}}" />
           <TextBlock Text="&#xE735;" FontFamily="{StaticResource Icons}" FontSize="11" Margin="6,0,0,0" VerticalAlignment="Center"
-                     Foreground="{DynamicResource AccentInkBrush}" Visibility="{Binding FavoriteVisibility}" ToolTip="Favourite" />
+                     Foreground="{DynamicResource AccentInkBrush}" Visibility="{Binding FavoriteVisibility}" ToolTip="Favorite" />
           <TextBlock Text="&#xE71B;" FontFamily="{StaticResource Icons}" FontSize="11" Margin="6,0,0,0" VerticalAlignment="Center"
                      Foreground="{DynamicResource MutedBrush}" Visibility="{Binding LinkVisibility}" ToolTip="{Binding LinkTip}" />
           <TextBlock Text="&#xE70F;" FontFamily="{StaticResource Icons}" FontSize="11" Margin="6,0,0,0" VerticalAlignment="Center"
@@ -197,7 +197,7 @@
           <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
             <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
             <TextBlock Text="&#xE735;" FontFamily="{StaticResource Icons}" FontSize="11" Margin="6,0,0,0" VerticalAlignment="Center"
-                       Foreground="{DynamicResource AccentInkBrush}" Visibility="{Binding FavoriteVisibility}" ToolTip="Favourite" />
+                       Foreground="{DynamicResource AccentInkBrush}" Visibility="{Binding FavoriteVisibility}" ToolTip="Favorite" />
             <TextBlock Text="&#xE71B;" FontFamily="{StaticResource Icons}" FontSize="11" Margin="6,0,0,0" VerticalAlignment="Center"
                        Foreground="{DynamicResource MutedBrush}" Visibility="{Binding LinkVisibility}" ToolTip="{Binding LinkTip}" />
             <TextBlock Text="&#xE70F;" FontFamily="{StaticResource Icons}" FontSize="11" Margin="6,0,0,0" VerticalAlignment="Center"
@@ -309,7 +309,7 @@
           <MenuItem Header="_Deactivate" Click="OnDeactivate" InputGestureText="Ctrl+K" />
           <MenuItem Header="Deactivate a_ll fonts" Click="OnDeactivateAll" />
           <Separator />
-          <MenuItem Header="_Favourite" Click="OnToggleFavorite" />
+          <MenuItem Header="_Favorite" Click="OnToggleFavorite" />
           <MenuItem Header="Add _tag…" Click="OnAddTag" />
           <MenuItem Header="Correct _details…" Click="OnCorrectFonts" />
           <MenuItem Header="_Find" Command="{x:Static local:MainWindow.FocusSearchCommand}" InputGestureText="Ctrl+F" />
@@ -563,7 +563,7 @@
                 <ComboBox x:Name="GoogleCategory" Width="150" SelectionChanged="OnGoogleFilterChanged" AutomationProperties.Name="Category" />
               </Border>
               <CheckBox x:Name="GoogleInstalledOnly" Content="Downloaded only" VerticalAlignment="Center" Margin="0,0,8,0" Click="OnGoogleFilterChanged" />
-              <Button Style="{StaticResource IconButton}" Click="OnGoogleRefresh" Margin="0" ToolTip="Fetch the current list of families from Google" AutomationProperties.Name="Refresh catalogue">
+              <Button Style="{StaticResource IconButton}" Click="OnGoogleRefresh" Margin="0" ToolTip="Fetch the current list of families from Google" AutomationProperties.Name="Refresh catalog">
                 <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE72C;" />
               </Button>
             </StackPanel>
@@ -696,7 +696,7 @@
                 <MenuItem Header="Activate permanently" Click="OnActivatePermanent" InputGestureText="Ctrl+Shift+O" />
                 <MenuItem Header="Deactivate" Click="OnDeactivate" InputGestureText="Ctrl+K" />
                 <Separator />
-                <MenuItem Header="Favourite" Click="OnToggleFavorite" />
+                <MenuItem Header="Favorite" Click="OnToggleFavorite" />
                 <MenuItem x:Name="AddToSetMenu" Header="Add to set" />
                 <MenuItem x:Name="RemoveFromSetItem" Header="Remove from this set" Click="OnRemoveFromSet" InputGestureText="Del"
                           ToolTip="Takes the fonts out of this set only; they stay in the library" />
@@ -1034,7 +1034,7 @@
           <!-- The style being looked at -->
           <StackPanel Grid.Row="1" Margin="22,10,22,0">
             <StackPanel Orientation="Horizontal">
-              <Button x:Name="HeroStar" Style="{StaticResource IconButton}" Click="OnFamilyStar" AutomationProperties.Name="Favourite">
+              <Button x:Name="HeroStar" Style="{StaticResource IconButton}" Click="OnFamilyStar" AutomationProperties.Name="Favorite">
                 <TextBlock x:Name="HeroStarGlyph" FontFamily="{StaticResource Icons}" FontSize="15" />
               </Button>
               <Button x:Name="HeroState" Style="{StaticResource StatePill}" Margin="6,0,12,0" Click="OnFamilyStatePill" VerticalAlignment="Center">
@@ -1149,7 +1149,7 @@
                             </StackPanel>
                           </Button>
                         </StackPanel>
-                        <Button DockPanel.Dock="Left" Style="{StaticResource IconButton}" Width="26" Height="26" Tag="{Binding Face}" Click="OnStyleStar" AutomationProperties.Name="Favourite">
+                        <Button DockPanel.Dock="Left" Style="{StaticResource IconButton}" Width="26" Height="26" Tag="{Binding Face}" Click="OnStyleStar" AutomationProperties.Name="Favorite">
                           <TextBlock FontFamily="{StaticResource Icons}" FontSize="13" Text="{Binding Face.StarGlyph}" Foreground="{Binding Face.StarBrush}" />
                         </Button>
                         <TextBlock VerticalAlignment="Center" Margin="6,0,0,0" TextTrimming="CharacterEllipsis">

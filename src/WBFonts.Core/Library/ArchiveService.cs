@@ -102,7 +102,7 @@ public static class ArchiveService
         using var reader = new StreamReader(entry.Open());
         var manifest = JsonSerializer.Deserialize<ArchiveManifest>(reader.ReadToEnd()) ?? throw new InvalidDataException("The archive's manifest is unreadable.");
         if (manifest.Format > Format) throw new InvalidDataException("This archive was made by a newer WBFonts.");
-        if (zip.GetEntry(CatalogueName) is null) throw new InvalidDataException("The archive has no catalogue.");
+        if (zip.GetEntry(CatalogueName) is null) throw new InvalidDataException("The archive has no catalog.");
         return manifest;
     }
 

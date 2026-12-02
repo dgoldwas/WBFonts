@@ -51,7 +51,7 @@ public sealed partial class Database : IDisposable
     {
         long version = Scalar<long>("PRAGMA user_version");
         if (version > SchemaVersion)
-            throw new InvalidOperationException($"This catalogue was written by a newer WBFonts (schema {version}).");
+            throw new InvalidOperationException($"This catalog was written by a newer WBFonts (schema {version}).");
         if (version == SchemaVersion) return;
         Exec("""
             CREATE TABLE IF NOT EXISTS library(

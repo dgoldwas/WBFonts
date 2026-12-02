@@ -56,7 +56,7 @@ public partial class MainWindow
         foreach (string w in plan.Warnings.Take(4)) text.Append("\n\n").Append(w);
         if (plan.Warnings.Count > 4) text.Append($"\n\n…and {plan.Warnings.Count - 4:N0} more notes like these.");
         if (plan.Refused.Count > 0) text.Append("\n\nNot changed:\n").Append(RefusedList(plan.Refused));
-        text.Append("\n\nCheck that each font's licence lets you modify it.");
+        text.Append("\n\nCheck that each font's license lets you modify it.");
         if (Dialogs.Choose(this, "Correct fonts", text.ToString(), "Change the font files") != 0) return;
 
         var before = _db.GetFacesByIds(plan.Files.SelectMany(f => f.Fixes).Select(f => f.Face.Id).ToList()).ToDictionary(f => f.Id, f => f.Family);

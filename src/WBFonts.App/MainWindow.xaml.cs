@@ -1742,7 +1742,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         var sel = Selected;
         if (sel.Count == 0) return;
         bool favourite = !sel.All(f => f.Row.Favorite);
-        RememberUsage((favourite ? "making " : "unmaking ") + FontCount(sel.Count) + " favourite", sel.Select(f => f.Id).ToList());
+        RememberUsage((favourite ? "making " : "unmaking ") + FontCount(sel.Count) + " favorite", sel.Select(f => f.Id).ToList());
         _db.SetFavorite(sel.Select(f => f.Id).ToList(), favourite);
         LoadFaces();
     }
@@ -1820,7 +1820,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         int? copied = await Run<int?>(() => _engine.Library.Export(ids, folder), "Exporting…");
         if (copied is null) return;
         int adobe = Selected.Count(f => f.Row.Storage == StorageKind.Adobe);
-        ShowStatus($"Exported {copied:N0} file(s) to {folder}." + (adobe > 0 ? $" {adobe:N0} Adobe font(s) were left out; Adobe's licence keeps them inside Creative Cloud." : ""));
+        ShowStatus($"Exported {copied:N0} file(s) to {folder}." + (adobe > 0 ? $" {adobe:N0} Adobe font(s) were left out; Adobe's license keeps them inside Creative Cloud." : ""));
     }
 
     // ---- libraries, sets, tools --------------------------------------------
@@ -1919,7 +1919,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
                 .Append(Examples(plan.ToConvert.Select(f => f.FullName))).Append("\n\n");
         text.Append("Nothing is deleted: the PostScript files move to a dated folder you can open from the Library menu. " +
                     "Converted fonts keep their outlines, widths, kerning and names, but not their screen hinting.");
-        if (plan.ToConvert.Count > 0) text.Append(" Some font licences do not allow converting fonts to another format; check yours.");
+        if (plan.ToConvert.Count > 0) text.Append(" Some font licenses do not allow converting fonts to another format; check yours.");
         if (plan.InstalledInWindows > 0) text.Append($"\n\n{plan.InstalledInWindows:N0} PostScript fonts installed in Windows are left as they are.");
 
         var choices = new List<string>();
@@ -1987,7 +1987,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         var text = new System.Text.StringBuilder();
         text.Append($"Delete {fileIds.Count:N0} font file(s)? ");
         text.Append(fonts > sel.Count ? $"They hold {fonts:N0} fonts, including some you didn't select: a collection file goes as a whole. " : "");
-        text.Append("\n\nThe fonts leave WBFonts: they are switched off and taken out of every library and set, with their tags, favourites and notes. ");
+        text.Append("\n\nThe fonts leave WBFonts: they are switched off and taken out of every library and set, with their tags, favorites and notes. ");
         text.Append("Their files move to the Deleted folder in your font folder, so you can still get them back from there:\n\n");
         text.Append(_engine.Library.DeletedFontsRoot);
         if (outside > 0) text.Append($"\n\n{outside:N0} of the files are outside the font folder, and are moved out of their folders too.");
@@ -2078,7 +2078,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             vault = dialog.FolderName;
         }
         int choice = Dialogs.Choose(this, "Import from Monotype Connect",
-            $"Import the libraries, sets and favourites from:\n{vault}\n\n" +
+            $"Import the libraries, sets and favorites from:\n{vault}\n\n" +
             "Copy the fonts: WBFonts gets its own copies and no longer depends on the Monotype vault (uses more disk space).\n\n" +
             "Reference the fonts: nothing is copied, but the fonts stop working here if the Monotype vault is removed.\n\n" +
             "Either way the Monotype vault itself is not changed.",
@@ -2088,7 +2088,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         string folder = vault;
         var r = await Run(() => _engine.MonotypeImporter.Import(folder, choice == 0, progress), "Importing from Monotype Connect…");
         if (r is null) return;
-        ShowStatus($"Imported {r.Faces:N0} fonts into {r.Libraries:N0} libraries with {r.Sets:N0} sets and {r.Favorites:N0} favourites." +
+        ShowStatus($"Imported {r.Faces:N0} fonts into {r.Libraries:N0} libraries with {r.Sets:N0} sets and {r.Favorites:N0} favorites." +
                    (r.MissingFiles + r.Unreadable > 0 ? $" {r.MissingFiles + r.Unreadable:N0} files could not be imported." : ""));
         AfterChange();
     }
@@ -2111,8 +2111,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         if (_db.GoogleCatalogueCount() == 0)
         {
             ListSubtitle.Text = "Fetching the list of families from Google…";
-            int? count = await Run<int?>(() => _engine.GoogleFonts.RefreshCatalogueAsync().GetAwaiter().GetResult(), "Fetching the Google Fonts catalogue…");
-            if (count is null) { ListSubtitle.Text = "The catalogue could not be fetched. Check your connection and press the refresh button."; return; }
+            int? count = await Run<int?>(() => _engine.GoogleFonts.RefreshCatalogueAsync().GetAwaiter().GetResult(), "Fetching the Google Fonts catalog…");
+            if (count is null) { ListSubtitle.Text = "The catalog could not be fetched. Check your connection and press the refresh button."; return; }
             BuildNavigation();
         }
         if (GoogleCategory.Items.Count == 0)
@@ -2188,9 +2188,9 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
     private async void OnGoogleRefresh(object sender, RoutedEventArgs e)
     {
-        int? count = await Run<int?>(() => _engine.GoogleFonts.RefreshCatalogueAsync().GetAwaiter().GetResult(), "Fetching the Google Fonts catalogue…");
+        int? count = await Run<int?>(() => _engine.GoogleFonts.RefreshCatalogueAsync().GetAwaiter().GetResult(), "Fetching the Google Fonts catalog…");
         if (count is null) return;
-        ShowStatus($"Google Fonts catalogue updated: {count:N0} families.");
+        ShowStatus($"Google Fonts catalog updated: {count:N0} families.");
         BuildNavigation();
         LoadGoogleCatalogue();
     }
@@ -2222,7 +2222,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
                          (plan.AlreadyThere > 0 ? $"• {plan.AlreadyThere:N0} already point there\n" : "") +
                          $"• {plan.NotFound.Count:N0} not found; these stay as they are";
         if (plan.Exact.Count + plan.SameNameAndVersion.Count == 0) { Msg.Show(this, summary, "Relink fonts"); return; }
-        summary += "\n\nRelinked fonts keep their libraries, sets, favourites, tags and notes. Copies in the WBFonts vault are deleted once the font points at your folder; " +
+        summary += "\n\nRelinked fonts keep their libraries, sets, favorites, tags and notes. Copies in the WBFonts vault are deleted once the font points at your folder; " +
                    "files that were only referenced, such as those in a Suitcase or Monotype vault, are not touched.";
         var choices = new List<string>();
         if (plan.Exact.Count > 0) choices.Add($"Relink {plan.Exact.Count:N0} identical");
@@ -2278,7 +2278,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         if (dialog.ShowDialog(this) != true) return;
         if (File.Exists(dialog.FileName)) { Msg.Show(this, "A file with that name already exists. Choose another name; archives are never overwritten.", "Create vault archive"); return; }
         int choice = Dialogs.Choose(this, "Create vault archive",
-            "The archive holds your libraries, sets, tags, favourites and notes, and the font files in the WBFonts vault.\n\n" +
+            "The archive holds your libraries, sets, tags, favorites and notes, and the font files in the WBFonts vault.\n\n" +
             "Fonts that were left in place live outside the vault. Include copies of them, so the archive is complete on its own?",
             "Include them", "Vault fonts only");
         if (choice < 0) return;
@@ -2286,7 +2286,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         var progress = ProgressReporter("Archiving");
         var result = await Run(() => ArchiveService.Create(_db, _engine.VaultFolder, path, choice == 0, progress), "Creating the archive…");
         if (result is null) return;
-        ShowStatus($"Archived the catalogue and {result.FontFiles:N0} files to {result.Path} ({result.Bytes / 1048576.0:N1} MB).");
+        ShowStatus($"Archived the catalog and {result.FontFiles:N0} files to {result.Path} ({result.Bytes / 1048576.0:N1} MB).");
     }
 
     private void OnArchiveRestore(object sender, RoutedEventArgs e)
@@ -2303,7 +2303,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         var counts = _db.GetCounts();
         int choice = Dialogs.Choose(this, "Restore from archive",
             $"This archive holds {manifest.Faces:N0} fonts, saved {DateTime.Parse(manifest.Created, null, System.Globalization.DateTimeStyles.RoundtripKind).ToLocalTime():f}.\n\n" +
-            $"Restoring replaces what WBFonts has now ({counts.Faces:N0} fonts). The current catalogue and vault are not deleted; they are moved to a Backup folder inside the WBFonts data folder.\n\n" +
+            $"Restoring replaces what WBFonts has now ({counts.Faces:N0} fonts). The current catalog and vault are not deleted; they are moved to a Backup folder inside the WBFonts data folder.\n\n" +
             "All fonts are deactivated first, and WBFonts restarts to finish.", "Restore and restart");
         if (choice != 0) return;
         _engine.Activation.DeactivateAll();
