@@ -44,7 +44,8 @@ public sealed class FontPreview : FrameworkElement
     // that folder's list for the rest of the process. The first font from a folder can therefore take from 10 ms to
     // several seconds; later fonts from the same folder take about a millisecond. Fonts from folders already read are
     // opened straight away; the first one from any other folder is opened on a background thread, so scrolling never
-    // waits for a disk to be read, and the preview draws itself when the font arrives.
+    // waits for a disk to be read, and the preview draws itself when the font arrives. Fonts WPF cannot open (Adobe's
+    // extension-less files and Type 1) are drawn through GDI on the same thread, for the same reason.
 
     // Loaded typefaces are kept for reuse while scrolling; failures are remembered so a bad file is tried once.
     private static readonly object Gate = new();
@@ -53,8 +54,8 @@ public sealed class FontPreview : FrameworkElement
     private const int CacheLimit = 400;
     private static readonly HashSet<string> ReadFolders = new(StringComparer.OrdinalIgnoreCase);
     // Requests for the background thread: the newest first, so the rows on screen now come before rows scrolled past.
-    private static readonly List<(string Key, string Path, int FaceIndex)> Queue = new();
-    private static readonly Dictionary<string, List<WeakReference<FontPreview>>> Waiting = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly List<(string Key, Action Work)> Queue = new();
+    private static readonly Dictionary<string, List<WeakReference<FontPreview>>> Waiting = new(StringComparer.Ordinal);
     private static Thread? _loader;
 
     private static string KeyFor(string path, int faceIndex) => path + "#" + faceIndex;
@@ -104,26 +105,33 @@ public sealed class FontPreview : FrameworkElement
             if (Cache.TryGetValue(key, out face)) return true;
             if (!ReadFolders.Contains(folder))
             {
-                if (!Waiting.TryGetValue(key, out var waiters))
-                {
-                    Waiting[key] = waiters = new List<WeakReference<FontPreview>>();
-                    Queue.Add((key, path, faceIndex));
-                }
-                else
-                {
-                    // Asked for again: move it to the front of the queue.
-                    int at = Queue.FindIndex(q => string.Equals(q.Key, key, StringComparison.OrdinalIgnoreCase));
-                    if (at >= 0) { var item = Queue[at]; Queue.RemoveAt(at); Queue.Add(item); }
-                }
-                if (!waiters.Any(w => w.TryGetTarget(out var p) && ReferenceEquals(p, waiter))) waiters.Add(new WeakReference<FontPreview>(waiter));
-                StartLoader();
-                Monitor.PulseAll(Gate);
+                Enqueue(key, () => Remember(key, folder, Open(path, faceIndex)), waiter);
                 return false;
             }
         }
         face = Open(path, faceIndex);
         Remember(key, folder, face);
         return true;
+    }
+
+    /// <summary>Has the background thread do <paramref name="work"/>, then tells <paramref name="waiter"/>. Called holding the gate.</summary>
+    private static void Enqueue(string key, Action work, FontPreview waiter)
+    {
+        if (!Waiting.TryGetValue(key, out var waiters))
+        {
+            Waiting[key] = waiters = new List<WeakReference<FontPreview>>();
+            Queue.Add((key, work));
+        }
+        else
+        {
+            // Asked for again: move it to the front of the queue.
+            int at = Queue.FindIndex(q => q.Key == key);
+            if (at >= 0) { var item = Queue[at]; Queue.RemoveAt(at); Queue.Add(item); }
+        }
+        if (!waiters.Any(w => w.TryGetTarget(out var p) && ReferenceEquals(p, waiter))) waiters.Add(new WeakReference<FontPreview>(waiter));
+        waiter._wantedKey = key;
+        StartLoader();
+        Monitor.PulseAll(Gate);
     }
 
     private static void Remember(string key, string folder, GlyphTypeface? face)
@@ -149,7 +157,7 @@ public sealed class FontPreview : FrameworkElement
     {
         while (true)
         {
-            (string Key, string Path, int FaceIndex) next;
+            (string Key, Action Work) next;
             lock (Gate)
             {
                 while (Queue.Count == 0) Monitor.Wait(Gate);
@@ -157,17 +165,15 @@ public sealed class FontPreview : FrameworkElement
                 Queue.RemoveAt(Queue.Count - 1);
                 // A row scrolled out of view, or showing another font now, no longer needs it.
                 if (!Waiting.TryGetValue(next.Key, out var waiters)
-                    || !waiters.Any(w => w.TryGetTarget(out var p) && string.Equals(p._wantedKey, next.Key, StringComparison.OrdinalIgnoreCase)))
+                    || !waiters.Any(w => w.TryGetTarget(out var p) && p._wantedKey == next.Key))
                 {
                     Waiting.Remove(next.Key);
                     continue;
                 }
             }
             // Nothing may end this thread: every preview from a folder not yet read waits on it.
-            GlyphTypeface? face = null;
-            try { face = Open(next.Path, next.FaceIndex); }
+            try { next.Work(); }
             catch (Exception) { }
-            Remember(next.Key, System.IO.Path.GetDirectoryName(next.Path) ?? "", face);
             List<WeakReference<FontPreview>>? ready;
             lock (Gate) { Waiting.Remove(next.Key, out ready); }
             foreach (var weak in ready ?? new())
@@ -182,7 +188,7 @@ public sealed class FontPreview : FrameworkElement
 
     private void OnTypefaceReady(string key)
     {
-        if (!string.Equals(_wantedKey, key, StringComparison.OrdinalIgnoreCase)) return;
+        if (_wantedKey != key) return;
         _layout = null;
         InvalidateMeasure();
         InvalidateVisual();
@@ -207,9 +213,8 @@ public sealed class FontPreview : FrameworkElement
     private LayoutResult Layout(double maxWidth)
     {
         if (_layout is { } cached && (!Wrap || cached.MaxWidth == maxWidth)) return cached;
-        _wantedKey = string.IsNullOrEmpty(FilePath) ? null : KeyFor(FilePath, FaceIndex);
-        if (!TryLoad(FilePath, FaceIndex, this, out var face)) return _layout = new LayoutResult(null, true, new List<Line>(), 0, 0, maxWidth);
         _wantedKey = null;
+        if (!TryLoad(FilePath, FaceIndex, this, out var face)) return _layout = new LayoutResult(null, true, new List<Line>(), 0, 0, maxWidth);
         var lines = new List<Line>();
         if (face is null || string.IsNullOrEmpty(Text)) return _layout = new LayoutResult(face, false, lines, 0, 0, maxWidth);
         try { LayLines(face, lines, maxWidth); }
@@ -267,11 +272,28 @@ public sealed class FontPreview : FrameworkElement
         if (!any) lines.Clear(); // the font has none of the sample characters (symbol fonts, other scripts)
     }
 
-    private System.Windows.Media.Imaging.BitmapSource? GdiImage()
+    // The last GDI picture and the font it shows: kept on screen while the same font is drawn again with new text or at a
+    // new size, so typing in the preview box or dragging the size slider never blanks the row.
+    private (string Font, System.Windows.Media.Imaging.BitmapSource Image)? _lastGdi;
+
+    /// <summary>The GDI picture when it has been drawn; otherwise asks the background thread for it (Pending).</summary>
+    private (System.Windows.Media.Imaging.BitmapSource? Image, bool Pending) GdiImage()
     {
-        if (string.IsNullOrEmpty(GdiSource) || string.IsNullOrEmpty(Text)) return null;
+        if (string.IsNullOrEmpty(GdiSource) || string.IsNullOrEmpty(Text)) return (null, false);
         var ink = Foreground is SolidColorBrush solid ? solid.Color : Colors.Black;
-        return GdiPreview.Render(GdiSource, GdiFamily, GdiWeight, GdiItalic, Text, Size, VisualTreeHelper.GetDpi(this).PixelsPerDip, ink);
+        string source = GdiSource, family = GdiFamily, text = Text;
+        int weight = GdiWeight;
+        bool italic = GdiItalic;
+        double size = Size, dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+        string font = $"{source}|{family}|{weight}|{italic}";
+        string key = GdiPreview.KeyFor(source, family, weight, italic, text, size, dpi, ink);
+        if (GdiPreview.TryGetCached(key, out var image))
+        {
+            _lastGdi = image is null ? null : (font, image);
+            return (image, false);
+        }
+        lock (Gate) Enqueue("gdi|" + key, () => GdiPreview.Render(source, family, weight, italic, text, size, dpi, ink), this);
+        return _lastGdi is { } last && last.Font == font ? (last.Image, false) : (null, true);
     }
 
     private FormattedText Fallback()
@@ -289,7 +311,9 @@ public sealed class FontPreview : FrameworkElement
         if (layout.Pending) return new Size(0, Math.Ceiling(Size * 1.3));
         if (layout.Lines.Count == 0)
         {
-            if (GdiImage() is { } image) return new Size(Math.Min(image.Width, max), image.Height);
+            var (image, drawing) = GdiImage();
+            if (image is not null) return new Size(Math.Min(image.Width, max), image.Height);
+            if (drawing) return new Size(0, Math.Ceiling(Size * 1.3));
             var f = Fallback();
             return new Size(Math.Min(f.Width, max), Math.Max(f.Height, 4));
         }
@@ -302,7 +326,9 @@ public sealed class FontPreview : FrameworkElement
         if (pending) return;
         if (face is null || lines.Count == 0)
         {
-            if (GdiImage() is { } image)
+            var (image, drawing) = GdiImage();
+            if (drawing) return;
+            if (image is not null)
             {
                 dc.PushClip(new RectangleGeometry(new Rect(0, 0, ActualWidth, ActualHeight)));
                 dc.DrawImage(image, new Rect(0, 0, image.Width, image.Height));

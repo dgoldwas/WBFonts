@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026.12.01.4 — 2026-12-01
+
+### Fixed
+
+- **Smooth previews for Adobe Fonts and PostScript Type 1 fonts.** Their samples were drawn with hard, stair-stepped edges, because Windows often switches smoothing off for these fonts at list sizes. They're now drawn larger and scaled down, so edges are properly smoothed and letter spacing is truer, with stroke weight matched to the rest of the list in light and dark themes. They're drawn in the background too, so the list stays quick, and a row keeps its sample on screen while you type new preview text or change the size.
+
 ## 2026.12.01.3 — 2026-12-01
 
 ### Changed
