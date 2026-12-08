@@ -171,7 +171,7 @@ public partial class FolderSearchWindow : Window
     private readonly DispatcherTimer _drain, _filterDelay;
     private CancellationTokenSource? _scan;
     private string[] _terms = Array.Empty<string>();
-    private int _total, _read, _unreadable;
+    private int _total, _read, _unreadable, _reused;
     private string _root = "";
     private readonly string _skip;
 
@@ -217,12 +217,16 @@ public partial class FolderSearchWindow : Window
         };
         Closed += (_, _) => _scan?.Cancel();
         Loaded += (_, _) => (FolderBox.Text.Length > 0 ? FilterBox : FolderBox).Focus();
-        if (scanFontFolderNow) Loaded += (_, _) => StartScan();
+        // A folder searched before is quick to search again (its cache holds what was read), so it starts straight away.
+        if (scanFontFolderNow || FolderScanCache.ExistsFor(fontFolder, CacheFolder)) Loaded += (_, _) => StartScan();
         LoadCatalogue();
         UpdateCounts();
     }
 
     // ---- choosing and scanning a folder --------------------------------------------
+
+    /// <summary>Where a folder's cache goes when the folder itself can't be written to.</summary>
+    private static string CacheFolder => WBFonts.Core.Engine.DefaultDataFolder;
 
     private void OnChooseFolder(object sender, RoutedEventArgs e)
     {
@@ -267,7 +271,7 @@ public partial class FolderSearchWindow : Window
         _familyByKey = new Dictionary<(string Family, string Folder), FoundFamily>();
         _view = MakeView();
         while (_incoming.TryDequeue(out _)) { }
-        _total = _read = _unreadable = 0;
+        _total = _read = _unreadable = _reused = 0;
         LoadCatalogue();
 
         ScanButton.Content = "Stop";
@@ -289,7 +293,8 @@ public partial class FolderSearchWindow : Window
                 SortResults();
                 ScanButton.Content = "Scan";
                 Progress.Visibility = Visibility.Collapsed;
-                StatusText.Text = (cancel.IsCancellationRequested ? $"Stopped after {_read:N0} of {_total:N0} files. " : $"Read {_total:N0} font files. ")
+                string fresh = _reused > 0 ? $" ({_read - _reused:N0} new or changed since the last search)" : "";
+                StatusText.Text = (cancel.IsCancellationRequested ? $"Stopped after {_read:N0} of {_total:N0} files. " : $"Read {_total:N0} font files{fresh}. ")
                                   + (_unreadable > 0 ? $"{_unreadable:N0} could not be read. " : "")
                                   + "Select fonts and press Add selected.";
                 _scan = null;
@@ -297,24 +302,38 @@ public partial class FolderSearchWindow : Window
         }
     }
 
-    /// <summary>Reads the font files under a folder, a few at a time, queueing each face for the list.</summary>
+    /// <summary>
+    /// Reads the font files under a folder, a few at a time, queueing each face for the list. A file unchanged since the
+    /// folder was last searched comes from the folder's cache instead of being read again.
+    /// </summary>
     private void Scan(string folder, CancellationToken cancel)
     {
-        var files = LibraryService.CollectFontFiles(new[] { folder }, _skip);
-        _total = files.Count;
-        Dispatcher.BeginInvoke(() => { Progress.IsIndeterminate = false; Progress.Maximum = Math.Max(1, _total); });
-        Parallel.ForEach(files, new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = cancel }, file =>
+        var cache = FolderScanCache.Load(folder, CacheFolder);
+        bool complete = false;
+        try
         {
-            try
+            var files = cache.CollectFontFiles(_skip);
+            _total = files.Count;
+            Dispatcher.BeginInvoke(() => { Progress.IsIndeterminate = false; Progress.Maximum = Math.Max(1, _total); });
+            Parallel.ForEach(files, new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = cancel }, file =>
             {
-                foreach (var face in FontReader.ReadFile(file)) _incoming.Enqueue(new FoundFont(face, folder));
-            }
-            catch (Exception ex) when (ex is FontParseException or IOException or UnauthorizedAccessException)
-            {
-                Interlocked.Increment(ref _unreadable);
-            }
-            Interlocked.Increment(ref _read);
-        });
+                if (cache.TryGet(file, out var faces)) Interlocked.Increment(ref _reused);
+                else
+                {
+                    try { faces = FontReader.ReadFile(file.FullName); }
+                    catch (Exception ex) when (ex is FontParseException or IOException or UnauthorizedAccessException) { faces = null; }
+                    cache.Put(file, faces);
+                }
+                if (faces is null) Interlocked.Increment(ref _unreadable);
+                else foreach (var face in faces) _incoming.Enqueue(new FoundFont(face, folder));
+                Interlocked.Increment(ref _read);
+            });
+            complete = !cancel.IsCancellationRequested;
+        }
+        finally
+        {
+            cache.Save(complete);
+        }
     }
 
     /// <summary>Moves faces read in the background into the list, a batch at a time so the window stays responsive.</summary>

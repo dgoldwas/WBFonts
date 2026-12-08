@@ -18,7 +18,7 @@ TrueType (`.ttf`), OpenType (`.otf`), collections (`.ttc`, `.otc`) and PostScrip
 
 ### How do I add my fonts?
 
-Drop font files or folders anywhere on the window, or use **File › Add fonts…** or **Add a folder of fonts…**. To look through a big font archive and pick only some, use **Tools › Search folder for fonts…**.
+Drop font files or folders anywhere on the window, or use **File › Add fonts…** or **Add a folder of fonts…**. To look through a big font archive and pick only some, use **Tools › Search folder for fonts…**. It remembers what it read in a hidden `.wbfonts` folder inside the folder searched, so searching the same folder again reads only new and changed files.
 
 ### Does WBFonts copy my fonts, or use them where they are?
 

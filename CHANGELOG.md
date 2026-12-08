@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026.12.08.1 — 2026-12-08
+
+### Changed
+
+- **Searching a folder for fonts again is fast.** **Tools › Search folder for fonts** now remembers what it read from each font file, so the next search of the same folder reads only the files that are new or changed since and takes seconds instead of minutes: a folder of 21,000 fonts went from about 4 minutes to under 2 seconds. A folder searched before is searched straight away when the window opens. The cache is kept in the searched folder itself, in a hidden `.wbfonts` folder, so it works with any library database and on another computer that keeps the same folder in step. When the folder can't be written to, it's kept in WBFonts' data folder instead.
+
 ## 2026.12.02.1 — 2026-12-02
 
 ### Changed
