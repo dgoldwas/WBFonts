@@ -15,7 +15,7 @@ AppSupportURL=https://github.com/dgoldwas/WBFonts/issues
 AppCopyright=Copyright (c) 2026 Warm Butter Design. MIT License.
 DefaultDirName={autopf}\WarmButter\WBFonts
 UsePreviousAppDir=no
-DefaultGroupName=WBFonts
+DefaultGroupName=WarmButter
 DisableProgramGroupPage=yes
 ; build-installer.ps1 -Verify compiles a per-user variant so the installer can be exercised without elevation.
 #ifdef PerUserTest
@@ -45,8 +45,13 @@ Source: "{#PayloadRoot}\WBFonts.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#PayloadRoot}\wbfonts-cli.exe"; DestDir: "{app}"; Flags: ignoreversion; Tasks: cli
 Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 
+[InstallDelete]
+; Earlier versions put the shortcut straight in the Start menu's Programs folder; it now lives in WarmButter.
+Type: files; Name: "{autoprograms}\WBFonts.lnk"
+
 [Icons]
-Name: "{autoprograms}\WBFonts"; Filename: "{app}\WBFonts.exe"
+; Shared with other Warm Butter apps; uninstalling removes the folder only once it's empty.
+Name: "{autoprograms}\WarmButter\WBFonts"; Filename: "{app}\WBFonts.exe"
 Name: "{autodesktop}\WBFonts"; Filename: "{app}\WBFonts.exe"; Tasks: desktopicon
 
 [Tasks]

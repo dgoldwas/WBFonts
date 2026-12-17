@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- **The Start menu shortcut is in a WarmButter folder.** Setup now puts WBFonts under **WarmButter** in the Start menu, beside other Warm Butter apps, and removes the shortcut earlier versions put at the top level. Uninstalling removes the folder only when nothing else is left in it.
+
 ## 2026.12.08.1 — 2026-12-08
 
 ### Changed
