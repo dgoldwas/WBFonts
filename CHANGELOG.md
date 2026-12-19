@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **Closing WBFonts during a shared-library sync can't make it crash.** If a sync happened to reach the check for removals made on another computer just as the window closed, WBFonts could quit with an error. It now holds those removals until the next sync.
+
 ## 2026.12.19.1 — 2026-12-19
 
 ### Changed

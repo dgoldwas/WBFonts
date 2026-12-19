@@ -738,8 +738,10 @@ public sealed class SharedLibrary(Database db, LibraryService library, Activatio
     /// </summary>
     private void HoldLargeRemovals()
     {
+        // Read once: the window clears ConfirmRemoval when it closes, which can happen while a pass is under way.
+        var ask = ConfirmRemoval;
         var approved = _approved;
-        if (approved is null && (_holdRemovals || ConfirmRemoval is null)) return;
+        if (approved is null && (_holdRemovals || ask is null)) return;
         var libraries = db.GetLibraries().Where(l => l.Kind == LibraryKind.Local).ToDictionary(l => l.Uid);
         var going = _facts.Values.Where(f => f is { Kind: "lib", Value: null, Applied: false } && libraries.ContainsKey(f.A)).ToList();
         int fonts = going.Sum(f => libraries[f.A].FaceCount);
@@ -753,12 +755,12 @@ public sealed class SharedLibrary(Database db, LibraryService library, Activatio
         {
             _approved = null;
             if (fonts <= approved.Fonts && libraryCount <= approved.Libraries) { _holdRemovals = false; return; }
-            if (ConfirmRemoval is null) return; // more than was agreed to, and nobody to ask: hold
         }
         if (fonts < AskAboveRemovals && libraryCount == 0) return;
+        if (ask is null) { _holdRemovals = true; return; } // more than was agreed to, and nobody to ask now: hold
         var from = removals.Concat(going).Select(f => f.Stamp.Length > 17 ? f.Stamp[17..] : "").Distinct()
             .Select(id => Peers.FirstOrDefault(p => p.DeviceId.StartsWith(id, StringComparison.Ordinal))?.Name ?? "another computer").Distinct().ToList();
-        if (!ConfirmRemoval(new RemovalNotice(fonts, libraryCount, from))) _holdRemovals = true;
+        if (!ask(new RemovalNotice(fonts, libraryCount, from))) _holdRemovals = true;
     }
 
     private void SettleFonts()
