@@ -1,10 +1,14 @@
 # Changelog
 
-## Unreleased
+## 2026.12.19.1 — 2026-12-19
 
 ### Changed
 
 - **The Start menu shortcut is in a WarmButter folder.** Setup now puts WBFonts under **WarmButter** in the Start menu, beside other Warm Butter apps, and removes the shortcut earlier versions put at the top level. Uninstalling removes the folder only when nothing else is left in it.
+
+### Fixed
+
+- **WBFonts no longer seems frozen, and Adobe apps no longer miss fonts, while a shared-library question waits.** When another computer removed a lot of fonts from a shared library, WBFonts stopped syncing until you answered whether to remove them here too. If WBFonts was in the notification area, that question opened behind other windows, so WBFonts looked frozen. And because syncing had stopped, fonts added on your other computers never arrived, so InDesign and Photoshop couldn't find them. Now syncing carries on and only the removals wait. If the window is hidden or minimized, a notification says so, and WBFonts asks when you next open it. Choosing **Remove them here** removes them straight away. If more fonts were removed in the meantime, WBFonts asks about those separately.
 
 ## 2026.12.08.1 — 2026-12-08
 

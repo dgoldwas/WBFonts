@@ -84,6 +84,7 @@ public sealed class SharedLibrary(Database db, LibraryService library, Activatio
     private readonly Dictionary<(string, string, string), SyncFact> _dirty = new();
     private List<FolderFile> _loose = new();
     private bool _scanned, _holdRemovals;
+    private volatile RemovalNotice? _approved; // a yes given after the pass that asked; the next pass carries the removals out
     private IProgress<ImportProgress>? _progress;
     private Counters _c = new();
 
@@ -106,10 +107,19 @@ public sealed class SharedLibrary(Database db, LibraryService library, Activatio
 
     /// <summary>
     /// Asked before carrying out removals another computer made, when there are at least <see cref="AskAboveRemovals"/>
-    /// fonts or a whole library. Returning false leaves them until that computer's state changes again. Not set: they are carried out.
+    /// fonts or a whole library. Returning false leaves them until that computer's state changes again, or until
+    /// <see cref="ApproveRemovals"/>. Not set: they are carried out. It is called during a pass, which waits for the answer, so
+    /// it must answer at once: to ask a person, return false and call <see cref="ApproveRemovals"/> if they say yes.
     /// </summary>
     public Func<RemovalNotice, bool>? ConfirmRemoval { get; set; }
     public int AskAboveRemovals { get; set; } = 20;
+
+    /// <summary>
+    /// Says yes, after the pass that asked, to removals <see cref="ConfirmRemoval"/> was told about: the next pass carries them
+    /// out without asking again, unless by then there are more than <paramref name="notice"/> said. Safe to call from any thread
+    /// and never waits for a pass under way.
+    /// </summary>
+    public void ApproveRemovals(RemovalNotice notice) => _approved = notice;
 
     /// <summary>Font files in the font folder that no library holds and nobody has decided about, as of the last pass.</summary>
     public IReadOnlyList<string> NewFiles { get; private set; } = Array.Empty<string>();
@@ -724,11 +734,12 @@ public sealed class SharedLibrary(Database db, LibraryService library, Activatio
 
     /// <summary>
     /// Before anything is removed because another computer removed it: when that is a lot of fonts, or a library, ask.
-    /// A refusal holds every removal until that computer's state changes again.
+    /// A refusal holds every removal until that computer's state changes again, or until a later yes (<see cref="ApproveRemovals"/>).
     /// </summary>
     private void HoldLargeRemovals()
     {
-        if (_holdRemovals || ConfirmRemoval is null) return;
+        var approved = _approved;
+        if (approved is null && (_holdRemovals || ConfirmRemoval is null)) return;
         var libraries = db.GetLibraries().Where(l => l.Kind == LibraryKind.Local).ToDictionary(l => l.Uid);
         var going = _facts.Values.Where(f => f is { Kind: "lib", Value: null, Applied: false } && libraries.ContainsKey(f.A)).ToList();
         int fonts = going.Sum(f => libraries[f.A].FaceCount);
@@ -738,6 +749,12 @@ public sealed class SharedLibrary(Database db, LibraryService library, Activatio
         var removals = _facts.Values.Where(f => f is { Kind: "font", Value: null, Applied: false } && held.Contains((f.A, f.B))).ToList();
         fonts += removals.Count;
         int libraryCount = going.Count - emptyOnly;
+        if (approved is not null)
+        {
+            _approved = null;
+            if (fonts <= approved.Fonts && libraryCount <= approved.Libraries) { _holdRemovals = false; return; }
+            if (ConfirmRemoval is null) return; // more than was agreed to, and nobody to ask: hold
+        }
         if (fonts < AskAboveRemovals && libraryCount == 0) return;
         var from = removals.Concat(going).Select(f => f.Stamp.Length > 17 ? f.Stamp[17..] : "").Distinct()
             .Select(id => Peers.FirstOrDefault(p => p.DeviceId.StartsWith(id, StringComparison.Ordinal))?.Name ?? "another computer").Distinct().ToList();

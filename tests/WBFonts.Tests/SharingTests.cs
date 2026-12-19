@@ -540,6 +540,60 @@ public class SharingTests
     }
 
     [Fact]
+    public void Removals_held_while_nobody_is_there_to_ask_go_ahead_after_a_later_yes()
+    {
+        using var a = new Computer();
+        using var b = new Computer();
+        var mirror = new Mirror(a.Folder, b.Folder);
+        for (int i = 0; i < 6; i++) a.Add(a.Write($"font{i}.ttf", "Font" + i, filler: (byte)i));
+        Round(a, b, mirror);
+        var asked = new List<RemovalNotice>();
+        b.Engine.Sharing.AskAboveRemovals = 3;
+        // As the window does: the pass gets an answer at once and the person is asked afterwards.
+        b.Engine.Sharing.ConfirmRemoval = notice => { asked.Add(notice); return false; };
+
+        a.Engine.Library.Remove(a.Db.GetFaces(new FaceQuery { ManagedOnly = true }).Take(4).Select(f => f.Id).ToList());
+        a.Add(a.Write("added.ttf", "Added"));
+        Round(a, b, mirror);
+
+        Assert.Equal(4, Assert.Single(asked).Fonts);
+        Assert.Equal(7, b.Db.GetCounts().Faces);            // held, but the font added elsewhere was taken in
+        Assert.NotNull(b.Font("Added-Regular"));
+
+        b.Engine.Sharing.ApproveRemovals(asked[0]);         // the later yes
+        var report = b.Sync();
+        Assert.False(report.RemovalsHeld);
+        Assert.Equal(3, b.Db.GetCounts().Faces);
+        Assert.Single(asked);                               // not asked again
+    }
+
+    [Fact]
+    public void A_later_yes_does_not_cover_more_removals_than_it_was_given_for()
+    {
+        using var a = new Computer();
+        using var b = new Computer();
+        var mirror = new Mirror(a.Folder, b.Folder);
+        for (int i = 0; i < 8; i++) a.Add(a.Write($"font{i}.ttf", "Font" + i, filler: (byte)i));
+        Round(a, b, mirror);
+        var asked = new List<RemovalNotice>();
+        b.Engine.Sharing.AskAboveRemovals = 3;
+        b.Engine.Sharing.ConfirmRemoval = notice => { asked.Add(notice); return false; };
+
+        a.Engine.Library.Remove(a.Db.GetFaces(new FaceQuery { ManagedOnly = true }).Take(4).Select(f => f.Id).ToList());
+        Round(a, b, mirror);
+        // That computer removes three more, and its state arrives here before the yes is acted on.
+        a.Engine.Library.Remove(a.Db.GetFaces(new FaceQuery { ManagedOnly = true }).Take(3).Select(f => f.Id).ToList());
+        a.Sync();
+        mirror.Run();
+        b.Engine.Sharing.ApproveRemovals(asked[0]);
+        b.Sync();
+
+        Assert.Equal(4, b.Db.GetCounts().Faces);            // the four agreed to are gone…
+        Assert.Equal(2, asked.Count);
+        Assert.Equal(3, asked[1].Fonts);                    // …and the three new ones are asked about, not covered by that yes
+    }
+
+    [Fact]
     public void Nothing_is_shared_and_no_state_is_written_until_sharing_is_turned_on()
     {
         using var a = new Computer(share: false);

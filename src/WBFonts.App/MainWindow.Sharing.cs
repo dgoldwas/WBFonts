@@ -15,8 +15,15 @@ public partial class MainWindow
     {
         _engine.LibrarySynced += OnLibrarySynced;
         _engine.SharingProgress += OnSharingProgress;
-        // Asked from the background pass; the answer comes from this window.
-        _engine.Sharing.ConfirmRemoval = notice => !_exiting && Dispatcher.Invoke(() => ConfirmRemovals(notice));
+        // Asked from the background pass, which must not wait for a person: it holds the removals and carries on (taking in
+        // fonts the other computers added, among the rest), and the question is put when this window is showing.
+        _engine.Sharing.ConfirmRemoval = notice =>
+        {
+            if (!_exiting) Dispatcher.BeginInvoke(() => OnRemovalsHeld(notice));
+            return false;
+        };
+        IsVisibleChanged += OnShownAskAboutRemovals;
+        StateChanged += OnShownAskAboutRemovals;
     }
 
     private void StopSharing()
@@ -24,16 +31,69 @@ public partial class MainWindow
         _engine.LibrarySynced -= OnLibrarySynced;
         _engine.SharingProgress -= OnSharingProgress;
         _engine.Sharing.ConfirmRemoval = null;
+        IsVisibleChanged -= OnShownAskAboutRemovals;
+        StateChanged -= OnShownAskAboutRemovals;
     }
+
+    // Removals another computer made that are waiting for a yes or no here, and whether the question is on screen.
+    private RemovalNotice? _removalsWaiting;
+    private bool _askingAboutRemovals, _removalsNotified;
+
+    /// <summary>On screen, so a dialog it owns can be seen: not hidden in the notification area, and not minimized.</summary>
+    private bool OnScreen => IsVisible && WindowState != WindowState.Minimized;
+
+    private void OnRemovalsHeld(RemovalNotice notice)
+    {
+        if (_exiting) return;
+        _removalsWaiting = notice; // the latest count, if it was asked again meanwhile
+        if (OnScreen) { AskAboutRemovals(); return; }
+        // In the notification area or minimized, a dialog would open behind whatever is in front and leave WBFonts looking frozen.
+        if (_removalsNotified) return;
+        _removalsNotified = true;
+        ((App)Application.Current).Notify("Shared library: fonts removed elsewhere",
+            $"{RemovalWho(notice)} removed {RemovalWhat(notice)} from the shared library. Nothing is removed here until you " +
+            "open WBFonts and decide; everything else keeps syncing.");
+    }
+
+    private void OnShownAskAboutRemovals(object? sender, EventArgs e) => OnShownAskAboutRemovals();
+    private void OnShownAskAboutRemovals(object sender, DependencyPropertyChangedEventArgs e) => OnShownAskAboutRemovals();
+
+    private void OnShownAskAboutRemovals()
+    {
+        if (OnScreen && _removalsWaiting is not null)
+            Dispatcher.BeginInvoke(AskAboutRemovals, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+    }
+
+    private void AskAboutRemovals()
+    {
+        if (_exiting || _askingAboutRemovals || !OnScreen || _removalsWaiting is not { } notice) return;
+        _askingAboutRemovals = true;
+        try
+        {
+            _removalsWaiting = null;
+            _removalsNotified = false;
+            if (ConfirmRemovals(notice))
+            {
+                _engine.Sharing.ApproveRemovals(notice);
+                _engine.RequestSync();
+                ShowStatus("Removing them here…");
+            }
+            else ShowStatus("Removals from another computer are on hold.");
+        }
+        finally { _askingAboutRemovals = false; }
+        if (_removalsWaiting is not null) AskAboutRemovals(); // asked again, with a new count, while the dialog was open
+    }
+
+    private static string RemovalWho(RemovalNotice notice) => notice.From.Count == 0 ? "Another computer" : string.Join(" and ", notice.From);
+
+    private static string RemovalWhat(RemovalNotice notice) => notice.Libraries > 0
+        ? $"{notice.Libraries:N0} librar{(notice.Libraries == 1 ? "y" : "ies")}" + (notice.Fonts > 0 ? $" and {notice.Fonts:N0} font(s)" : "")
+        : $"{notice.Fonts:N0} fonts";
 
     private bool ConfirmRemovals(RemovalNotice notice)
     {
-        string who = notice.From.Count == 0 ? "Another computer" : string.Join(" and ", notice.From);
-        string what = notice.Libraries > 0
-            ? $"{notice.Libraries:N0} librar{(notice.Libraries == 1 ? "y" : "ies")}" + (notice.Fonts > 0 ? $" and {notice.Fonts:N0} font(s)" : "")
-            : $"{notice.Fonts:N0} fonts";
         return Dialogs.Choose(this, "Shared library",
-            $"{who} removed {what} from the shared library.\n\nRemove them from this PC's library too? Only WBFonts' list changes here; " +
+            $"{RemovalWho(notice)} removed {RemovalWhat(notice)} from the shared library.\n\nRemove them from this PC's library too? Only WBFonts' list changes here; " +
             "the font files are left for your sync program to deal with.\n\nIf this looks wrong, choose Not now: nothing is removed here, " +
             "and WBFonts asks again when that computer's library next changes.", "Remove them here", "Not now") == 0;
     }

@@ -420,7 +420,7 @@ public sealed class Engine : IDisposable
     private FileSystemWatcher? _folderWatcher;
     private Timer? _shareTimer;
     private long _folderChangedAt, _seenVersion = -1, _seenVersionAt, _syncedVersion = -1;
-    private int _sharingBusy;
+    private int _sharingBusy, _syncRequested;
     private const int FolderQuietMs = 4000, CatalogueQuietMs = 2000;
 
     /// <summary>Raised on a background thread after a pass that did something: took in another computer's changes, followed the font folder, or wrote this computer's state.</summary>
@@ -503,7 +503,8 @@ public sealed class Engine : IDisposable
             long version = Database.WriteVersion;
             if (version != _seenVersion) { _seenVersion = version; _seenVersionAt = now; }
             bool catalogue = version != _syncedVersion && now - _seenVersionAt >= CatalogueQuietMs;
-            if (!folder && !catalogue) return;
+            bool requested = Interlocked.Exchange(ref _syncRequested, 0) == 1;
+            if (!folder && !catalogue && !requested) return;
             if (folder) Interlocked.CompareExchange(ref _folderChangedAt, 0, folderAt);
             RunSync(folder);
         }
@@ -522,6 +523,9 @@ public sealed class Engine : IDisposable
         if (report.Ran && (report.CatalogueChanged || report.StateWritten || report.HeardFrom.Count > 0)) LibrarySynced?.Invoke(report);
         return report;
     }
+
+    /// <summary>Has the background watch run a pass (without walking the font folder) on its next tick. Returns at once.</summary>
+    public void RequestSync() => Interlocked.Exchange(ref _syncRequested, 1);
 
     /// <summary>Runs a full pass now, waiting for one already under way. For "Sync now" and for closing.</summary>
     public SyncReport SyncNow(bool scan = true)
