@@ -296,7 +296,7 @@ public sealed class ActivationService(Database db, IFontLoader loader, ISessionM
         if (session.IsMarked && !reapply) return new ActivationResult(0, Array.Empty<ActivationIssue>());
         var issues = new List<ActivationIssue>();
         int changed = 0;
-        foreach (var file in db.GetManagedActiveFiles())
+        foreach (var file in db.GetManagedActiveFiles(restoring: true, keepTemporary))
         {
             if (file.Activation == ActivationMode.Temporary && !keepTemporary)
             {
@@ -305,8 +305,11 @@ public sealed class ActivationService(Database db, IFontLoader loader, ISessionM
                 changed++;
                 continue;
             }
-            var face = db.GetFacesByFile(file.Id).FirstOrDefault();
-            if (face is null) continue;
+            // Only failures need a face for the issue report.
+            void Report(ActivationProblem problem)
+            {
+                if (db.GetFacesByFile(file.Id).FirstOrDefault() is { } face) issues.Add(new(face, problem));
+            }
             string? loaded = file.Loaded;
             if (File.Exists(file.Path))
             {
@@ -317,22 +320,23 @@ public sealed class ActivationService(Database db, IFontLoader loader, ISessionM
             }
             else if (loaded is null || !File.Exists(loaded))
             {
+                Report(ActivationProblem.FileMissing);
                 db.SetFileMissing(file.Id, true);
                 db.SetFileActivation(file.Id, ActivationMode.Inactive);
-                issues.Add(new(face, ActivationProblem.FileMissing));
                 continue;
             }
             // else: the font folder isn't there just now (a drive not connected), but the font's own copy is: it stays active.
             if (loader.Add(LoadedString(file.Path, file.Companion, loaded)) > 0)
             {
-                db.SetFileLoaded(file.Id, file.Activation, loaded);
+                if (!string.Equals(file.Loaded, loaded, StringComparison.Ordinal))
+                    db.SetFileLoaded(file.Id, file.Activation, loaded);
                 changed++;
             }
             else
             {
+                Report(ActivationProblem.LoadFailed);
                 db.SetFileActivation(file.Id, ActivationMode.Inactive);
                 DeleteCopy(loaded);
-                issues.Add(new(face, ActivationProblem.LoadFailed));
             }
         }
         SweepCopies();

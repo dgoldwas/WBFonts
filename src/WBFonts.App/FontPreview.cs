@@ -42,17 +42,14 @@ public sealed class FontPreview : FrameworkElement
     //
     // WPF opens a font file by reading every font in its folder (a DirectWrite collection for the folder), and keeps
     // that folder's list for the rest of the process. The first font from a folder can therefore take from 10 ms to
-    // several seconds; later fonts from the same folder take about a millisecond. Fonts from folders already read are
-    // opened straight away; the first one from any other folder is opened on a background thread, so scrolling never
-    // waits for a disk to be read, and the preview draws itself when the font arrives. Fonts WPF cannot open (Adobe's
-    // extension-less files and Type 1) are drawn through GDI on the same thread, for the same reason.
+    // several seconds. Even a familiar folder can be on slow storage. Queue cache misses on the same
+    // worker as GDI previews so scrolling never waits for file I/O.
 
     // Loaded typefaces are kept for reuse while scrolling; failures are remembered so a bad file is tried once.
     private static readonly object Gate = new();
     private static readonly Dictionary<string, GlyphTypeface?> Cache = new(StringComparer.OrdinalIgnoreCase);
     private static readonly LinkedList<string> CacheOrder = new();
     private const int CacheLimit = 400;
-    private static readonly HashSet<string> ReadFolders = new(StringComparer.OrdinalIgnoreCase);
     // Requests for the background thread: the newest first, so the rows on screen now come before rows scrolled past.
     private static readonly List<(string Key, Action Work)> Queue = new();
     private static readonly Dictionary<string, List<WeakReference<FontPreview>>> Waiting = new(StringComparer.Ordinal);
@@ -99,19 +96,12 @@ public sealed class FontPreview : FrameworkElement
         face = null;
         if (string.IsNullOrEmpty(path) || !WpfCanOpen(path)) return true;
         string key = KeyFor(path, faceIndex);
-        string folder = System.IO.Path.GetDirectoryName(path) ?? "";
         lock (Gate)
         {
             if (Cache.TryGetValue(key, out face)) return true;
-            if (!ReadFolders.Contains(folder))
-            {
-                Enqueue(key, () => Remember(key, folder, Open(path, faceIndex)), waiter);
-                return false;
-            }
+            Enqueue(key, () => Remember(key, Open(path, faceIndex)), waiter);
+            return false;
         }
-        face = Open(path, faceIndex);
-        Remember(key, folder, face);
-        return true;
     }
 
     /// <summary>Has the background thread do <paramref name="work"/>, then tells <paramref name="waiter"/>. Called holding the gate.</summary>
@@ -134,11 +124,10 @@ public sealed class FontPreview : FrameworkElement
         Monitor.PulseAll(Gate);
     }
 
-    private static void Remember(string key, string folder, GlyphTypeface? face)
+    private static void Remember(string key, GlyphTypeface? face)
     {
         lock (Gate)
         {
-            if (face is not null) ReadFolders.Add(folder); // a file that failed early may not have read its folder
             if (Cache.ContainsKey(key)) return;
             Cache[key] = face;
             CacheOrder.AddLast(key);

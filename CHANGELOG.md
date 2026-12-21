@@ -1,6 +1,17 @@
 # Changelog
 
-## Unreleased
+## 2026.12.21.1 — 2026-12-21
+
+### Added
+
+- **Compare fonts across libraries.** Select up to eight styles and choose **Pin for comparison** in the details panel or right-click menu. Change the preview text or size to compare them together.
+- **Return to recent fonts and searches.** The history button beside search keeps your last eight individual font selections and searches. History and pins clear when you switch databases or quit.
+
+### Changed
+
+- **Faster startup and scrolling.** WBFonts skips a second list load when Windows and Adobe fonts are unchanged, does less work when restoring active fonts, and opens uncached previews in the background.
+- **Faster search and preview editing.** Searches within smart sets and Google Fonts use fewer database operations. Typing a sample no longer rebuilds the details panel on every keystroke.
+- **Activation and downloads are in the toolbar.** The details panel now has room for comparison controls. Empty search results explain when filters hide matches and offer a shortcut to matching Google Fonts families when available.
 
 ### Fixed
 

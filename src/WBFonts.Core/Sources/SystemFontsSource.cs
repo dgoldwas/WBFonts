@@ -4,7 +4,12 @@ using WBFonts.Core.Fonts;
 
 namespace WBFonts.Core.Sources;
 
-public sealed record SourceRefresh(int Added, int Removed, int Total, int Unreadable);
+public sealed record SourceRefresh(int Added, int Removed, int Total, int Unreadable)
+{
+    // Replacements and activation changes can leave the file count unchanged.
+    public bool Updated { get; init; }
+    public bool Changed => Added != 0 || Removed != 0 || Updated;
+}
 
 /// <summary>
 /// Mirrors the fonts installed in Windows (for all users and for the current user) into a read-only
@@ -44,6 +49,7 @@ public sealed class SystemFontsSource(Database db, IFontRegistry registry)
         var listed = ListedFiles();
         var known = db.GetFiles(StorageKind.System).ToDictionary(f => f.Path, StringComparer.OrdinalIgnoreCase);
         int added = 0, unreadable = 0;
+        bool updated = false;
         db.InTransaction(() =>
         {
             foreach (var (path, on) in listed)
@@ -56,9 +62,14 @@ public sealed class SystemFontsSource(Database db, IFontRegistry registry)
                 {
                     if (existing.Size == info.Length && existing.Modified == modified)
                     {
-                        if (existing.Activation != mode) db.SetFileExternalState(existing.Id, mode, state);
+                        if (existing.Activation != mode)
+                        {
+                            db.SetFileExternalState(existing.Id, mode, state);
+                            updated = true;
+                        }
                         continue;
                     }
+                    updated = true;
                     db.RemoveFile(existing.Id); // the file was replaced: read it again
                 }
                 else if (db.FindFileId(path) is not null) continue; // already catalogued by the user as an in-place font
@@ -71,6 +82,6 @@ public sealed class SystemFontsSource(Database db, IFontRegistry registry)
             }
         });
         int removed = db.RemoveFilesNotIn(StorageKind.System, listed.Keys.ToList());
-        return new SourceRefresh(added, removed, listed.Count, unreadable);
+        return new SourceRefresh(added, removed, listed.Count, unreadable) { Updated = updated };
     }
 }

@@ -135,6 +135,9 @@ public class GoogleFontsTests
         Assert.True(File.Exists(Path.Combine(google.FamilyFolder("Example Sans"), "OFL.txt")));
         Assert.True(t.Engine.Database.GetGoogleCatalogue("example sans").Single().Installed);
         Assert.Single(t.Engine.Database.GetGoogleCatalogue(installedOnly: true));
+        Assert.Equal(1, t.Engine.Database.CountAvailableGoogleFamilies(""));
+        Assert.Equal(0, t.Engine.Database.CountAvailableGoogleFamilies(" example sans "));
+        Assert.Equal(0, t.Engine.Database.CountAvailableGoogleFamilies("%"));
 
         // Downloaded Google fonts activate like any other managed font.
         Assert.True(t.Engine.Activation.Activate(faces.Select(f => f.Id).ToList(), ActivationMode.Temporary).Succeeded);
@@ -205,6 +208,8 @@ public class AdobeFontsTests
         using var t = new TestEngine(MakeSyncRoot(root));
         var refresh = t.Engine.AdobeFonts.Refresh();
         Assert.Equal((2, 3, 1), (refresh.Added, refresh.Total, refresh.Unreadable));
+        Assert.True(refresh.Changed);
+        Assert.False(t.Engine.AdobeFonts.Refresh().Changed);
 
         var faces = t.Engine.Database.GetFaces(new FaceQuery { LibraryKind = LibraryKind.Adobe });
         var active = faces.Single(f => f.SourceId == "101");

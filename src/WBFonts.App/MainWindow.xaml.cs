@@ -28,6 +28,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
     private readonly Engine _engine;
     private readonly Database _db;
+    private readonly DispatcherTimer _previewSaveTimer = new() { Interval = TimeSpan.FromMilliseconds(300) };
+    private readonly Dictionary<string, string> _pendingPreviewSettings = new();
     private readonly DispatcherTimer _searchTimer = new() { Interval = TimeSpan.FromMilliseconds(220) };
     private Dictionary<long, string> _libraryNames = new();
     private HashSet<long> _localLibraryIds = new(); // the user's own libraries, as opposed to Windows, Adobe and Google
@@ -79,6 +81,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             _compactActions = compact;
             var labels = compact ? Visibility.Collapsed : Visibility.Visible;
             KeepActiveLabel.Visibility = DeactivateLabel.Visibility = SelectionPill.Visibility = labels;
+            GoogleActivateLabel.Visibility = GoogleRemoveLabel.Visibility = labels;
             KeepActiveGlyph.Margin = DeactivateGlyph.Margin = compact ? new Thickness(0) : new Thickness(0, 0, 7, 0);
             ActionButtons.UpdateLayout();
         }
@@ -106,6 +109,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         {
             _compactActions = false;
             KeepActiveLabel.Visibility = DeactivateLabel.Visibility = SelectionPill.Visibility = Visibility.Visible;
+            GoogleActivateLabel.Visibility = GoogleRemoveLabel.Visibility = Visibility.Visible;
             KeepActiveGlyph.Margin = DeactivateGlyph.Margin = new Thickness(0, 0, 7, 0);
         }
         ActionButtons.UpdateLayout();
@@ -160,8 +164,9 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         LoadColumnSettings();
         LoadGoogleColumns();
         if (Enum.TryParse(_db.GetSetting("ui.searchIn"), out SearchField searchIn) && Enum.IsDefined(searchIn)) _searchIn = searchIn;
-        ApplySearchField();
 
+        _previewSaveTimer.Tick += (_, _) => SavePreviewSettings();
+        _historyTimer.Tick += (_, _) => RememberSearch();
         _searchTimer.Tick += (_, _) => { _searchTimer.Stop(); ReloadCurrent(); };
         _engine.Activation.Changed += OnActivationChanged;
         _engine.Activation.FilesSwitched += OnFilesSwitched;
@@ -170,9 +175,11 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
         LoadFamiliesOpen();
         BuildNavigation();
-        // The row restored may sit inside a folded library, where selecting it raises no event to load its list.
-        Dispatcher.BeginInvoke(() => { if (!_exiting && FaceList.ItemsSource is null) ReloadCurrent(); }, DispatcherPriority.Loaded);
-        UpdateCounts();
+        ApplySearchField();
+        // Read the first list while WPF measures the window, even if its sidebar parent is folded.
+        if (_loadVersion == 0 && _node?.Kind != NavKind.GoogleCatalogue) ReloadCurrent();
+        else if (_loadVersion == 0)
+            Dispatcher.BeginInvoke(() => { if (!_exiting && _loadVersion == 0) ReloadCurrent(); }, DispatcherPriority.Loaded);
         StartUpdateChecks();
         _studyTimer.Tick += OnStudyTick;
         InitGooglePreviews();
@@ -204,6 +211,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     {
         foreach (var g in _groups) if (g.IsExpanded) _expandedFamilies.Add(g.Name); else _expandedFamilies.Remove(g.Name);
         SaveFamiliesOpen();
+        SavePreviewSettings();
         SaveNavState();
         _exiting = true;
         _engine.Activation.Changed -= OnActivationChanged;
@@ -212,6 +220,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         StopSharing();
         Theme.Changed -= OnThemeChanged;
         _searchTimer.Stop();
+        _historyTimer.Stop();
+        _googleTextTimer.Stop();
         _updateTimer.Stop();
         _lifetime.Cancel();
         Close();
@@ -228,9 +238,15 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         {
             ShowStatus("Reading Windows and Adobe fonts…");
             var (system, adobe) = await Task.Run(_engine.RefreshExternalSources);
+            if (_exiting) return;
             _engine.StartWatchingAdobeFonts();
-            BuildNavigation();
-            ReloadCurrent();
+            // The initial list already reflects the catalog. Keep its selection and scroll position
+            // when the startup scan confirms that nothing has changed.
+            if (system.Changed || adobe.Changed)
+            {
+                BuildNavigation();
+                ReloadCurrent();
+            }
             ShowStatus(_engine.AdobeFonts.IsAvailable
                 ? $"Windows fonts: {system.Total} files. Adobe Fonts: {adobe.Total} synced."
                 : $"Windows fonts: {system.Total} files. Adobe Creative Cloud font sync was not found.");
@@ -273,6 +289,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         _localLibraryIds = libraries.Where(l => l.Kind == LibraryKind.Local).Select(l => l.Id).ToHashSet();
         _libraryKinds = libraries.ToDictionary(l => l.Id, l => l.Kind);
         var counts = _db.GetCounts(managedOnly: false);
+        DisplayCounts(counts);
         var roots = new List<NavNode>
         {
             // Everything WBFonts knows: the libraries and the font services (Windows, Adobe, downloaded Google Fonts).
@@ -290,6 +307,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         if (SimilarSearchesNode() is { } similar) roots.Add(similar);
 
         var local = new NavNode { Key = "h:libraries", Title = "Libraries", Kind = NavKind.Header, AddTip = "New library" };
+        var sets = _db.GetSets().ToLookup(s => (s.LibraryId, s.ParentId));
         foreach (var lib in libraries.Where(l => l.Kind == LibraryKind.Local))
         {
             var node = new NavNode
@@ -298,7 +316,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
                 Query = new FaceQuery { LibraryId = lib.Id, IncludeLinks = true }, CountText = lib.FaceCount.ToString("N0"), IsExpanded = false,
                 AddTip = $"New set inside {lib.Name}", AddOnHover = true,
             };
-            AddSets(node, _db.GetSets(lib.Id), null, lib.Id);
+            AddSets(node, sets, null, lib.Id);
             local.Children.Add(node);
         }
         roots.Add(local);
@@ -350,9 +368,9 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     }
     private bool _rebuildingNav;
 
-    private static void AddSets(NavNode parent, IReadOnlyList<FontSet> sets, long? parentId, long libraryId)
+    private static void AddSets(NavNode parent, ILookup<(long, long?), FontSet> sets, long? parentId, long libraryId)
     {
-        foreach (var set in sets.Where(s => s.ParentId == parentId))
+        foreach (var set in sets[(libraryId, parentId)])
         {
             var node = new NavNode
             {
@@ -380,7 +398,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private void OnNavChanged(object sender, RoutedPropertyChangedEventArgs<object> e)
     {
         if (_rebuildingNav) return; // the sidebar's rows are being replaced; BuildNavigation selects the right one
-        if (e.NewValue is not NavNode node || node.Kind == NavKind.Header || ReferenceEquals(node, _node) && FaceList.ItemsSource is not null) return;
+        if (e.NewValue is not NavNode node || node.Kind == NavKind.Header || ReferenceEquals(node, _node) && _loadVersion > 0) return;
         _node = node;
         SaveSelectedNav(node);
         PruneSimilarSearches(); // one that ran out while it was being looked at goes once you leave it
@@ -451,6 +469,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private void ReloadCurrent()
     {
         if (_node is null) return;
+        _searchTimer.Stop();
         if (_node.Kind == NavKind.GoogleCatalogue) LoadGoogleCatalogue(); else LoadFaces();
     }
 
@@ -491,11 +510,11 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         var selected = FaceList.SelectedItems.Cast<FaceItem>().Select(f => f.Id).ToHashSet();
         // A smart set saved from a search keeps its own words; a search typed while it is open narrows it further.
         var query = node.Query;
-        FaceQuery? narrow = null;
+        string? narrow = null;
         if (text.Length > 0)
         {
             if (string.IsNullOrWhiteSpace(query.Text)) query = query with { Text = text, SearchIn = _searchIn };
-            else narrow = new FaceQuery { Text = text, SearchIn = _searchIn };
+            else narrow = text;
         }
         // A search in "All fonts" also counts Google Fonts families that are not downloaded yet (they are found by name only).
         bool searchEverything = node.Key == "all" && text.Length > 0;
@@ -515,16 +534,10 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             items = await Task.Run(() =>
             {
                 // Google Fonts families that match but are not downloaded yet live only in the catalogue.
-                if (searchGoogle && similarTo is null) googleToDownload = _db.GetGoogleCatalogue(text).Count(g => !g.Installed);
+                if (searchGoogle && similarTo is null) googleToDownload = _db.CountAvailableGoogleFamilies(text);
                 if (similarTo is null)
                 {
-                    IEnumerable<FaceRow> found = _db.GetFaces(query);
-                    if (narrow is not null)
-                    {
-                        var keep = _db.GetFaces(narrow).Select(f => f.Id).ToHashSet();
-                        found = found.Where(f => keep.Contains(f.Id));
-                    }
-                    var list = found.Select(Item).ToList();
+                    var list = _db.GetFaces(query, narrow, searchIn).Select(Item).ToList();
                     if (query.DuplicatesOnly) NoteDuplicates(list, names);
                     return list;
                 }
@@ -543,6 +556,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         if (_exiting || version != _loadVersion) return; // closing, or a newer search has replaced this one
 
         // A ranked "similar fonts" list keeps its order, so it is never grouped.
+        int unfilteredCount = items.Count;
         bool grouped = _groupByFamily && similarTo is null;
         if (similarTo is null)
         {
@@ -570,15 +584,30 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         if (!string.Equals(node.Key, _loadedNodeKey, StringComparison.Ordinal)) { _loadedNodeKey = node.Key; ScrollFaceListToTop(); }
         UpdateFamilySelection();
         ListTitle.Text = similarTo is null ? node.Title : $"Similar to {similarTo.DisplayName}";
-        int families = items.Select(i => i.Family).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+        int families = grouped ? _groups.Count : items.Select(i => i.Family).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+        string familyCount = families == 1 ? "1 family" : $"{families:N0} families";
+        string fontCount = items.Count == 1 ? "1 font" : $"{items.Count:N0} fonts";
         ListSubtitle.Text = similarTo is not null
             ? (text.Length > 0 ? $"{items.Count - 1:N0} of the closest matches match “{text}”, most alike first"
                : items.Count > 1 ? $"The {items.Count - 1:N0} closest matches across every library, most alike first" : "This font has no letters to compare")
-            : (items.Count == 0 ? "" : (grouped ? $"{families:N0} families, {items.Count:N0} fonts" : $"{items.Count:N0} fonts in {families:N0} families")
+            : (items.Count == 0 ? "" : (grouped ? $"{familyCount}, {fontCount}" : $"{fontCount} in {familyCount}")
                                          + (text.Length > 0 ? $" matching \u201c{text}\u201d" + (_searchIn == SearchField.All ? "" : " in " + SearchFields.First(x => x.Field == _searchIn).Label.ToLowerInvariant()) : ""))
               + (googleToDownload > 0 ? (items.Count > 0 ? " · " : "") + GoogleMoreText(googleToDownload) : "");
         ShowEmptyState(items.Count == 0, node, text);
-        if (items.Count == 0 && googleToDownload > 0) { EmptyTitle.Text = "Not downloaded yet"; EmptyBody.Text = GoogleMoreText(googleToDownload) + "."; }
+        if (items.Count == 0 && unfilteredCount > 0)
+        {
+            EmptyTitle.Text = unfilteredCount == 1 ? "1 font hidden by source filters" : $"{unfilteredCount:N0} fonts hidden by source filters";
+            EmptyBody.Text = "Turn on a source above to see its fonts.";
+        }
+        else if (items.Count == 0 && googleToDownload > 0)
+        {
+            ListSubtitle.Text = "";
+            EmptyTitle.Text = googleToDownload == 1 ? "1 match on Google Fonts" : $"{googleToDownload:N0} matches on Google Fonts";
+            EmptyBody.Text = "Preview matching families before downloading them.";
+            BrowseMatches.Visibility = Visibility.Visible;
+        }
+        RestoreRecentSelection(items);
+        RefreshPins();
         UpdateDetails();
         UpdateButtons();
         if (FamilyPage.IsVisible) RefreshFamilyPage(); // shows activation and favourite changes made from the page
@@ -738,8 +767,16 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private static string GoogleMoreText(int count) =>
         $"{count:N0} more Google Fonts {(count == 1 ? "family" : "families")} to download in Browse all families";
 
+    private void OnBrowseMatches(object sender, RoutedEventArgs e)
+    {
+        GoogleInstalledOnly.IsChecked = false;
+        if (GoogleCategory.Items.Count > 0) GoogleCategory.SelectedIndex = 0;
+        SelectNav("google:catalogue");
+    }
+
     private void ShowEmptyState(bool empty, NavNode node, string search)
     {
+        BrowseMatches.Visibility = Visibility.Collapsed;
         EmptyState.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
         if (!empty) return;
         if (search.Length > 0) { EmptyTitle.Text = "No fonts match your search"; EmptyBody.Text = node.Key == "all" ? "Try fewer words." : "Try fewer words, or choose All fonts to search everything."; }
@@ -749,7 +786,12 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             EmptyBody.Text = _engine.AdobeFonts.IsAvailable ? "Fonts you activate in Creative Cloud appear here automatically."
                 : "Fonts synced by Adobe Creative Cloud appear here once Creative Cloud is installed and signed in.";
         }
-        else if (node.LibraryKind == LibraryKind.Google) { EmptyTitle.Text = "No Google Fonts downloaded yet"; EmptyBody.Text = "Open \"Browse all families\" to download any Google Fonts family."; }
+        else if (node.LibraryKind == LibraryKind.Google)
+        {
+            EmptyTitle.Text = "No Google Fonts downloaded yet";
+            EmptyBody.Text = "Preview families and choose which ones to download.";
+            BrowseMatches.Visibility = Visibility.Visible;
+        }
         else if (node.SetId is not null) { EmptyTitle.Text = "This set is empty"; EmptyBody.Text = "Drag fonts onto the set, or right-click fonts and choose Add to set."; }
         else if (node.SmartSetId is not null) { EmptyTitle.Text = "Nothing here right now"; EmptyBody.Text = ""; }
         else { EmptyTitle.Text = "No fonts yet"; EmptyBody.Text = "Drop font files or folders onto this window, or choose Add fonts."; }
@@ -802,7 +844,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
                 _searchIn = field;
                 _db.SetSetting("ui.searchIn", field.ToString());
                 ApplySearchField();
-                if (SearchBox.Text.Trim().Length > 0) ReloadCurrent();
+                if (SearchBox.Text.Trim().Length > 0) { RememberSearch(); ReloadCurrent(); }
                 SearchBox.Focus();
             };
             menu.Items.Add(item);
@@ -812,6 +854,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
     private void OnSearchClear(object sender, RoutedEventArgs e)
     {
+        RememberSearch();
         SearchBox.Clear();
         SearchBox.Focus();
     }
@@ -819,24 +862,41 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private void OnSearchKeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key != Key.Escape || SearchBox.Text.Length == 0) return;
+        RememberSearch();
         SearchBox.Clear();
         e.Handled = true;
     }
 
     private void OnSearchChanged(object sender, TextChangedEventArgs e)
     {
-        SearchHint.Visibility = SearchBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        SearchKeyHint.Visibility = SearchHint.Visibility = SearchBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         SearchClear.Visibility = SearchBox.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         _searchTimer.Stop();
         _searchTimer.Start();
+        _historyTimer.Stop();
+        if (SearchBox.Text.Length > 0) _historyTimer.Start();
+    }
+
+    private void QueuePreviewSetting(string key, string value)
+    {
+        _pendingPreviewSettings[key] = value;
+        _previewSaveTimer.Stop();
+        _previewSaveTimer.Start();
+    }
+
+    private void SavePreviewSettings()
+    {
+        _previewSaveTimer.Stop();
+        foreach (var (key, value) in _pendingPreviewSettings) _db.SetSetting(key, value);
+        _pendingPreviewSettings.Clear();
     }
 
     private void OnPreviewTextChanged(object sender, TextChangedEventArgs e)
     {
         if (!IsInitialized) return;
         PreviewText = PreviewTextBox.Text.Length > 0 ? PreviewTextBox.Text : DefaultPreviewText;
-        _db.SetSetting("ui.previewText", PreviewTextBox.Text);
-        UpdateDetails();
+        if (IsLoaded) QueuePreviewSetting("ui.previewText", PreviewTextBox.Text);
+        DetailPreview.Text = PreviewText;
         _googleTextTimer.Stop();
         _googleTextTimer.Start(); // new Google samples once typing pauses
     }
@@ -847,12 +907,13 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         PreviewSize = Math.Round(e.NewValue);
         SizeText.Text = $"{PreviewSize:0} px";
         if (_specimenList) _specimenSize = PreviewSize; else _listSize = PreviewSize;
-        _db.SetSetting(_specimenList ? "ui.specimenSize" : "ui.previewSize", PreviewSize.ToString(CultureInfo.InvariantCulture));
+        QueuePreviewSetting(_specimenList ? "ui.specimenSize" : "ui.previewSize", PreviewSize.ToString(CultureInfo.InvariantCulture));
     }
 
     private void OnFaceSelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_bulkSelecting) return; // the code selecting many rows at once updates everything when it is done
+        if (FaceList.SelectedItems.Count == 1 && FaceList.SelectedItem is FaceItem viewed) RememberFace(viewed);
         UpdateFamilySelection();
         UpdateDetails();
         UpdateButtons();
@@ -867,8 +928,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         ActivateButton.IsEnabled = anyManaged && sel.Any(f => !f.Row.IsReadOnly && f.Row.Activation != ActivationMode.Temporary);
         ActivatePermanentButton.IsEnabled = anyManaged && sel.Any(f => !f.Row.IsReadOnly && f.Row.Activation != ActivationMode.Permanent);
         // A downloaded Google font can be deactivated, and so deleted, even when it isn't active.
-        var google = sel.Count > 0 ? GoogleLibraryIds() : new HashSet<long>();
-        bool anyGoogle = sel.Any(f => google.Contains(f.Row.LibraryId));
+        bool anyGoogle = sel.Any(f => _libraryKinds.GetValueOrDefault(f.Row.LibraryId) == LibraryKind.Google);
         bool anyAdobe = sel.Any(f => f.Row.Storage == StorageKind.Adobe);
         DeactivateButton.IsEnabled = anyGoogle || anyAdobe || sel.Any(f => !f.Row.IsReadOnly && f.Row.IsActive);
         DeactivateButton.ToolTip = (anyGoogle ? "Deactivate, and delete the downloaded Google Fonts files" : "Deactivate")
@@ -917,9 +977,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             DetailKind.Visibility = Visibility.Visible;
             DetailBody.Visibility = Visibility.Visible;
             var families = sel.Select(f => f.Family).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-            var familyFaces = families.Count == 1 ? FamilyFacesInList(sel[0]) : new List<FaceItem>();
-            bool wholeFamily = sel.Count > 1 && families.Count == 1 && familyFaces.Count == sel.Count;
-            var managed = sel.Where(f => !f.Row.IsReadOnly && !f.Row.Missing).ToList();
+            bool wholeFamily = sel.Count > 1 && families.Count == 1 && FamilyFacesInList(sel[0]).Count == sel.Count;
             int active = sel.Count(f => f.Row.IsActive);
             string Libraries(IEnumerable<FaceItem> faces) => string.Join(", ", faces.Select(f => f.Library).Where(l => l.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase));
 
@@ -945,10 +1003,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             DetailInactiveColumn.Width = new GridLength(sel.Count - active, GridUnitType.Star);
             DetailActiveText.Text = sel.Count == 1 ? (active == 1 ? " Active" : " Not active") : $" {active:N0} active";
 
-            // Temporary, Permanent and Deactivate are on when they would change something.
-            DetailActivate.IsEnabled = managed.Any(f => f.Row.Activation != ActivationMode.Temporary);
-            DetailPermanent.IsEnabled = managed.Any(f => f.Row.Activation != ActivationMode.Permanent);
-            DetailDeactivate.IsEnabled = managed.Any(f => f.Row.IsActive);
+            UpdatePinButton(sel);
             int controlled = sel.Count(f => f.Row.IsReadOnly);
             DetailControlNote.Visibility = controlled > 0 ? Visibility.Visible : Visibility.Collapsed;
             DetailControlNote.Text = sel.All(f => f.Row.Storage == StorageKind.Adobe) ? "Adobe Creative Cloud controls these fonts. Deactivate (Ctrl+K) opens them on fonts.adobe.com, where you switch them off."
@@ -1011,8 +1066,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             }
             DetailFacts.ItemsSource = facts.Where(k => !string.IsNullOrWhiteSpace(k.Value)).ToList();
             // Tags every selected font has; removing one removes it from all of them.
-            var tags = sel.Take(500).Select(f => (IEnumerable<string>)_db.GetTagsForFace(f.Id)).Aggregate((a, b) => a.Intersect(b, StringComparer.OrdinalIgnoreCase)).ToList();
-            DetailTags.ItemsSource = tags;
+            DetailTags.ItemsSource = _db.GetCommonTags(sel.Select(f => f.Id).ToArray());
         }
         finally { _loadingDetails = false; }
     }
@@ -1210,7 +1264,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         if (deleted > 0 && result.Issues.Count == 0)
             ShowStatus((result.FilesChanged > 0 ? $"{result.FilesChanged:N0} font file(s) deactivated. " : "") +
                        $"Deleted {deleted:N0} Google Fonts file(s); download them again from Google Fonts › Browse all families.");
-        if (deleted > 0) { BuildNavigation(); UpdateCounts(); }
+        if (deleted > 0) BuildNavigation();
         AfterChange();
     }
 
@@ -1250,7 +1304,6 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     {
         BuildNavigation();
         LoadFaces();
-        UpdateCounts();
         StudyNewFonts();
     }
 
@@ -1293,9 +1346,10 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     }
     private int _studyReadyTicks;
 
-    private void UpdateCounts()
+    private void UpdateCounts() => DisplayCounts(_db.GetCounts(managedOnly: false));
+
+    private void DisplayCounts((int Faces, int Families, int Files, int Active) c)
     {
-        var c = _db.GetCounts(managedOnly: false);
         CountsText.Text = $"{c.Faces:N0} fonts · {c.Families:N0} families · ";
         ActiveCountText.Text = $"{c.Active:N0} active";
     }
@@ -1758,6 +1812,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private void OnFaceMenuOpened(object sender, RoutedEventArgs e)
     {
         var ids = SelectedIds;
+        PinMenu.IsEnabled = ids.Count > 0;
         AddToSetMenu.Items.Clear();
         foreach (var set in _db.GetSets())
         {
@@ -2097,6 +2152,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
     private async void LoadGoogleCatalogue()
     {
+        int version = ++_loadVersion;
+        RefreshPins();
         FaceList.Visibility = Visibility.Collapsed;
         EmptyState.Visibility = Visibility.Collapsed;
         ViewModeBar.Visibility = Visibility.Collapsed;
@@ -2112,6 +2169,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         {
             ListSubtitle.Text = "Fetching the list of families from Google…";
             int? count = await Run<int?>(() => _engine.GoogleFonts.RefreshCatalogueAsync().GetAwaiter().GetResult(), "Fetching the Google Fonts catalog…");
+            if (_exiting || version != _loadVersion) return;
             if (count is null) { ListSubtitle.Text = "The catalog could not be fetched. Check your connection and press the refresh button."; return; }
             BuildNavigation();
         }
@@ -2120,10 +2178,20 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             GoogleCategory.Items.Add("All categories");
             foreach (string c in _db.GetGoogleCategories()) GoogleCategory.Items.Add(c);
             GoogleCategory.SelectedIndex = 0;
+            return; // SelectionChanged loads the first page.
         }
         string? category = GoogleCategory.SelectedIndex > 0 ? GoogleCategory.SelectedItem as string : null;
         var families = _db.GetGoogleCatalogue(SearchBox.Text, category, GoogleInstalledOnly.IsChecked == true);
         ShowGoogleItems(families.Select(f => new GoogleItem(f)).ToList());
+        if (families.Count == 0)
+        {
+            BrowseMatches.Visibility = Visibility.Collapsed;
+            EmptyState.Visibility = Visibility.Visible;
+            EmptyTitle.Text = "No matching Google Fonts";
+            EmptyBody.Text = category is not null || GoogleInstalledOnly.IsChecked == true
+                ? "Try All categories or turn off Downloaded only."
+                : "Try a shorter family name or clear the search.";
+        }
         ShowGoogleDetails();
         UpdateGoogleButtons();
     }
@@ -2168,7 +2236,6 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         if (failures.Count > 0) Msg.Show(this, string.Join("\n", failures.Take(10)), "Some families could not be downloaded", MessageBoxButton.OK, MessageBoxImage.Information);
         BuildNavigation();
         LoadGoogleCatalogue();
-        UpdateCounts();
         if (activate && result.Ids.Count > 0) ActivateIds(result.Ids, ActivationMode.Temporary);
     }
 
@@ -2183,7 +2250,6 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         ShowStatus($"Removed {families.Count:N0} Google Fonts families.");
         BuildNavigation();
         LoadGoogleCatalogue();
-        UpdateCounts();
     }
 
     private async void OnGoogleRefresh(object sender, RoutedEventArgs e)

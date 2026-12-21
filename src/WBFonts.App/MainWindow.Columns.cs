@@ -459,7 +459,7 @@ public partial class MainWindow
         _googleFamilies = items;
         ShowGoogleRows(popular);
         int downloaded = items.Count(i => i.Family.Installed);
-        ListSubtitle.Text = $"{items.Count:N0} families · {downloaded:N0} downloaded · " +
+        ListSubtitle.Text = $"{items.Count:N0} {(items.Count == 1 ? "family" : "families")} · {downloaded:N0} downloaded · " +
                             (spec is null ? "most popular first" : $"by {ColumnTitle(spec.Header).ToLowerInvariant()}{(_googleSortDescending ? ", reversed" : "")}");
     }
 
@@ -485,14 +485,21 @@ public partial class MainWindow
         SourceFilterBar.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         if (!show) return items;
         var on = SourcesShown(node);
-        var counts = items.GroupBy(i => SourceOf(i.Row)).ToDictionary(g => g.Key, g => g.Count());
+        var counts = new Dictionary<string, int>();
+        var filtered = on.Count == Sources.Length ? null : new List<FaceItem>();
+        foreach (var item in items)
+        {
+            string source = SourceOf(item.Row);
+            counts[source] = counts.GetValueOrDefault(source) + 1;
+            if (filtered is not null && on.Contains(source)) filtered.Add(item);
+        }
         foreach (var (chip, source, label) in new[] { (SourceLibraries, "libraries", "Your libraries"), (SourceWindows, "windows", "Windows"),
                                                     (SourceAdobe, "adobe", "Adobe"), (SourceGoogle, "google", "Google") })
         {
             chip.IsChecked = on.Contains(source);
             chip.Content = $"{label}  {counts.GetValueOrDefault(source):N0}";
         }
-        return on.Count == Sources.Length ? items : items.Where(i => on.Contains(SourceOf(i.Row))).ToList();
+        return filtered ?? items;
     }
 
     private void OnSourceFilterClick(object sender, RoutedEventArgs e)

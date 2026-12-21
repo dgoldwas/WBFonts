@@ -103,6 +103,7 @@ public class SystemFontSwitchTests
         var (t, mine, user) = Setup();
         using var _ = t;
         var db = t.Engine.Database;
+        Assert.False(t.Engine.SystemFonts.Refresh().Changed);
         t.Loader.Add(mine);
 
         var off = t.Engine.SystemSwitch.TurnOff(new[] { mine, user });
@@ -113,7 +114,8 @@ public class SystemFontSwitchTests
         Assert.True(File.Exists(mine));
 
         // The fonts stay in the Windows library, shown as off, and no longer block a managed font of the same name.
-        t.Engine.SystemFonts.Refresh();
+        Assert.True(t.Engine.SystemFonts.Refresh().Changed);
+        Assert.False(t.Engine.SystemFonts.Refresh().Changed);
         var listed = db.GetFaces(new FaceQuery { LibraryKind = LibraryKind.System });
         Assert.Equal(2, listed.Count);
         Assert.All(listed, f => Assert.Equal((ActivationMode.Inactive, SystemFontsSource.TurnedOffState), (f.Activation, f.ExternalState)));

@@ -11,7 +11,7 @@ namespace WBFonts.App;
 public partial class MainWindow
 {
     private List<GoogleItem> _googleFamilies = new();
-    private readonly ObservableCollection<GoogleItem> _googleRows = new();
+    private ObservableCollection<GoogleItem> _googleRows = new();
     private readonly HashSet<string> _googleExpanded = new(StringComparer.OrdinalIgnoreCase);
     private int _googleDetailVersion;
 
@@ -19,15 +19,16 @@ public partial class MainWindow
     private void ShowGoogleRows(IReadOnlyList<GoogleItem> families)
     {
         foreach (var old in _googleRows.Where(r => !r.IsStyle)) old.PropertyChanged -= OnGoogleFamilyChanged;
-        _googleRows.Clear();
+        var rows = new ObservableCollection<GoogleItem>();
         foreach (var family in families)
         {
             family.IsExpanded = _googleExpanded.Contains(family.FamilyName) && family.Family.StyleKeys.Count > 1;
             family.PropertyChanged += OnGoogleFamilyChanged;
-            _googleRows.Add(family);
-            if (family.IsExpanded) foreach (var style in StyleRows(family)) _googleRows.Add(style);
+            rows.Add(family);
+            if (family.IsExpanded) foreach (var style in StyleRows(family)) rows.Add(style);
         }
-        if (!ReferenceEquals(GoogleList.ItemsSource, _googleRows)) GoogleList.ItemsSource = _googleRows;
+        _googleRows = rows;
+        GoogleList.ItemsSource = rows;
     }
 
     private static IEnumerable<GoogleItem> StyleRows(GoogleItem family) => family.Family.StyleKeys.Select(k => new GoogleItem(family.Family, k));
@@ -80,10 +81,14 @@ public partial class MainWindow
         SelectionText.Text = selected.Count == 0 ? "Nothing selected" : $"{selected.Count:N0} selected";
         GoogleDownloadButton.IsEnabled = selected.Any(g => !g.Family.Installed);
         GoogleActivateButton.IsEnabled = selected.Count > 0;
+        bool installed = selected.Count > 0 && selected.All(g => g.Family.Installed);
+        GoogleActivateLabel.Text = installed ? "Activate" : "Download and activate";
+        GoogleActivateButton.ToolTip = installed ? "Activate until you sign out or restart"
+            : "Download and activate until you sign out or restart";
         GoogleRemoveButton.IsEnabled = selected.Any(g => g.Family.Installed);
     }
 
-    /// <summary>The details pane for the selected Google family or style: a sample, what the catalogue says, and download buttons.</summary>
+    /// <summary>The details pane for the selected Google family or style: a sample, what the catalogue says, and styles.</summary>
     private async void ShowGoogleDetails()
     {
         DetailBody.Visibility = Visibility.Collapsed;
@@ -108,7 +113,6 @@ public partial class MainWindow
             GoogleDetailStylesLabel.Visibility = Visibility.Collapsed;
             GoogleDetailGlyphs.FilePath = GoogleDetailPreview.FilePath = "";
             GoogleDetailGlyphs.Text = GoogleDetailPreview.Text = "";
-            GoogleDetailDownload.IsEnabled = GoogleDetailActivate.IsEnabled = true;
             return;
         }
 
@@ -117,9 +121,6 @@ public partial class MainWindow
         DetailKind.Text = item.IsStyle ? "GOOGLE FONTS STYLE" : "GOOGLE FONTS FAMILY";
         DetailTitle.Text = item.IsStyle ? $"{f.Family} {item.Name}" : f.Family;
         DetailStatus.Text = f.Installed ? "Downloaded into the Google Fonts library." : "Not downloaded. The sample comes from Google; nothing is installed.";
-        GoogleDetailDownload.IsEnabled = !f.Installed;
-        GoogleDetailActivate.Content = f.Installed ? "Activate" : "Download and activate";
-        GoogleDetailActivate.IsEnabled = true;
 
         var facts = new List<InfoFact> { new("Category", Dash(f.Category)) };
         if (f.Designers.Length > 0) facts.Add(new InfoFact(f.Designers.Contains(',') ? "Designers" : "Designer", f.Designers));

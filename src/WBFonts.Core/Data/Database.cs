@@ -612,7 +612,9 @@ public sealed partial class Database : IDisposable
         Query($"SELECT {FaceColumns} FROM face f JOIN font_file ff ON ff.id=f.file_id WHERE f.ps_name=@p0 COLLATE NOCASE", MapFace, psName);
 
     /// <summary>Lists faces matching a query, sorted by family, then weight, width and slope.</summary>
-    public IReadOnlyList<FaceRow> GetFaces(FaceQuery q)
+    public IReadOnlyList<FaceRow> GetFaces(FaceQuery q) => GetFaces(q, null, SearchField.All);
+
+    public IReadOnlyList<FaceRow> GetFaces(FaceQuery q, string? additionalText, SearchField additionalField)
     {
         var where = new List<string>();
         var args = new List<object?>();
@@ -650,14 +652,18 @@ public sealed partial class Database : IDisposable
                     SELECT d.ps_name COLLATE NOCASE FROM face d JOIN font_file df ON df.id=d.file_id
                     {(q.ManagedOnly ? "WHERE df.storage IN ('Vault','InPlace')" : "")} GROUP BY d.ps_name COLLATE NOCASE HAVING COUNT(*)>1)
                 """);
-        if (!string.IsNullOrWhiteSpace(q.Text))
+        AddSearch(q.Text, q.SearchIn);
+        AddSearch(additionalText, additionalField);
+
+        void AddSearch(string? text, SearchField field)
         {
-            foreach (string term in q.Text!.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            if (string.IsNullOrWhiteSpace(text)) return;
+            foreach (string term in text.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             {
                 string p = P("%" + EscapeLike(term) + "%");
                 string Like(string column) => $"{column} LIKE {p} ESCAPE '\\'";
                 string tags = $"f.id IN (SELECT ft.face_id FROM face_tag ft JOIN tag t ON t.id=ft.tag_id WHERE {Like("t.name")})";
-                string[] fields = q.SearchIn switch
+                string[] fields = field switch
                 {
                     SearchField.Name => [Like("f.full_name"), Like("f.family"), Like("f.style")],
                     SearchField.PostScriptName => [Like("f.ps_name")],
@@ -695,8 +701,18 @@ public sealed partial class Database : IDisposable
 
     /// <summary>Files WBFonts itself has active, for re-applying at sign-in and for clean-up.</summary>
     public IReadOnlyList<(long Id, string Path, string? Companion, ActivationMode Activation, string? Loaded)> GetManagedActiveFiles() =>
-        Query("SELECT id, path, companion_path, activation, loaded_path FROM font_file WHERE activation IN (1,2)",
+        GetManagedActiveFiles(restoring: false, keepTemporary: false);
+
+    internal IReadOnlyList<(long Id, string Path, string? Companion, ActivationMode Activation, string? Loaded)>
+        GetManagedActiveFiles(bool restoring, bool keepTemporary)
+    {
+        // Skip orphans when loading fonts, but still expire temporary activations at sign-in.
+        string filter = restoring
+            ? " AND (" + (keepTemporary ? "" : "activation=1 OR ") + "EXISTS(SELECT 1 FROM face WHERE file_id=font_file.id))"
+            : "";
+        return Query("SELECT id, path, companion_path, activation, loaded_path FROM font_file WHERE activation IN (1,2)" + filter,
             r => (r.GetInt64(0), r.GetString(1), r.IsDBNull(2) ? null : r.GetString(2), (ActivationMode)r.GetInt32(3), r.IsDBNull(4) ? null : r.GetString(4)));
+    }
 
     /// <summary>
     /// Counts fonts held in the libraries (the default), or with <paramref name="managedOnly"/> false, every font
@@ -707,8 +723,10 @@ public sealed partial class Database : IDisposable
     {
         string managed = managedOnly ? "WHERE ff.storage IN ('Vault','InPlace')" : "";
         return (
-            Scalar<int>($"SELECT COUNT(*) FROM face f JOIN font_file ff ON ff.id=f.file_id {managed}"),
-            Scalar<int>($"SELECT COUNT(DISTINCT f.family COLLATE NOCASE) FROM face f JOIN font_file ff ON ff.id=f.file_id {managed}"),
+            managedOnly ? Scalar<int>($"SELECT COUNT(*) FROM face f JOIN font_file ff ON ff.id=f.file_id {managed}")
+                        : Scalar<int>("SELECT COUNT(*) FROM face"),
+            managedOnly ? Scalar<int>($"SELECT COUNT(DISTINCT f.family COLLATE NOCASE) FROM face f JOIN font_file ff ON ff.id=f.file_id {managed}")
+                        : Scalar<int>("SELECT COUNT(DISTINCT family COLLATE NOCASE) FROM face"),
             Scalar<int>($"SELECT COUNT(*) FROM font_file ff {managed}"),
             Scalar<int>($"SELECT COUNT(*) FROM face f JOIN font_file ff ON ff.id=f.file_id WHERE {(managedOnly ? "ff.activation IN (1,2)" : "ff.activation<>0")}"));
     }
@@ -840,6 +858,18 @@ public sealed partial class Database : IDisposable
     public IReadOnlyList<string> GetTagsForFace(long faceId) => Query(
         "SELECT t.name FROM tag t JOIN face_tag ft ON ft.tag_id=t.id WHERE ft.face_id=@p0 ORDER BY t.name COLLATE NOCASE", r => r.GetString(0), faceId);
 
+    public IReadOnlyList<string> GetCommonTags(IReadOnlyCollection<long> faceIds)
+    {
+        if (faceIds.Count == 0) return Array.Empty<string>();
+        if (faceIds.Count == 1) return GetTagsForFace(faceIds.First());
+        var ids = faceIds.Distinct().ToArray();
+        return Query($"""
+            SELECT t.name FROM face_tag ft JOIN tag t ON t.id=ft.tag_id
+            WHERE ft.face_id IN ({In(ids)}) GROUP BY ft.tag_id HAVING COUNT(*)=@p0
+            ORDER BY t.name COLLATE NOCASE
+            """, r => r.GetString(0), ids.Length);
+    }
+
     public void AddTag(IReadOnlyCollection<long> faceIds, string name)
     {
         name = name.Trim();
@@ -901,20 +931,24 @@ public sealed partial class Database : IDisposable
 
     public int GoogleCatalogueCount() => Scalar<int>("SELECT COUNT(*) FROM google_family");
 
-    /// <summary>Lists catalogue families. A family counts as installed when the Google library holds faces downloaded for it.</summary>
+    // Build the downloaded family lookup once per query, instead of scanning faces for every family.
+    private const string GoogleInstalled = """
+        g.family COLLATE NOCASE IN (SELECT f.source_id FROM face f JOIN library l ON l.id=f.library_id WHERE l.kind='Google')
+        """;
+
+    public int CountAvailableGoogleFamilies(string text) =>
+        Scalar<int>($"SELECT COUNT(*) FROM google_family g WHERE g.family LIKE @p0 ESCAPE '\\' AND NOT ({GoogleInstalled})",
+            "%" + EscapeLike(text.Trim()) + "%");
+
     public IReadOnlyList<GoogleFamily> GetGoogleCatalogue(string? text = null, string? category = null, bool installedOnly = false)
     {
-        const string installed = """
-            EXISTS (SELECT 1 FROM face f JOIN library l ON l.id=f.library_id
-                    WHERE l.kind='Google' AND f.source_id = g.family COLLATE NOCASE)
-            """;
         var where = new List<string>();
         var args = new List<object?>();
         if (!string.IsNullOrWhiteSpace(text)) { args.Add("%" + EscapeLike(text!.Trim()) + "%"); where.Add($"g.family LIKE @p{args.Count - 1} ESCAPE '\\'"); }
         if (!string.IsNullOrWhiteSpace(category)) { args.Add(category); where.Add($"g.category=@p{args.Count - 1} COLLATE NOCASE"); }
-        if (installedOnly) where.Add(installed);
+        if (installedOnly) where.Add(GoogleInstalled);
         return Query($"""
-            SELECT g.family, g.category, g.style_count, g.subsets, g.popularity, g.last_modified, g.is_variable, {installed},
+            SELECT g.family, g.category, g.style_count, g.subsets, g.popularity, g.last_modified, g.is_variable, {GoogleInstalled},
                    g.styles, g.designers, g.axes, g.date_added
             FROM google_family g {(where.Count > 0 ? "WHERE " + string.Join(" AND ", where) : "")}
             ORDER BY g.popularity, g.family COLLATE NOCASE

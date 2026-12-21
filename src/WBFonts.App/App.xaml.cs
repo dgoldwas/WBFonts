@@ -184,7 +184,10 @@ public partial class App : Application
 
         // Windows shutting down, or Setup replacing the program, must really close it rather than hide it in the tray.
         SessionEnding += (_, _) => ExitApplication();
-        _tray = new TrayIcon(ShowWindow, () => _window?.DeactivateAll(), ExitApplication);
+        // A background launch needs its icon immediately. For a visible launch, let WPF
+        // draw the window before initializing Windows Forms and the notification menu.
+        if (background || current is null) EnsureTray();
+        else Dispatcher.InvokeAsync(EnsureTray, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
         var waiter = new Thread(() =>
         {
             while (_showSignal.WaitOne()) Dispatcher.BeginInvoke(ShowWindow);
@@ -237,9 +240,23 @@ public partial class App : Application
         _window.Activate();
     }
 
-    public void SetTrayStatus(string text) => _tray?.SetStatus(text);
+    private void EnsureTray()
+    {
+        if (!Dispatcher.HasShutdownStarted)
+            _tray ??= new TrayIcon(ShowWindow, () => _window?.DeactivateAll(), ExitApplication);
+    }
 
-    public void Notify(string title, string text) => _tray?.Notify(title, text);
+    public void SetTrayStatus(string text)
+    {
+        EnsureTray();
+        _tray?.SetStatus(text);
+    }
+
+    public void Notify(string title, string text)
+    {
+        EnsureTray();
+        _tray?.Notify(title, text);
+    }
 
     public void ExitApplication()
     {

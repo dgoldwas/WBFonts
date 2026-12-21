@@ -32,6 +32,7 @@ public partial class MainWindow
             if (GoogleSampleText == PreviewText) return;
             GoogleSampleText = PreviewText;
             RefreshGooglePreviews();
+            if (GoogleList.IsVisible) ShowGoogleDetails();
         };
         // Old samples go in the background; they come back if they're needed again.
         Task.Run(() => { try { _engine.GooglePreviews.Prune(); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } });

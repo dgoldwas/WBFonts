@@ -158,6 +158,11 @@ public class LibraryTests
         Assert.Equal(alpha[1].Id, Assert.Single(db.GetFaces(db.GetSmartSets().Single(s => s.Name == "Favorites").Query)).Id);
         Assert.Single(db.GetFaces(new FaceQuery { Tag = "Headline" }));
         Assert.Single(db.GetFaces(new FaceQuery { Text = "headline" }));
+        var ids = alpha.Select(f => f.Id).ToArray();
+        Assert.Empty(db.GetCommonTags(ids));
+        db.AddTag(ids, "shared");
+        Assert.Equal("shared", Assert.Single(db.GetCommonTags(ids)));
+        Assert.Empty(db.GetCommonTags(Array.Empty<long>()));
     }
 
     [Fact]
@@ -255,6 +260,24 @@ public class ActivationTests
     }
 
     [Fact]
+    public void Session_restore_reports_missing_and_refused_files_and_keeps_the_rest_active()
+    {
+        var (t, faces) = Setup(("a.ttf", "Alpha", "Version 1.000"), ("b.ttf", "Beta", "Version 1.000"),
+            ("c.ttf", "Gamma", "Version 1.000"));
+        using var _ = t;
+        var activation = t.Engine.Activation;
+        Assert.True(activation.Activate(faces.Select(f => f.Id).ToList(), ActivationMode.Permanent).Succeeded);
+        t.Loader.Loaded.Clear();
+        t.Session.IsMarked = false;
+        File.Delete(faces.Single(f => f.Family == "Alpha").FilePath);
+        t.Loader.Refuse.Add(faces.Single(f => f.Family == "Beta").FilePath);
+        var result = activation.RestoreSession();
+        Assert.Equal(1, result.FilesChanged);
+        Assert.Equal(new[] { ActivationProblem.FileMissing, ActivationProblem.LoadFailed }, result.Issues.Select(i => i.Problem).OrderBy(p => p));
+        Assert.Equal("Gamma", Assert.Single(t.Engine.Database.GetFaces(new FaceQuery { Active = true })).Family);
+    }
+
+    [Fact]
     public void A_new_sign_in_drops_temporary_fonts_and_reloads_permanent_ones()
     {
         var (t, faces) = Setup(("a.ttf", "Alpha", "Version 1.000"), ("b.ttf", "Beta", "Version 1.000"));
@@ -339,6 +362,9 @@ public class SearchFieldTests
         db.SetComment(serif.Id, "for the spring issue");
         db.AddTag(new[] { serif.Id }, "magazine");
 
+        var saved = new FaceQuery { Text = "magazine", SearchIn = SearchField.Tags };
+        Assert.Equal(serif.Id, db.GetFaces(saved, "bold", SearchField.Style).Single().Id);
+        Assert.Empty(db.GetFaces(saved, "bold", SearchField.Family));
         Assert.Equal(2, db.GetFaces(new FaceQuery { Text = "bold" }).Count);
         Assert.Equal("Bold Sans", db.GetFaces(new FaceQuery { Text = "bold", SearchIn = SearchField.Family }).Single().Family);
         Assert.Equal("Quiet Serif", db.GetFaces(new FaceQuery { Text = "bold", SearchIn = SearchField.Style }).Single().Family);

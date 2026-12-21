@@ -221,6 +221,14 @@ The switch above the list chooses how fonts are shown, and WBFonts remembers it:
 
 Specimens have their own size (16 to 144 px, 56 to start) and fold the details panel away to give the samples the room; **Ctrl+I** brings it back, and each view remembers whether it's shown. Lists of similar fonts can be shown as specimens too, most alike first.
 
+### Comparing fonts across libraries
+
+Select up to eight styles and choose **Pin for comparison** in the details panel or the right-click menu. The tray stays below the list as you browse other libraries. Change the preview sentence or size to compare the same text in each font. Click **Compare** to fold the tray away, **×** to unpin one style, or **Clear all** to start over. Download a Google Fonts family before pinning its styles.
+
+### Returning to fonts and searches
+
+Click the history icon at the right of the search box to revisit one of the last eight fonts you selected individually or repeat a recent search in the current view. **Clear history** removes both lists. History and pins stay in memory until you switch databases or quit WBFonts.
+
 ### Activating
 
 | Action | Shortcut | Lasts |
@@ -243,7 +251,7 @@ Windows forgets activated fonts at sign-out. *Keep active* works by turning them
 
 The **Preview** column shows your preview sentence in each family, downloaded or not. A family's sample is fetched only once you stop scrolling with it on screen, so flicking past a thousand families fetches nothing. It is a cut-down copy of the family holding just the letters of your sentence, a few kilobytes, kept in the "Google previews" folder and reused. Change the sentence and the samples for the rows on screen are fetched again once you stop typing. Until a sample arrives, and when you're offline, the row shows the sentence in the interface font. **Settings › Clear previews** deletes them all, and samples older than four months are deleted on their own.
 
-Click the arrow beside a family (or press Right) to list its styles, each previewed in that style. Selecting a family or a style shows its details on the right: a large sample, the designers, its styles, variable axes, languages, popularity, and when Google added and last updated it, with buttons to download it.
+Click the arrow beside a family (or press Right) to list its styles, each previewed in that style. Selecting a family or a style shows its details on the right: a large sample, the designers, its styles, variable axes, languages, popularity, and when Google added and last updated it. Use the toolbar above the list to download or activate the selection.
 
 Downloading a family sends Google its name. A preview sends the family name and the letters of your preview sentence.
 

@@ -93,6 +93,7 @@ public sealed class AdobeFontsSource(Database db, string? syncRoot = null)
         var known = db.GetFiles(StorageKind.Adobe).ToDictionary(f => f.Path, StringComparer.OrdinalIgnoreCase);
         var present = new List<string>();
         int added = 0, unreadable = 0;
+        bool updated = false;
 
         db.InTransaction(() =>
         {
@@ -107,6 +108,7 @@ public sealed class AdobeFontsSource(Database db, string? syncRoot = null)
                     if (known.TryGetValue(path, out var existing))
                     {
                         if (existing.Size == info.Length && existing.Modified == modified) continue;
+                        updated = true;
                         db.RemoveFile(existing.Id);
                     }
                     try
@@ -125,6 +127,6 @@ public sealed class AdobeFontsSource(Database db, string? syncRoot = null)
             }
         });
         int removed = db.RemoveFilesNotIn(StorageKind.Adobe, present);
-        return new SourceRefresh(added, removed, present.Count, unreadable);
+        return new SourceRefresh(added, removed, present.Count, unreadable) { Updated = updated };
     }
 }
