@@ -115,3 +115,6 @@ if ($Release) {
   }
   finally { Remove-Item -LiteralPath $notes -Force -ErrorAction SilentlyContinue }
 }
+
+# Keep only the newest installer on disk.
+& (Join-Path $PSScriptRoot 'prune-installers.ps1') -JustBuilt $setup
