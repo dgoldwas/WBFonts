@@ -72,6 +72,7 @@ public partial class VerifyWindow : Window
         _libraryName = libraryName;
         InitializeComponent();
         WindowFrame.Attach(this, Root, null, MaximizeButton, CloseButton, 52);
+        WindowPlacement.Track(this, "Verify");
         (fontFolder ? ModeFolder : ModeDatabase).IsChecked = true;
         ShowMode();
         Closed += (_, _) => _running?.Cancel();

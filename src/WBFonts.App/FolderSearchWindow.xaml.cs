@@ -189,6 +189,7 @@ public partial class FolderSearchWindow : Window
         _skip = skip;
         InitializeComponent();
         WindowFrame.Attach(this, Root, null, MaximizeButton, CloseButton, 52);
+        WindowPlacement.Track(this, "FolderSearch");
         GroupBox.IsChecked = db.GetSetting(GroupKey) == "1";
         _view = MakeView();
         _drain = new DispatcherTimer(TimeSpan.FromMilliseconds(200), DispatcherPriority.Background, (_, _) => Drain(), Dispatcher) { IsEnabled = false };

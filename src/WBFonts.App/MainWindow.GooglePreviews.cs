@@ -81,8 +81,7 @@ public partial class MainWindow
 
     private void OnClearGooglePreviews()
     {
-        long freed = _engine.GooglePreviews.Clear();
+        _engine.GooglePreviews.Clear(); // Preferences says how much went
         RefreshGooglePreviews();
-        ShowStatus($"Cleared the Google Fonts previews ({freed / 1048576.0:N1} MB). They are fetched again as you scroll.");
     }
 }

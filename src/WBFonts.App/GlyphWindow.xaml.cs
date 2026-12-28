@@ -47,6 +47,7 @@ public partial class GlyphWindow : Window
         _font = font;
         InitializeComponent();
         WindowFrame.Attach(this, Root, null, MaximizeButton, CloseButton, 52);
+        WindowPlacement.Track(this, "Glyphs");
         Title = font.Name + " — glyphs";
         TitleText.Text = font.Name;
         Big.FilePath = font.FilePath; Big.FaceIndex = font.FaceIndex;

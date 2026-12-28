@@ -20,7 +20,7 @@ Matching: exact PostScript name, then the name's letters and digits only, then f
 Regular, Oblique = Italic). Nothing is activated on a looser guess. Among duplicates: already active, then not missing,
 then not Type 1, then newest version, then your own libraries before Windows or Adobe.
 
-Fonts in no library are then looked for in the font folder (`WBFonts.Core.Library.FontFolderLookup`; Settings › Fonts,
+Fonts in no library are then looked for in the font folder (`WBFonts.Core.Library.FontFolderLookup`; Preferences › Fonts,
 on unless turned off, setting `activation.searchFontFolder`). Only files no library holds are read, outside the
 Deleted and `.wbfonts` folders; each is read once and again when its size or time changes, and the folder listing is
 reused for 30 seconds. They are matched as above (PostScript name, then family + style), and only the files of the

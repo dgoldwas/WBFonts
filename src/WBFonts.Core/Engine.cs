@@ -16,7 +16,7 @@ public sealed class Engine : IDisposable
     public string DataFolder { get; }
     /// <summary>The font folder: where fonts copied into WBFonts are kept, with the Deleted folder inside it.</summary>
     public string VaultFolder => Library.VaultRoot;
-    /// <summary>The catalogue setting holding the font folder chosen in Settings; empty or missing means the default beside the catalogue.</summary>
+    /// <summary>The catalogue setting holding the font folder chosen in Preferences; empty or missing means the default beside the catalogue.</summary>
     public const string FontFolderSetting = "storage.fontFolder";
     public Database Database { get; }
     public ActivationService Activation { get; }

@@ -80,7 +80,7 @@ public partial class MainWindow
     private void OnViewFamilyMenu(object sender, RoutedEventArgs e)
     {
         if (FaceList.SelectedItem is FaceItem face) OpenFamily(FamilyFacesInList(face), Selected.Count == 1 ? face : null);
-        else ShowStatus("Select a font to see its family.");
+        else ShowNews("Select a font to see its family.");
     }
 
     private void SelectFaces(IEnumerable<FaceItem> faces, bool keepOthers)
@@ -301,7 +301,7 @@ public partial class MainWindow
         if (CurrentStyle is not { } face || FaceList.ItemsSource is not IEnumerable<FaceItem> items) return;
         // Similar-font search works from the list's selection, so leave the page with just this style selected.
         var row = items.FirstOrDefault(i => i.Id == face.Id);
-        if (row is null) { ShowStatus("This style is not in the list being shown; choose All fonts and try again."); return; }
+        if (row is null) { ShowNews("This style is not in the list being shown; choose All fonts and try again."); return; }
         HideFamilyPage();
         SelectFaces(new[] { row }, keepOthers: false);
         OnFindSimilar(sender, e);

@@ -11,18 +11,18 @@ namespace WBFonts.App;
 /// </summary>
 public static class Theme
 {
-    /// <summary>An accent: its fill in the dark theme, its fill in the light theme, a darker ink for lines and text on light surfaces, and the two halves of its swatch.</summary>
-    public sealed record Tint(string Name, Color Dark, Color LightFill, Color LightInk, Color SwatchDeep, Color SwatchLight);
+    /// <summary>An accent: its fill in the dark theme, its fill in the light theme, and a darker ink for lines and text on light surfaces.</summary>
+    public sealed record Tint(string Name, Color Dark, Color LightFill, Color LightInk);
 
     public static readonly Tint[] Tints =
     [
-        new("Butter", Hex(0xF5C451), Hex(0xF5C451), Hex(0x8F6400), Hex(0x9A6B00), Hex(0xF5C451)),
-        new("Graphite", Hex(0xE6E6E6), Hex(0x2B2B2B), Hex(0x2B2B2B), Hex(0x161616), Hex(0xE6E6E6)),
-        new("Sky", Hex(0x6CB6FF), Hex(0x3B82D9), Hex(0x2F6FC0), Hex(0x1F6FD0), Hex(0x6CB6FF)),
-        new("Mint", Hex(0x7FD1A6), Hex(0x3FA676), Hex(0x2B7F57), Hex(0x1E7F52), Hex(0x7FD1A6)),
-        new("Rose", Hex(0xF29BB0), Hex(0xD9577A), Hex(0xB8405F), Hex(0xC2476A), Hex(0xF29BB0)),
-        new("Violet", Hex(0xB9A4F5), Hex(0x7C62D6), Hex(0x6A4FC8), Hex(0x6A4FD0), Hex(0xB9A4F5)),
-        new("Coral", Hex(0xFF9B7A), Hex(0xE5673F), Hex(0xC2502C), Hex(0xBF4A26), Hex(0xFF9B7A)),
+        new("Butter", Hex(0xF5C451), Hex(0xF5C451), Hex(0x8F6400)),
+        new("Graphite", Hex(0xE6E6E6), Hex(0x2B2B2B), Hex(0x2B2B2B)),
+        new("Sky", Hex(0x6CB6FF), Hex(0x3B82D9), Hex(0x2F6FC0)),
+        new("Mint", Hex(0x7FD1A6), Hex(0x3FA676), Hex(0x2B7F57)),
+        new("Rose", Hex(0xF29BB0), Hex(0xD9577A), Hex(0xB8405F)),
+        new("Violet", Hex(0xB9A4F5), Hex(0x7C62D6), Hex(0x6A4FC8)),
+        new("Coral", Hex(0xFF9B7A), Hex(0xE5673F), Hex(0xC2502C)),
     ];
 
     /// <summary>System follows Windows' app mode.</summary>
@@ -31,6 +31,9 @@ public static class Theme
     public static string Mode { get; private set; } = "Dark";
     public static Tint CurrentTint { get; private set; } = Tints[0];
     public static bool IsDark { get; private set; } = true;
+
+    /// <summary>Whether the brushes exist yet. Until then a themed window has nothing to draw with (very early at startup).</summary>
+    public static bool IsApplied { get; private set; }
 
     public static Color Base { get; private set; }
     public static Color WindowBorder { get; private set; }
@@ -58,6 +61,7 @@ public static class Theme
             };
         }
         Set(Mode == "Dark" || Mode == "System" && SystemPrefersDark(), CurrentTint);
+        IsApplied = true;
         Changed?.Invoke();
     }
 
@@ -100,9 +104,9 @@ public static class Theme
             SetBrush("PanelBrush", Color.FromArgb(14, 255, 255, 255));
             SetBrush("PanelBorderBrush", Color.FromArgb(26, 255, 255, 255));
             Edge(Color.FromArgb(44, 255, 255, 255), Color.FromArgb(22, 255, 255, 255));
-            SetBrush("ControlBrush", Color.FromArgb(16, 255, 255, 255));
-            SetBrush("ControlHoverBrush", Color.FromArgb(30, 255, 255, 255));
-            SetBrush("ControlPressedBrush", Color.FromArgb(56, 0, 0, 0));
+            SetBrush("ControlBrush", Color.FromArgb(18, 255, 255, 255));
+            SetBrush("ControlHoverBrush", Color.FromArgb(31, 255, 255, 255));
+            SetBrush("ControlPressedBrush", Color.FromArgb(13, 255, 255, 255));
             SetBrush("ControlBorderBrush", Color.FromArgb(26, 255, 255, 255));
             SetBrush("SelectedBrush", Color.FromArgb(36, 255, 255, 255));
             SetBrush("HairlineBrush", Color.FromArgb(20, 255, 255, 255));
@@ -130,7 +134,7 @@ public static class Theme
             Edge(Color.FromArgb(255, 255, 255, 255), Color.FromArgb(24, 0, 0, 0));
             SetBrush("ControlBrush", Color.FromArgb(13, 0, 0, 0));
             SetBrush("ControlHoverBrush", Color.FromArgb(23, 0, 0, 0));
-            SetBrush("ControlPressedBrush", Color.FromArgb(36, 0, 0, 0));
+            SetBrush("ControlPressedBrush", Color.FromArgb(8, 0, 0, 0));
             SetBrush("ControlBorderBrush", Color.FromArgb(31, 0, 0, 0));
             SetBrush("SelectedBrush", Colors.White);
             SetBrush("HairlineBrush", Color.FromArgb(22, 0, 0, 0));
@@ -143,8 +147,38 @@ public static class Theme
             SetBrush("MenuBorderBrush", Color.FromRgb(214, 214, 219));
             r["BackdropOpacity"] = 0.16;
         }
+        ControlColors(dark, ink);
         SetBrush("BaseBrush", Base);
         SetBrush("WindowBorderBrush", WindowBorder);
+    }
+
+    /// <summary>What the shared control styles are drawn with (buttons, fields, segments, tabs, dialogs, toasts), with WB Tunes' values.</summary>
+    static void ControlColors(bool dark, Color ink)
+    {
+        // White over the dark theme and black over the light one, at the given strengths.
+        void Tone(string key, byte onDark, byte onLight) =>
+            SetBrush(key, dark ? Color.FromArgb(onDark, 255, 255, 255) : Color.FromArgb(onLight, 0, 0, 0));
+
+        Tone("SubtleBrush", 0x09, 0x08);
+        Tone("DividerBrush", 0x12, 0x12);
+        Tone("BorderHoverBrush", 0x47, 0x4D);
+        Tone("TrackBrush", 0x24, 0x1F);
+        Tone("FieldBorderBrush", 0x17, 0x1F);
+        Tone("SegmentFillBrush", 0x0F, 0x0D);
+        Tone("TabHoverBrush", 0x0F, 0x0D);
+        Tone("TabSelectedBrush", 0x17, 0x12);
+        Tone("MenuHighlightBrush", 0x1C, 0x12);
+        Tone("ToastBorderBrush", 0x24, 0x1F);
+        SetBrush("SegmentSelectedBrush", dark ? Color.FromArgb(0x21, 255, 255, 255) : Colors.White);
+        SetBrush("FieldBrush", dark ? Color.FromArgb(0x0F, 255, 255, 255) : Colors.White);
+        SetBrush("FieldFocusedBrush", dark ? Color.FromArgb(0x17, 255, 255, 255) : Colors.White);
+        SetBrush("SelectionMarkBrush", dark ? ink : Hex(0x1B1B1E));
+        SetBrush("BodyTextBrush", Hex(dark ? 0xD6D6DA : 0x2C2C31));
+        SetBrush("DisabledBrush", Hex(dark ? 0x6F6F77 : 0x9B9BA3));
+        SetBrush("DialogBrush", Hex(dark ? 0x232326 : 0xFBFBFC));
+        SetBrush("ToastBrush", Hex(dark ? 0x343439 : 0xFFFFFF));
+        SetBrush("DangerFillBrush", Hex(0xC4453B));
+        SetBrush("DangerTextBrush", Hex(dark ? 0xFF9F96 : 0xB3261E));
     }
 
     static void SetBrush(string key, Color color)
@@ -176,14 +210,6 @@ public static class Theme
         });
         brush.Freeze();
         Application.Current.Resources["BackdropBrush"] = brush;
-    }
-
-    /// <summary>The two-tone swatch shown for <paramref name="tint"/> in Settings, as in FrameGrabber and RadioStudio.</summary>
-    public static Brush Swatch(Tint tint)
-    {
-        var brush = new LinearGradientBrush([new GradientStop(tint.SwatchDeep, 0.5), new GradientStop(tint.SwatchLight, 0.5)], new Point(0, 0), new Point(1, 1));
-        brush.Freeze();
-        return brush;
     }
 
     /// <summary>Near-black or white, whichever reads better on <paramref name="fill"/>.</summary>

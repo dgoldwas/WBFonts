@@ -20,6 +20,7 @@ public partial class StartWindow : Window
     {
         InitializeComponent();
         WindowFrame.Attach(this, Root, MinimizeButton, null, CloseButton, 44);
+        WindowPlacement.Track(this, "Start");
         var recent = CatalogueRegistry.Recent.Select(p => new RecentCatalogue(CatalogueRegistry.DisplayName(p), p)).ToList();
         // The original database is always offered while it exists, even if it was never opened from a file.
         if (File.Exists(CatalogueRegistry.DefaultCatalogue) && !recent.Any(r => r.Path.Equals(CatalogueRegistry.DefaultCatalogue, StringComparison.OrdinalIgnoreCase)))

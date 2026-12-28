@@ -17,6 +17,7 @@ public partial class MainWindow
 
     private void StartUpdateChecks()
     {
+        if (App.Hosted) return;
         if (UpdateService.TakeLastResult() is { } result && result.StartsWith("failed", StringComparison.OrdinalIgnoreCase))
             ShowStatus($"The last update didn't install ({result["failed: ".Length..]}). WBFonts will offer it again.");
         _updateTimer.Tick += async (_, _) => await CheckForUpdateQuietlyAsync();
@@ -64,7 +65,7 @@ public partial class MainWindow
     // Help > Check for Updates: asks GitHub now and says what it found, offering to install a newer release.
     private async void OnCheckForUpdates(object sender, RoutedEventArgs e)
     {
-        if (_updateDownloading) { Msg.Show(this, "WBFonts is already downloading an update.", "Check for Updates"); return; }
+        if (_updateDownloading) { ShowNews("WBFonts is already downloading an update."); return; }
         if (_pendingUpdateSetup is not null) { ConfirmInstallUpdate(); return; }
         CheckForUpdatesMenu.IsEnabled = false;
         try
@@ -114,7 +115,7 @@ public partial class MainWindow
 
     private void ConfirmInstallUpdate()
     {
-        if (_busy) { Msg.Show(this, "Wait for the current operation to finish before updating WBFonts.", "WBFonts update"); return; }
+        if (_busy) { ShowNews("Wait for the current operation to finish before updating WBFonts."); return; }
         int choice = Dialogs.Choose(this, "Update ready",
             $"WBFonts {_pendingUpdateVersion} is ready to install.\n\nWBFonts will close, Windows will ask for permission to install, and WBFonts will open again. " +
             "Fonts you have activated stay active.", "Install and reopen", "Later");

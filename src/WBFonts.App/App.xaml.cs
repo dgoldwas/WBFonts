@@ -12,6 +12,12 @@ public partial class App : Application
     private TrayIcon? _tray;
     private MainWindow? _window;
 
+    /// <summary>
+    /// True when a test or the screenshot tool hosts these windows rather than WBFonts.exe itself. Then WBFonts never starts up
+    /// by itself (which would open the real library), checks for updates or offers the Adobe plug-ins.
+    /// </summary>
+    public static readonly bool Hosted = System.Reflection.Assembly.GetEntryAssembly() != typeof(App).Assembly;
+
     /// <summary>The open library database's engine; null while none is open.</summary>
     public Engine? Engine { get; private set; }
     private StartWindow? _start;
@@ -53,7 +59,7 @@ public partial class App : Application
         Engine = next;
         CatalogueRegistry.SetCurrent(path);
         Engine.EnsureDefaultLibrary();
-        Theme.Apply(Engine.Database.GetSetting(SettingsWindow.ThemeKey), Engine.Database.GetSetting(SettingsWindow.AccentKey));
+        Theme.Apply(Engine.Database.GetSetting(PreferencesWindow.ThemeKey), Engine.Database.GetSetting(PreferencesWindow.AccentKey));
         // Fonts that should be active are loaded again here: once per sign-in, or when this database was closed earlier.
         var restored = Engine.Activation.RestoreSession();
         // Google Fonts downloads used to live in the font folder; they are this PC's own, so they move out beside the database.
@@ -139,6 +145,7 @@ public partial class App : Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
+        if (Hosted) return;
         base.OnStartup(e);
         bool background = e.Args.Contains("--background", StringComparer.OrdinalIgnoreCase);
 

@@ -23,9 +23,8 @@
           <Path Data="M0,0 L10,10 M10,0 L0,10" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1" />
         </Button>
       </StackPanel>
-      <Border DockPanel.Dock="Right" Style="{StaticResource SegmentGroup}" VerticalAlignment="Center" Margin="0,0,14,0" shell:WindowChrome.IsHitTestVisibleInChrome="True">
-        <ComboBox x:Name="BlockPicker" Width="230" SelectionChanged="OnBlockChanged" AutomationProperties.Name="Jump to block" />
-      </Border>
+      <ComboBox x:Name="BlockPicker" DockPanel.Dock="Right" Width="230" VerticalAlignment="Center" Margin="0,0,14,0" SelectionChanged="OnBlockChanged"
+                shell:WindowChrome.IsHitTestVisibleInChrome="True" AutomationProperties.Name="Jump to block" />
       <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="22,0,0,0">
         <TextBlock x:Name="TitleText" FontSize="17" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
         <TextBlock x:Name="CountText" Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="12,0,0,2" VerticalAlignment="Bottom" />
@@ -57,7 +56,7 @@
                 <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
                   <DataTemplate>
-                    <Button Width="64" Height="74" Padding="0" Margin="2" Background="Transparent" BorderBrush="{DynamicResource HairlineBrush}" Click="OnCellClick"
+                    <Button Width="64" Height="74" Padding="0" Margin="2" Background="Transparent" BorderBrush="{DynamicResource HairlineBrush}" BorderThickness="1" Click="OnCellClick"
                             Tag="{Binding}" ToolTip="{Binding Hex}" AutomationProperties.Name="{Binding Hex}">
                       <Grid Width="60" Height="70">
                         <local:FontPreview FilePath="{Binding Font.FilePath}" FaceIndex="{Binding Font.FaceIndex}" Text="{Binding Text}" Size="30"

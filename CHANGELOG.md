@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Windows open where you left them.** The main window, Preferences, Help, Search folder for fonts, the glyph and verify windows and the start window each remember their place, size and whether they were maximized, on the same monitor. If that monitor is gone, the window moves onto one you have.
+
+### Changed
+
+- **Settings is now Preferences**, opened with **Edit › Preferences…** or **Ctrl+,**. Its pages are down the left side, and **OK** saves your changes while **Cancel** puts everything back, including the theme and accent you were trying out. Moving the font folder, **Sync now** and **Clear previews** still happen as soon as you choose them.
+- **Buttons, fields, dropdowns, check boxes, dialogs and tooltips match WB Tunes** and the other Warm Butter apps. Buttons that delete something are red.
+- **News appears in a small note at the bottom right** instead of the status bar, and goes away by itself. When something couldn't be done for some fonts, the note lists them and stays until you close it. The status bar still shows work in progress and how things stand.
+
 ## 2026.12.21.1 — 2026-12-21
 
 ### Added

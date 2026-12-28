@@ -33,7 +33,7 @@ public partial class MainWindow
             fonts + (app.Length > 0 ? $" — from your WBFonts libraries, for {app}." : " — from your WBFonts libraries.")
             + added
             // They are activated Permanent, which needs WBFonts running at sign-in to survive a restart.
-            + (Shell.StartsAtSignIn ? "" : " Turn on Start at sign-in in WBFonts' settings to keep them after a restart."));
+            + (Shell.StartsAtSignIn ? "" : " Turn on Start WBFonts when I sign in in WBFonts' Preferences to keep them after a restart."));
         AfterChange();
     }
 
@@ -43,8 +43,8 @@ public partial class MainWindow
 
     /// <summary>
     /// After you activate fonts here, checks whether another program has a different file loaded under the same names
-    /// (as Monotype Connect's FMCore.exe did with old Type 1 copies), since apps may then use that one. Says so in the
-    /// status bar, and in a dialog the first time for each font while WBFonts runs. A plug-in's own activations are
+    /// (as Monotype Connect's FMCore.exe did with old Type 1 copies), since apps may then use that one. Says so in a
+    /// dialog the first time for each font while WBFonts runs, and briefly after that. A plug-in's own activations are
     /// reported in its panel instead.
     /// </summary>
     private void OnFilesSwitched(WBFonts.Core.Activation.FilesSwitched switched)
@@ -66,9 +66,12 @@ public partial class MainWindow
         if (_exiting) return;
         string Line((WBFonts.Core.Data.FaceRow Face, WBFonts.Core.Activation.FontConflict? Conflict) x) =>
             x.Conflict!.Describe(x.Face.PostScriptName.Length > 0 ? x.Face.PostScriptName : x.Face.FullName);
-        ShowStatus(Line(found[0]) + (found.Count > 1 ? $" (and {found.Count - 1} more)." : "."));
         var fresh = found.Where(x => _conflictsShown.Add(x.Face.Id)).ToList();
-        if (fresh.Count == 0) return;
+        if (fresh.Count == 0)
+        {
+            ShowNews(Line(found[0]) + (found.Count > 1 ? $" (and {found.Count - 1} more)." : "."));
+            return;
+        }
         Msg.Show(this,
             string.Join("\n\n", fresh.Take(6).Select(x => "• " + Line(x) + ".")) +
             (fresh.Count > 6 ? $"\n\n…and {fresh.Count - 6} more." : "") +
@@ -80,6 +83,7 @@ public partial class MainWindow
 
     private void StartAdobePluginOffer()
     {
+        if (App.Hosted) return;
         // ContentRendered comes when the window is first shown, so a sign-in start in the notification area waits until
         // the window is opened. After an update, Setup reopens WBFonts with its window showing.
         ContentRendered += async (_, _) =>
@@ -139,7 +143,7 @@ public partial class MainWindow
         string? folder = null;
         foreach (var host in hosts)
         {
-            ShowStatus($"Installing the {AdobePlugins.DisplayName(host)} plug-in…");
+            ShowProgress($"Installing the {AdobePlugins.DisplayName(host)} plug-in…");
             try
             {
                 var result = await AdobePlugins.InstallAsync(host, output, Engine.DefaultDataFolder);
@@ -152,12 +156,12 @@ public partial class MainWindow
             }
         }
         if (_exiting) return;
-        ShowStatus(lines.Count > 0 ? lines[^1] : "");
+        EndProgress();
         if (folder is not null)
         {
             if (Dialogs.Choose(this, "Adobe plug-ins", string.Join("\n\n", lines) + "\n\nThe .ccx files are in " + folder + ".", "Show the files") == 0)
                 System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"\"{folder}\"") { UseShellExecute = true });
         }
-        else Msg.Show(this, string.Join("\n\n", lines), "Adobe plug-ins");
+        else ShowNews(string.Join("\n\n", lines), "Adobe plug-ins");
     }
 }

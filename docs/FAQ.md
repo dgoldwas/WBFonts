@@ -22,7 +22,7 @@ Drop font files or folders anywhere on the window, or use **File › Add fonts�
 
 ### Does WBFonts copy my fonts, or use them where they are?
 
-By default each font is copied into the font folder, so it keeps working if the original is moved or deleted. Turn that off in **Edit › Settings** to have WBFonts point at fonts where they already are. Either way, a font already in the library isn't added twice, even under another file name.
+By default each font is copied into the font folder, so it keeps working if the original is moved or deleted. Turn that off in **Edit › Preferences** to have WBFonts point at fonts where they already are. Either way, a font already in the library isn't added twice, even under another file name.
 
 ### I'm moving from Monotype Connect, Extensis Connect Fonts or Suitcase Fusion. What comes across?
 
@@ -42,7 +42,7 @@ No. Previews, the glyph browser, family pages and Find similar fonts all draw st
 
 ### My kept-active fonts didn't come back after a restart.
 
-Windows forgets every activated font when you sign out; WBFonts switches the kept-active ones back on when it starts. Turn on **Start WBFonts when I sign in** in **Edit › Settings** so that happens without opening it yourself.
+Windows forgets every activated font when you sign out; WBFonts switches the kept-active ones back on when it starts. Turn on **Start WBFonts when I sign in** in **Edit › Preferences** so that happens without opening it yourself.
 
 ### A font won't activate because it "conflicts". Why?
 
@@ -78,7 +78,7 @@ Some. Right-click fonts under **Windows Fonts** and choose **Turn off in Windows
 
 ### Where are my fonts and my library kept?
 
-The library database is `%LOCALAPPDATA%\WBFonts\wbfonts.db`, and fonts copied into WBFonts go in the font folder, which you can move in **Edit › Settings › Font folder**. **Help › Open data folder** and **Library › Open font folder** open them in Explorer. The README's [Where things live](../README.md#where-things-live) lists everything.
+The library database is `%LOCALAPPDATA%\WBFonts\wbfonts.db`, and fonts copied into WBFonts go in the font folder, which you can move in **Edit › Preferences › Font folder**. **Help › Open data folder** and **Library › Open font folder** open them in Explorer. The README's [Where things live](../README.md#where-things-live) lists everything.
 
 ### I deleted or removed a font by mistake.
 
@@ -96,7 +96,7 @@ Uninstalling removes the program and its start-at-sign-in entry. Your library da
 
 ### Can I use the same library on two computers?
 
-Yes, if a sync program (FreeFileSync, a NAS client, Dropbox) mirrors the font folder between them. Tick **Share this library with my other computers** in **Edit › Settings › Font folder**. Libraries, sets, tags, favorites and notes then stay in step; what's active stays each computer's own. See [Two computers, one library](../README.md#two-computers-one-library).
+Yes, if a sync program (FreeFileSync, a NAS client, Dropbox) mirrors the font folder between them. Tick **Share this library with my other computers** in **Edit › Preferences › Font folder**. Libraries, sets, tags, favorites and notes then stay in step; what's active stays each computer's own. See [Two computers, one library](../README.md#two-computers-one-library).
 
 ### Does WBFonts change my font files?
 

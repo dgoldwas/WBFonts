@@ -76,9 +76,9 @@ public partial class MainWindow
             {
                 _engine.Sharing.ApproveRemovals(notice);
                 _engine.RequestSync();
-                ShowStatus("Removing them here…");
+                ShowNews("Removing them here…");
             }
-            else ShowStatus("Removals from another computer are on hold.");
+            else ShowNews("Removals from another computer are on hold.");
         }
         finally { _askingAboutRemovals = false; }
         if (_removalsWaiting is not null) AskAboutRemovals(); // asked again, with a new count, while the dialog was open
@@ -92,7 +92,7 @@ public partial class MainWindow
 
     private bool ConfirmRemovals(RemovalNotice notice)
     {
-        return Dialogs.Choose(this, "Shared library",
+        return Dialogs.ChooseDanger(this, "Shared library",
             $"{RemovalWho(notice)} removed {RemovalWhat(notice)} from the shared library.\n\nRemove them from this PC's library too? Only WBFonts' list changes here; " +
             "the font files are left for your sync program to deal with.\n\nIf this looks wrong, choose Not now: nothing is removed here, " +
             "and WBFonts asks again when that computer's library next changes.", "Remove them here", "Not now") == 0;
@@ -101,7 +101,7 @@ public partial class MainWindow
     private void OnLibrarySynced(SyncReport report) => Dispatcher.BeginInvoke(() =>
     {
         if (_exiting) return;
-        if (!_busy) Progress.Visibility = Visibility.Collapsed;
+        if (!_busy) { Progress.Visibility = Visibility.Collapsed; EndProgress(); }
         if (report.CatalogueChanged) AfterChange();
         if (report.CatalogueChanged || report.HeardFrom.Count > 0) ShowStatus(report.Describe() + NewFilesNote(report));
         else if (report.NewFiles > 0 && report.NewFiles != _newFilesShown) ShowStatus(NewFilesNote(report).Trim());
@@ -122,14 +122,14 @@ public partial class MainWindow
         Dispatcher.BeginInvoke(() =>
         {
             if (_exiting || _busy) return;
-            ShowStatus(p.Total > 0 ? $"Reading the font folder: {p.Done:N0} of {p.Total:N0} — {Path.GetFileName(p.CurrentFile)}"
+            ShowProgress(p.Total > 0 ? $"Reading the font folder: {p.Done:N0} of {p.Total:N0} — {Path.GetFileName(p.CurrentFile)}"
                 : $"Adding fonts from the shared library: {p.Done:N0} — {Path.GetFileName(p.CurrentFile)}");
         });
     }
 
     /// <summary>
     /// When the font folder holds a library another of the user's computers shares, and this one isn't sharing yet, offers to
-    /// join. Asked once for each font folder; Settings turns sharing on or off at any time.
+    /// join. Asked once for each font folder; Preferences turns sharing on or off at any time.
     /// </summary>
     private void OfferSharing()
     {
@@ -156,12 +156,12 @@ public partial class MainWindow
         _engine.SetSharing(on);
         if (on)
         {
-            ShowStatus("Sharing this library through the font folder; reading it now…");
+            ShowNews("Sharing this library through the font folder; reading it now…");
             _engine.StartSharing();
         }
         else
         {
-            ShowStatus("This library is no longer shared. Fonts active from the font folder stay active until you switch them off.");
+            ShowNews("This library is no longer shared. Fonts active from the font folder stay active until you switch them off.");
         }
     }
 
@@ -171,7 +171,6 @@ public partial class MainWindow
         var report = await Run<SyncReport?>(() => _engine.SyncNow(), "Syncing the shared library…");
         if (report is null) return null;
         if (report.CatalogueChanged) AfterChange();
-        ShowStatus(report.Describe() + NewFilesNote(report));
         return report;
     }
 
@@ -179,10 +178,10 @@ public partial class MainWindow
     {
         if (!_engine.Sharing.Enabled)
         {
-            Msg.Show(this, "This library isn't shared. Turn on \"Share this library with my other computers\" in Edit › Settings first.", "Shared library");
+            ShowNews("This library isn't shared. Turn on \"Share this library with my other computers\" in Edit › Preferences first.");
             return;
         }
-        await SyncNowAsync();
+        if (await SyncNowAsync() is { } report) ShowNews(report.Describe() + NewFilesNote(report));
     }
 
     /// <summary>Opens Search folder for fonts on the font folder, where fonts that aren't in a library yet are marked New.</summary>

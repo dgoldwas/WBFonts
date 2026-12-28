@@ -46,11 +46,11 @@
         <Button x:Name="ScanButton" DockPanel.Dock="Right" Style="{StaticResource PrimaryButton}" Height="32" Padding="16,0" Margin="8,0,0,0" Click="OnScan"
                 Content="Scan" ToolTip="Read every font file in the folder and its subfolders" />
         <Button DockPanel.Dock="Right" Height="32" Padding="14,0" Margin="8,0,0,0" Click="OnChooseFolder" Content="Choose folder…" />
-        <Border Style="{StaticResource SegmentGroup}" Padding="0">
+        <Border Style="{StaticResource FieldShell}">
           <DockPanel>
             <TextBlock DockPanel.Dock="Left" FontFamily="{StaticResource Icons}" Text="&#xE8B7;" Foreground="{DynamicResource MutedBrush}" Margin="11,0,6,0" VerticalAlignment="Center" />
             <Grid>
-              <TextBox x:Name="FolderBox" Background="Transparent" BorderThickness="0" Padding="0" Height="32" KeyDown="OnFolderKeyDown"
+              <TextBox x:Name="FolderBox" Style="{StaticResource BareTextBox}" Height="30" KeyDown="OnFolderKeyDown"
                        AutomationProperties.Name="Folder to search" ToolTip="The folder to search, with its subfolders; press Enter to scan" />
               <TextBlock x:Name="FolderHint" Text="Choose a folder, such as your font archive" Foreground="{DynamicResource FaintBrush}" Margin="3,0,0,0"
                          VerticalAlignment="Center" IsHitTestVisible="False" />
@@ -64,15 +64,15 @@
         <CheckBox x:Name="GroupBox" DockPanel.Dock="Right" Content="Group by family" VerticalAlignment="Center" Margin="14,0,0,0"
                   Checked="OnGroupChanged" Unchecked="OnGroupChanged"
                   ToolTip="One row per family in each folder; the same family in two folders shows twice" />
-        <Border Style="{StaticResource SegmentGroup}" Padding="0">
+        <Border Style="{StaticResource SearchField}">
           <DockPanel>
             <TextBlock DockPanel.Dock="Left" FontFamily="{StaticResource Icons}" Text="&#xE721;" Foreground="{DynamicResource MutedBrush}" Margin="11,0,6,0" VerticalAlignment="Center" />
-            <Button x:Name="FilterClear" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Margin="0,0,2,0" VerticalAlignment="Center" Visibility="Collapsed"
+            <Button x:Name="FilterClear" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Width="28" Height="28" Margin="0,0,2,0" VerticalAlignment="Center" Visibility="Collapsed"
                     Click="OnFilterClear" ToolTip="Clear (Esc)" AutomationProperties.Name="Clear search">
               <TextBlock FontFamily="{StaticResource Icons}" FontSize="10" Text="&#xE711;" />
             </Button>
             <Grid>
-              <TextBox x:Name="FilterBox" Background="Transparent" BorderThickness="0" Padding="0" Height="32" TextChanged="OnFilterTextChanged" KeyDown="OnFilterKeyDown"
+              <TextBox x:Name="FilterBox" Style="{StaticResource BareTextBox}" Height="30" TextChanged="OnFilterTextChanged" KeyDown="OnFilterKeyDown"
                        AutomationProperties.Name="Search the fonts found" ToolTip="Matches family, style, PostScript name, foundry and file path; separate words to match all of them" />
               <TextBlock x:Name="FilterHint" Text="Search the fonts found: family, style, PostScript name, foundry or file" Foreground="{DynamicResource FaintBrush}"
                          Margin="3,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" IsHitTestVisible="False" />

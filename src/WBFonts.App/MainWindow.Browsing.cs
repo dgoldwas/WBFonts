@@ -38,7 +38,7 @@ public partial class MainWindow
         {
             if (_pins.Count + additions.Count > PinLimit)
             {
-                ShowStatus($"Compare up to {PinLimit} fonts. Select fewer styles or unpin a font first.");
+                ShowNews($"Compare up to {PinLimit} fonts. Select fewer styles or unpin a font first.");
                 return;
             }
             _pins.AddRange(additions.Select(f => new FaceItem(f.Row, f.Library)));
@@ -175,7 +175,7 @@ public partial class MainWindow
         var face = items.FirstOrDefault(f => SameFace(target.Face, f.Row));
         if (face is null)
         {
-            ShowStatus("This font is no longer in this view. Check the library and source filters.");
+            ShowNews("This font is no longer in this view. Check the library and source filters.");
             return;
         }
         if (face.Group is { } group) group.IsExpanded = true;

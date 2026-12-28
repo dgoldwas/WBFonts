@@ -9,6 +9,7 @@ using WBFonts.App;
 using WBFonts.Core;
 using WBFonts.Core.Activation;
 using WBFonts.Core.Data;
+using WBFonts.Core.Sources;
 
 namespace WBFonts.Screenshots;
 
@@ -22,7 +23,11 @@ namespace WBFonts.Screenshots;
 ///   Screenshots correct-dialog DATAFOLDER OUTFOLDER  render the Correct details dialog
 ///   Screenshots google-previews DATAFOLDER OUTFOLDER  try the Google Fonts previews and the scroll bar
 ///   Screenshots duplicates DATAFOLDER OUTFOLDER  Duplicates, with a second copy of one family in another library
-///   Screenshots settings DATAFOLDER OUTFOLDER  Settings on each of its tabs
+///   Screenshots settings DATAFOLDER OUTFOLDER  Preferences on each of its tabs
+///   Screenshots ui DATAFOLDER OUTFOLDER  the shared UI standard: Preferences, the main window, dialogs and toasts, isolated
+///
+/// Add --isolated to build-demo to keep it, like ui, away from this PC's own fonts: nothing is activated or registered with
+/// Windows, and Windows Fonts and Adobe Fonts are not read.
 ///   Screenshots verify DATAFOLDER OUTFOLDER  Verify database and Verify font folder, as found
 ///   Screenshots nav-state DATAFOLDER OUTFOLDER  folds sidebar rows, refreshes and reopens, and says what stayed folded
 ///   Screenshots undo DATAFOLDER OUTFOLDER  Del, Shift+Del and Ctrl+Z on a few fonts (use a copy of the demo: it changes the library)
@@ -39,12 +44,12 @@ public static class Program
         if (args.Length < 2) { Console.Error.WriteLine("Screenshots build-demo DATAFOLDER | shoot DATAFOLDER OUTFOLDER"); return 2; }
         string data = Path.GetFullPath(args[1]);
         Environment.SetEnvironmentVariable("WBFONTS_DATA", data);
-        if (args[0] == "build-demo") return BuildDemo(data).GetAwaiter().GetResult();
+        if (args[0] == "build-demo") return BuildDemo(data, args.Contains("--isolated")).GetAwaiter().GetResult();
         bool folderSearch = args[0] == "folder-search" && args.Length >= 4;
         bool correct = args[0] == "correct-dialog", google = args[0] == "google-previews", duplicates = args[0] == "duplicates", similar = args[0] == "similar";
         bool specimens = args[0] == "specimens";
-        bool sharing = args[0] == "sharing", settingsTabs = args[0] == "settings", undo = args[0] == "undo", verify = args[0] == "verify", navState = args[0] == "nav-state", help = args[0] == "help";
-        if (args[0] != "shoot" && !specimens && !folderSearch && !correct && !google && !duplicates && !similar && !sharing && !settingsTabs && !undo && !verify && !navState && !help || args.Length < 3) return 2;
+        bool sharing = args[0] == "sharing", settingsTabs = args[0] == "settings", undo = args[0] == "undo", verify = args[0] == "verify", navState = args[0] == "nav-state", help = args[0] == "help", ui = args[0] == "ui";
+        if (args[0] != "shoot" && !specimens && !folderSearch && !correct && !google && !duplicates && !similar && !sharing && !settingsTabs && !undo && !verify && !navState && !help && !ui || args.Length < 3) return 2;
 
         string output = Path.GetFullPath(args[2]);
         Directory.CreateDirectory(output);
@@ -76,6 +81,7 @@ public static class Program
                 else if (verify) await ShootVerify(app, output);
                 else if (navState) await TryNavState(app);
                 else if (help) await ShootHelp(app, output);
+                else if (ui) await ShootUi(data, output);
                 else if (specimens) await ShootSpecimens(app, data, output);
                 else await Shoot(app, data, output);
             }
@@ -115,11 +121,11 @@ public static class Program
         ("Display & Script", "Handwritten", null, ["Caveat", "Pacifico"]),
     };
 
-    static async Task<int> BuildDemo(string data)
+    static async Task<int> BuildDemo(string data, bool isolated)
     {
         if (File.Exists(Path.Combine(data, CatalogueRegistry.DefaultFileName))) { Console.Error.WriteLine($"{data} already has a library database."); return 1; }
         string stage = Path.Combine(Path.GetTempPath(), "WBFonts-demo-stage");
-        using (var staging = new Engine(dataFolder: stage))
+        using (var staging = isolated ? IsolatedEngine(stage) : new Engine(dataFolder: stage))
         {
             var have = staging.Database.GetFaces(new FaceQuery { LibraryKind = LibraryKind.Google }).Select(f => f.Family).ToHashSet(StringComparer.OrdinalIgnoreCase);
             foreach (var family in DemoLibraries.SelectMany(l => l.Families).Where(f => !have.Contains(f)))
@@ -129,7 +135,7 @@ public static class Program
             }
         }
 
-        using var engine = new Engine(dataFolder: data);
+        using var engine = isolated ? IsolatedEngine(data) : new Engine(dataFolder: data);
         var db = engine.Database;
         var libraries = new Dictionary<string, long>();
         foreach (var (name, families) in DemoLibraries)
@@ -163,7 +169,7 @@ public static class Program
         db.AddTag(all.Where(f => f.Family is "Crimson Pro" or "Instrument Serif" or "Playfair Display" or "Gloock").Select(f => f.Id).ToList(), "magazine");
         if (all.FirstOrDefault(f => f.Family == "Crimson Pro" && f.Style == "Regular") is { } crimson)
             db.SetComment(crimson.Id, "Body text for the spring issue. Pair with Instrument Serif for headlines and captions.");
-        engine.RefreshExternalSources();
+        if (!isolated) engine.RefreshExternalSources();
         Console.WriteLine($"Demo library ready in {data}");
         return 0;
     }
@@ -174,8 +180,8 @@ public static class Program
     {
         string catalogue = Path.Combine(data, CatalogueRegistry.DefaultFileName);
         var db0 = new Engine(dataFolder: data);
-        db0.Database.SetSetting(SettingsWindow.ThemeKey, "Dark");
-        db0.Database.SetSetting(SettingsWindow.AccentKey, "Butter");
+        db0.Database.SetSetting(PreferencesWindow.ThemeKey, "Dark");
+        db0.Database.SetSetting(PreferencesWindow.AccentKey, "Butter");
         db0.Database.SetSetting("ui.groupByFamily", "0");
         db0.Database.SetSetting("ui.viewMode", "fonts");
         db0.Database.SetSetting("ui.previewSize", "30");
@@ -256,16 +262,17 @@ public static class Program
         SelectNav(w, "Editorial");
         await Wait(1500);
         var garamond = SelectFace(w, f => f.Family == "EB Garamond" && f.Style == "Italic");
-        var glyphs = new GlyphWindow(garamond) { Owner = w, Width = 1000, Height = 720 };
+        var glyphs = new GlyphWindow(garamond) { Owner = w };
         glyphs.Show();
+        glyphs.Width = 1000; glyphs.Height = 720;
         await Wait(1500);
         var rows = (List<GlyphCell[]>)Get(glyphs, "_rows")!;
         if (rows.SelectMany(r => r).FirstOrDefault(c => c.Code == '&') is { } amp) Call(glyphs, "Select", amp);
         await Save(glyphs, output, "glyphs.png");
         glyphs.Close();
 
-        // 8. Settings.
-        var settings = new SettingsWindow(db, app.Engine!.VaultFolder) { Owner = w };
+        // 8. Preferences.
+        var settings = new PreferencesWindow(db, app.Engine!.VaultFolder) { Owner = w };
         settings.Show();
         await Save(settings, output, "settings.png");
         settings.Close();
@@ -277,8 +284,8 @@ public static class Program
     static async Task ShootSpecimens(App.App app, string data, string output)
     {
         var db0 = new Engine(dataFolder: data);
-        db0.Database.SetSetting(SettingsWindow.ThemeKey, "Dark");
-        db0.Database.SetSetting(SettingsWindow.AccentKey, "Butter");
+        db0.Database.SetSetting(PreferencesWindow.ThemeKey, "Dark");
+        db0.Database.SetSetting(PreferencesWindow.AccentKey, "Butter");
         db0.Database.SetSetting("ui.viewMode", "fonts");
         db0.Database.SetSetting("ui.specimenSize", "58");
         db0.Database.SetSetting("ui.specimenDetailsHidden", "1");
@@ -315,8 +322,8 @@ public static class Program
     static async Task ShootFolderSearch(App.App app, string data, string output, string folder)
     {
         var db0 = new Engine(dataFolder: data);
-        db0.Database.SetSetting(SettingsWindow.ThemeKey, "Dark");
-        db0.Database.SetSetting(SettingsWindow.AccentKey, "Butter");
+        db0.Database.SetSetting(PreferencesWindow.ThemeKey, "Dark");
+        db0.Database.SetSetting(PreferencesWindow.AccentKey, "Butter");
         db0.Dispose();
         if (!app.OpenCatalogue(Path.Combine(data, CatalogueRegistry.DefaultFileName))) throw new InvalidOperationException("Could not open the catalogue");
         var w = (MainWindow)Get(app, "_window")!;
@@ -351,12 +358,12 @@ public static class Program
         await Save(search, output, "folder-search-added.png");
         Console.WriteLine("status: " + Field<TextBlock>(search, "StatusText").Text);
         Console.WriteLine("count: " + Field<TextBlock>(search, "CountText").Text);
-        Console.WriteLine("main status: " + Field<TextBlock>(w, "StatusText").Text);
+        Console.WriteLine("main news: " + News(w));
     }
 
     /// <summary>
     /// A library shared through its font folder (DATAFOLDER's database must have sharing on): the main window once the
-    /// first background pass has run, and Settings with the other computers listed.
+    /// first background pass has run, and Preferences with the other computers listed.
     /// </summary>
     static async Task ShootSharing(App.App app, string data, string output)
     {
@@ -370,7 +377,7 @@ public static class Program
         Console.WriteLine("status: " + Status());
         Console.WriteLine($"fonts: {engine.Database.GetCounts().Faces:N0}; libraries: {string.Join(", ", engine.Database.GetLibraries().Select(l => l.Name))}");
         await Save(w, output, "sharing-main.png");
-        var settings = new SettingsWindow(engine.Database, engine.VaultFolder, null, null, null, engine.Sharing, _ => { },
+        var settings = new PreferencesWindow(engine.Database, engine.VaultFolder, null, null, null, engine.Sharing, _ => { },
             () => Task.FromResult<WBFonts.Core.Sharing.SyncReport?>(engine.SyncNow())) { Owner = w };
         settings.Show();
         await Save(settings, output, "sharing-settings.png");
@@ -388,7 +395,7 @@ public static class Program
         SelectNav(w, "Editorial");
         await Wait(800);
         var list = Field<ListView>(w, "FaceList");
-        string Status() => Field<TextBlock>(w, "StatusText").Text;
+        string Status() => News(w);
         int Count() => db.GetCounts().Faces;
         list.SelectedItems.Clear();
         foreach (var item in list.Items.Cast<object>().OfType<FaceItem>().Where(f => f.Row.Storage == StorageKind.Vault).Take(3)) list.SelectedItems.Add(item);
@@ -488,19 +495,19 @@ public static class Program
         Console.WriteLine($"opened again, restart: {library.Title} open={Node(library.Title).IsExpanded}, {set.Title} open={Node(set.Title).IsExpanded}");
     }
 
-    /// <summary>Settings, once on each of its tabs.</summary>
+    /// <summary>Preferences, once on each of its tabs.</summary>
     static async Task ShootSettingsTabs(App.App app, string data, string output)
     {
         if (!app.OpenCatalogue(Path.Combine(data, CatalogueRegistry.DefaultFileName))) throw new InvalidOperationException("Could not open the catalogue");
         var w = (MainWindow)Get(app, "_window")!;
         await Wait(2000);
         var engine = app.Engine!;
-        var settings = new SettingsWindow(engine.Database, engine.VaultFolder, null, engine.GooglePreviews, () => { }, engine.Sharing, _ => { },
+        var settings = new PreferencesWindow(engine.Database, engine.VaultFolder, null, engine.GooglePreviews, () => { }, engine.Sharing, _ => { },
             () => Task.FromResult<WBFonts.Core.Sharing.SyncReport?>(null)) { Owner = w };
         settings.Show();
         foreach (var tab in new[] { "TabAppearance", "TabFolder", "TabFonts" })
         {
-            Field<RadioButton>(settings, tab).IsChecked = true;
+            Field<TabItem>(settings, tab).IsSelected = true;
             await Save(settings, output, $"settings-{tab}.png", 600);
             Console.WriteLine($"{tab}: {settings.ActualWidth}x{settings.ActualHeight}");
         }
@@ -511,7 +518,7 @@ public static class Program
     static async Task ShootGooglePreviews(App.App app, string data, string output)
     {
         var db0 = new Engine(dataFolder: data);
-        db0.Database.SetSetting(SettingsWindow.ThemeKey, "Dark");
+        db0.Database.SetSetting(PreferencesWindow.ThemeKey, "Dark");
         db0.Database.SetSetting("ui.previewSize", "26");
         db0.Database.SetSetting("ui.previewText", "Quiet mornings bring sharp, vivid ideas");
         db0.Dispose();
@@ -551,7 +558,7 @@ public static class Program
         await Wait(3000);
         await Save(w, output, "google-family-details.png", 500);
 
-        var settings = new SettingsWindow(app.Engine.Database, app.Engine.VaultFolder, null, app.Engine.GooglePreviews, () => Call(w, "OnClearGooglePreviews")) { Owner = w };
+        var settings = new PreferencesWindow(app.Engine.Database, app.Engine.VaultFolder, null, app.Engine.GooglePreviews, () => Call(w, "OnClearGooglePreviews")) { Owner = w };
         settings.Show();
         await Save(settings, output, "settings-previews.png");
         settings.Close();
@@ -683,6 +690,110 @@ public static class Program
             var answer = Dialogs.CorrectFonts(w, list, faces.Select(f => f.Family), WBFonts.Core.Fonts.Classifier.All, faces.Select(f => f.Foundry));
             Console.WriteLine(name + ": " + (answer is null ? "cancelled" : "answered"));
         }
+    }
+
+    /// <summary>
+    /// The windows the shared UI standard covers, on an isolated copy of the demo library. The app's own startup, its update
+    /// check and the Adobe bridge never run, and the sign-in setting shown is a stand-in for the real one.
+    /// </summary>
+    static async Task ShootUi(string data, string output)
+    {
+        using var engine = IsolatedEngine(data);
+        var db = engine.Database;
+        db.SetSetting("ui.previewText", "Quiet mornings bring sharp, vivid ideas");
+        Theme.Apply("Dark", "Butter");
+        var w = new MainWindow(engine) { Width = 1400, Height = 840, Left = 40, Top = 40 };
+        w.Show();
+        w.Width = 1400; w.Height = 840;
+        await Wait(1500);
+        SelectNav(w, "Editorial");
+        await Wait(1500);
+        SelectFace(w, f => f.Family == "Crimson Pro" && f.Style == "Regular");
+        await Save(w, output, "main-dark.png");
+
+        PreferencesWindow Preferences() => new(db, engine.VaultFolder, _ => Task.FromResult<string?>(null), engine.GooglePreviews, () => { }, engine.Sharing, _ => { },
+            () => Task.FromResult<WBFonts.Core.Sharing.SyncReport?>(null), startsAtSignIn: true, setStartsAtSignIn: _ => { }) { Owner = w };
+        async Task Tabs(string name, double? width = null, double? height = null, params string[] tabs)
+        {
+            var preferences = Preferences();
+            preferences.Show();
+            preferences.Width = width ?? 840; preferences.Height = height ?? 600; // after showing, which puts back the last size
+            foreach (var tab in tabs)
+            {
+                Field<TabItem>(preferences, tab).IsSelected = true;
+                await Save(preferences, output, $"preferences-{name}-{tab[3..].ToLowerInvariant()}.png", 600);
+            }
+            preferences.Close();
+        }
+        await Tabs("dark", null, null, "TabAppearance", "TabFolder", "TabFonts");
+        await Tabs("minimum", 760, 520, "TabAppearance", "TabFolder", "TabFonts");
+
+        // Dialogs block, so each is drawn from a timer while it is open, then closed with nothing chosen.
+        async Task Dialog(string name, Action show)
+        {
+            var done = new TaskCompletionSource();
+            _ = Dispatcher.CurrentDispatcher.BeginInvoke(async () =>
+            {
+                await Wait(600);
+                var dialog = Application.Current.Windows.OfType<Window>().Last(x => x != w && x.IsVisible);
+                await Save(dialog, output, name, 300);
+                dialog.Close();
+                done.SetResult();
+            }, DispatcherPriority.ApplicationIdle);
+            show();
+            await done.Task;
+        }
+        await Dialog("dialog-delete.png", () => Dialogs.ChooseDanger(w, "Delete font files", "Delete 3 font files from your font folder?\n\nCrimson Pro Regular, Italic and Bold leave the library, and their files go to the Recycle Bin.", "Delete files"));
+        await Dialog("dialog-question.png", () => Msg.Show(w, "This library was made by an older version of WBFonts.\n\nUpdate it now?", "Update library", MessageBoxButton.OKCancel));
+        await Dialog("dialog-message.png", () => Msg.Show(w, "The archive could not be read. Nothing was changed.", "Restore from archive", MessageBoxButton.OK, MessageBoxImage.Error));
+        await Dialog("dialog-text.png", () => Dialogs.Ask(w, "New set", "Name of the new set", "Spring issue"));
+
+        var toasts = Field<ToastHost>(w, "Toasts");
+        toasts.Show("Added 12 fonts to Editorial.");
+        await Save(w, output, "toast-news.png", 600);
+        toasts.Show("3 fonts could not be added: the files are damaged.", "Some fonts were skipped", warning: true);
+        await Save(w, output, "toast-warning.png", 600);
+        toasts.Clear();
+
+        w.Width = 960; w.Height = 640;
+        await Save(w, output, "main-compact.png");
+        w.Width = 1400; w.Height = 840;
+        // Preferences puts back the saved look when it closes, so the light look is saved first.
+        db.SetSetting(PreferencesWindow.ThemeKey, "Light");
+        Theme.Apply("Light", "Butter");
+        await Save(w, output, "main-light.png");
+        await Tabs("light", null, null, "TabAppearance", "TabFonts");
+        await Dialog("dialog-light.png", () => Dialogs.ChooseDanger(w, "Delete font files", "Delete 3 font files from your font folder?", "Delete files"));
+        db.SetSetting(PreferencesWindow.ThemeKey, "Dark");
+        w.CloseForExit();
+    }
+
+    /// <summary>The news on show at the bottom right, or the status bar when there is none.</summary>
+    static string News(MainWindow w) => Field<ToastHost>(w, "Toasts").Texts is { } texts && texts.Any() ? string.Join(" | ", texts) : Field<TextBlock>(w, "StatusText").Text;
+
+    /// <summary>An engine that cannot reach this PC's fonts: activation is pretended, and there are no installed or Adobe fonts.</summary>
+    static Engine IsolatedEngine(string data) => new(data, new NoLoader(), new NoSession(), Path.Combine(data, "no-adobe"), new NoRegistry());
+
+    sealed class NoLoader : IFontLoader
+    {
+        public int Add(string activationString) => 1;
+        public bool Remove(string activationString) => true;
+        public void BroadcastChange() { }
+    }
+
+    sealed class NoSession : ISessionMarker
+    {
+        public bool IsMarked { get; private set; }
+        public string? Token => "screenshots";
+        public void Mark() => IsMarked = true;
+    }
+
+    sealed class NoRegistry : IFontRegistry
+    {
+        public bool CanWriteMachine => false;
+        public IReadOnlyList<(string Name, string File)> Read(bool machine, bool turnedOff) => [];
+        public void Write(bool machine, bool turnedOff, string name, string file) { }
+        public void Delete(bool machine, bool turnedOff, string name) { }
     }
 
     // ---- helpers --------------------------------------------------------------

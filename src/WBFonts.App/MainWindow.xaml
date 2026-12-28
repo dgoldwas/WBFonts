@@ -6,7 +6,7 @@
         Title="WBFonts"
         Icon="/WBFonts;component/assets/WBFonts.ico"
         Style="{StaticResource ThemedWindow}"
-        Height="840" Width="1400" MinHeight="560" MinWidth="960"
+        Height="840" Width="1400" MinHeight="560" MinWidth="960" WindowStartupLocation="CenterScreen"
         AllowDrop="True" Drop="OnDrop" DragOver="OnDragOver">
   <Window.InputBindings>
     <KeyBinding Key="F" Modifiers="Control" Command="{x:Static local:MainWindow.FocusSearchCommand}" />
@@ -18,6 +18,7 @@
     <KeyBinding Key="S" Modifiers="Control" Command="{x:Static local:MainWindow.SaveCommand}" />
     <KeyBinding Key="I" Modifiers="Control" Command="{x:Static local:MainWindow.ToggleDetailsCommand}" />
     <KeyBinding Key="Z" Modifiers="Control" Command="{x:Static local:MainWindow.UndoCommand}" />
+    <KeyBinding Key="OemComma" Modifiers="Control" Command="{x:Static local:MainWindow.PreferencesCommand}" />
   </Window.InputBindings>
   <Window.Resources>
     <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
@@ -160,8 +161,8 @@
         <Trigger Property="Tag" Value="on">
           <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
           <Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}" />
-          <Setter Property="BorderBrush" Value="Transparent" />
           <Setter Property="FontWeight" Value="SemiBold" />
+          <Setter Property="Template" Value="{StaticResource FilledButtonTemplate}" />
         </Trigger>
       </Style.Triggers>
     </Style>
@@ -317,7 +318,7 @@
           <MenuItem Header="Find si_milar fonts" Click="OnFindSimilar" />
           <MenuItem Header="Show _glyphs…" Click="OnShowGlyphs" />
           <Separator />
-          <MenuItem Header="_Settings…" Click="OnSettings" />
+          <MenuItem Header="Pr_eferences…" Command="{x:Static local:MainWindow.PreferencesCommand}" InputGestureText="Ctrl+," />
         </MenuItem>
         <MenuItem Header="_View">
           <MenuItem x:Name="ShowDetailsMenu" Header="_Details panel" IsCheckable="True" IsChecked="True"
@@ -342,7 +343,7 @@
                     ToolTip="Search the font folder for font files that aren't in a library yet" />
           <MenuItem x:Name="SyncNowMenu" Header="S_ync shared library now" Click="OnSyncNow"
                     ToolTip="Read the font folder and your other computers' changes now, rather than when WBFonts next notices them" />
-          <MenuItem Header="Open _font folder" Click="OnOpenFontFolder" ToolTip="Where fonts copied into WBFonts are kept; choose it in Settings" />
+          <MenuItem Header="Open _font folder" Click="OnOpenFontFolder" ToolTip="Where fonts copied into WBFonts are kept; choose it in Preferences" />
           <MenuItem Header="Open _Deleted folder" Click="OnOpenDeletedFolder"
                     ToolTip="Fonts you deleted, retired PostScript fonts and the originals of corrected fonts" />
           <Separator />
@@ -416,7 +417,7 @@
       <Border Grid.Column="0" Style="{StaticResource GlassPanel}">
         <DockPanel>
         <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource HairlineBrush}" BorderThickness="0,1,0,0" Padding="10">
-          <Button Height="36" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Click="OnAddFonts"
+          <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Click="OnAddFonts"
                   ToolTip="Add font files; drop files or folders anywhere on the window">
             <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE710;" /><TextBlock Text="Add fonts" FontWeight="SemiBold" /></StackPanel>
           </Button>
@@ -498,20 +499,9 @@
           <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
           <DockPanel Margin="14,16,10,12">
             <!-- Search, at the top of the font list: what to search on the left, the clear button on the right (Esc clears too). -->
-            <Border x:Name="SearchFieldBox" DockPanel.Dock="Top" Margin="0,0,0,14" Height="34" CornerRadius="10" BorderThickness="1">
-              <Border.Style>
-                <Style TargetType="Border">
-                  <Setter Property="Background" Value="{DynamicResource WellBrush}" />
-                  <Setter Property="BorderBrush" Value="{DynamicResource WellBorderBrush}" />
-                  <Style.Triggers>
-                    <DataTrigger Binding="{Binding IsKeyboardFocused, ElementName=SearchBox}" Value="True">
-                      <Setter Property="BorderBrush" Value="{DynamicResource AccentInkBrush}" />
-                    </DataTrigger>
-                  </Style.Triggers>
-                </Style>
-              </Border.Style>
+            <Border x:Name="SearchFieldBox" DockPanel.Dock="Top" Margin="0,0,0,14" Style="{StaticResource SearchField}">
               <DockPanel LastChildFill="True">
-                <Button x:Name="SearchScopeButton" DockPanel.Dock="Left" Style="{StaticResource QuietButton}" Height="30" Padding="11,0,9,0" Margin="1,0,0,0"
+                <Button x:Name="SearchScopeButton" DockPanel.Dock="Left" Style="{StaticResource QuietButton}" Height="28" Padding="12,0,9,0" Margin="1,0,0,0"
                         Click="OnSearchScopeClick" ToolTip="Choose what to search" AutomationProperties.Name="Search in: All fields">
                   <StackPanel Orientation="Horizontal">
                     <TextBlock x:Name="SearchScopeText" Text="All" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
@@ -520,20 +510,20 @@
                 </Button>
                 <Border DockPanel.Dock="Left" Width="1" Height="18" Background="{DynamicResource OutlineStrongBrush}" Opacity="0.35" VerticalAlignment="Center" />
                 <TextBlock DockPanel.Dock="Left" FontFamily="{StaticResource Icons}" Text="&#xE721;" Foreground="{DynamicResource MutedBrush}" Margin="11,0,4,0" VerticalAlignment="Center" IsHitTestVisible="False" />
-                <Button x:Name="HistoryButton" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Click="OnHistory"
+                <Button x:Name="HistoryButton" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Width="28" Height="28" Click="OnHistory"
                         Margin="0,0,3,0" ToolTip="Recently viewed fonts and searches" AutomationProperties.Name="History">
                   <TextBlock FontFamily="{StaticResource Icons}" FontSize="14" Text="&#xE81C;" />
                 </Button>
-                <Button x:Name="SearchClear" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Margin="0,0,2,0" VerticalAlignment="Center"
+                <Button x:Name="SearchClear" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Width="28" Height="28" Margin="0,0,2,0" VerticalAlignment="Center"
                         Visibility="Collapsed" Click="OnSearchClear" ToolTip="Clear search (Esc)" AutomationProperties.Name="Clear search">
                   <TextBlock FontFamily="{StaticResource Icons}" FontSize="10" Text="&#xE711;" />
                 </Button>
-                <Border x:Name="SearchKeyHint" DockPanel.Dock="Right" BorderBrush="{DynamicResource WellBorderBrush}" BorderThickness="1" CornerRadius="5" Padding="6,1"
+                <Border x:Name="SearchKeyHint" DockPanel.Dock="Right" BorderBrush="{DynamicResource FieldBorderBrush}" BorderThickness="1" CornerRadius="5" Padding="6,1"
                         Margin="4,0,10,0" VerticalAlignment="Center" IsHitTestVisible="False">
                   <TextBlock Text="Ctrl F" FontSize="11" Foreground="{DynamicResource FaintBrush}" />
                 </Border>
                 <Grid>
-                  <TextBox x:Name="SearchBox" Background="Transparent" BorderThickness="0" Padding="0" Height="32" TextChanged="OnSearchChanged" PreviewKeyDown="OnSearchKeyDown"
+                  <TextBox x:Name="SearchBox" Style="{StaticResource BareTextBox}" Height="30" TextChanged="OnSearchChanged" PreviewKeyDown="OnSearchKeyDown"
                            AutomationProperties.Name="Search fonts" ToolTip="Search fonts (Ctrl+F)" />
                   <TextBlock x:Name="SearchHint" Text="Search all fonts" Foreground="{DynamicResource FaintBrush}" Margin="3,0,0,0" VerticalAlignment="Center"
                              TextTrimming="CharacterEllipsis" IsHitTestVisible="False" />
@@ -542,7 +532,7 @@
             </Border>
             <DockPanel DockPanel.Dock="Top">
               <!-- Shows or hides the details panel on the right. -->
-              <Button x:Name="DetailsToggle" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Height="34" Width="34" VerticalAlignment="Top" Margin="8,0,0,0"
+              <Button x:Name="DetailsToggle" DockPanel.Dock="Right" Style="{StaticResource IconButton}" VerticalAlignment="Top" Margin="8,0,0,0"
                       Command="{x:Static local:MainWindow.ToggleDetailsCommand}"
                       ToolTip="Hide the details panel (Ctrl+I)" AutomationProperties.Name="Hide the details panel">
                 <TextBlock FontFamily="{StaticResource Icons}" FontSize="15" Text="&#xEA5B;" />
@@ -564,9 +554,7 @@
               </StackPanel>
             </DockPanel>
             <WrapPanel x:Name="GoogleBar" Orientation="Horizontal" Visibility="Collapsed" Margin="0,12,0,0" DockPanel.Dock="Top">
-              <Border Style="{StaticResource SegmentGroup}" Margin="0,0,10,0">
-                <ComboBox x:Name="GoogleCategory" Width="150" SelectionChanged="OnGoogleFilterChanged" AutomationProperties.Name="Category" />
-              </Border>
+              <ComboBox x:Name="GoogleCategory" Width="150" Margin="0,0,10,0" SelectionChanged="OnGoogleFilterChanged" AutomationProperties.Name="Category" />
               <CheckBox x:Name="GoogleInstalledOnly" Content="Downloaded only" VerticalAlignment="Center" Margin="0,0,8,0" Click="OnGoogleFilterChanged" />
               <Button Style="{StaticResource IconButton}" Click="OnGoogleRefresh" Margin="0" ToolTip="Fetch the current list of families from Google" AutomationProperties.Name="Refresh catalog">
                 <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE72C;" />
@@ -585,35 +573,35 @@
               <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
               <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
               <StackPanel x:Name="ActionButtons" Orientation="Horizontal">
-                <Border x:Name="SelectionPill" Height="30" CornerRadius="15" Background="{DynamicResource ControlBrush}" Padding="12,0" Margin="0,0,10,0">
+                <Border x:Name="SelectionPill" Height="32" CornerRadius="16" Background="{DynamicResource ControlBrush}" Padding="12,0" Margin="0,0,10,0">
                   <TextBlock x:Name="SelectionText" Text="Nothing selected" FontWeight="SemiBold" VerticalAlignment="Center" />
                 </Border>
                 <!-- Browse all families: the same bar, with downloading in place of activation. -->
                 <StackPanel x:Name="GoogleActions" Orientation="Horizontal" Visibility="Collapsed">
-                  <Button x:Name="GoogleDownloadButton" Style="{StaticResource PrimaryButton}" Height="30" Padding="12,0" Click="OnGoogleDownload"
+                  <Button x:Name="GoogleDownloadButton" Style="{StaticResource PrimaryButton}" Padding="12,0" Click="OnGoogleDownload"
                           ToolTip="Download the selected families into the Google Fonts library">
                     <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" FontSize="12" Text="&#xE896;" /><TextBlock Text="Download" /></StackPanel>
                   </Button>
-                  <Button x:Name="GoogleActivateButton" AutomationProperties.Name="{Binding Text, ElementName=GoogleActivateLabel}" Height="30" Padding="12,0" Margin="8,0,0,0" Click="OnGoogleDownloadActivate"
+                  <Button x:Name="GoogleActivateButton" AutomationProperties.Name="{Binding Text, ElementName=GoogleActivateLabel}" Padding="12,0" Margin="8,0,0,0" Click="OnGoogleDownloadActivate"
                           ToolTip="Download the selected families and activate them until you sign out or restart">
                     <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" FontSize="12" Text="&#xE768;" /><TextBlock x:Name="GoogleActivateLabel" Text="Download and activate" /></StackPanel>
                   </Button>
-                  <Button x:Name="GoogleRemoveButton" AutomationProperties.Name="Remove downloaded families" Height="30" Padding="12,0" Margin="8,0,0,0" Click="OnGoogleRemove"
+                  <Button x:Name="GoogleRemoveButton" AutomationProperties.Name="Remove downloaded families" Padding="12,0" Margin="8,0,0,0" Click="OnGoogleRemove"
                           ToolTip="Delete the downloaded files of the selected families">
                     <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" FontSize="12" Text="&#xE74D;" /><TextBlock x:Name="GoogleRemoveLabel" Text="Remove" /></StackPanel>
                   </Button>
                 </StackPanel>
                 <StackPanel x:Name="FontActions" Orientation="Horizontal">
-                <Button x:Name="ActivateButton" Height="30" Padding="12,0" Click="OnActivateTemporary" ToolTip="Temporary: active until you sign out or restart (Ctrl+O)">
+                <Button x:Name="ActivateButton" Padding="12,0" Click="OnActivateTemporary" ToolTip="Temporary: active until you sign out or restart (Ctrl+O)">
                   <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" FontSize="12" Text="&#xE768;" /><TextBlock Text="Temporary" /></StackPanel>
                 </Button>
-                <Button x:Name="ActivatePermanentButton" Style="{StaticResource PrimaryButton}" Height="30" Padding="12,0" Click="OnActivatePermanent" Margin="8,0,0,0" ToolTip="Permanent: stays active after restart (Ctrl+Shift+O)">
+                <Button x:Name="ActivatePermanentButton" Style="{StaticResource PrimaryButton}" Padding="12,0" Click="OnActivatePermanent" Margin="8,0,0,0" ToolTip="Permanent: stays active after restart (Ctrl+Shift+O)">
                   <StackPanel Orientation="Horizontal"><TextBlock x:Name="KeepActiveGlyph" Style="{StaticResource Glyph}" FontSize="12" Text="&#xE718;" /><TextBlock x:Name="KeepActiveLabel" Text="Permanent" /></StackPanel>
                 </Button>
-                <Button x:Name="DeactivateButton" Height="30" Padding="12,0" Click="OnDeactivate" Margin="8,0,0,0" ToolTip="Deactivate (Ctrl+K)">
+                <Button x:Name="DeactivateButton" Padding="12,0" Click="OnDeactivate" Margin="8,0,0,0" ToolTip="Deactivate (Ctrl+K)">
                   <StackPanel Orientation="Horizontal"><TextBlock x:Name="DeactivateGlyph" Style="{StaticResource Glyph}" FontSize="12" Text="&#xE71A;" /><TextBlock x:Name="DeactivateLabel" Text="Deactivate" /></StackPanel>
                 </Button>
-                <Button x:Name="MoreButton" Width="30" Height="30" Padding="0" Margin="8,0,0,0" Click="OnMoreActions" ToolTip="More actions" AutomationProperties.Name="More actions">
+                <Button x:Name="MoreButton" Width="32" Padding="0" Margin="8,0,0,0" Click="OnMoreActions" ToolTip="More actions" AutomationProperties.Name="More actions">
                   <TextBlock FontFamily="{StaticResource Icons}" FontSize="14" Text="&#xE712;" />
                 </Button>
                 </StackPanel>
@@ -622,21 +610,10 @@
               <DockPanel x:Name="PreviewControls" Grid.Column="1" Margin="16,0,0,0">
                 <Slider x:Name="SizeSlider" DockPanel.Dock="Right" Width="110" Minimum="12" Maximum="72" Value="26" VerticalAlignment="Center" ValueChanged="OnSizeChanged" AutomationProperties.Name="Preview size" />
                 <TextBlock x:Name="SizeText" DockPanel.Dock="Right" Width="46" Text="26 px" TextAlignment="Right" Margin="0,0,10,0" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
-                <Border x:Name="PreviewBox" MaxWidth="280" MinWidth="120" Height="30" HorizontalAlignment="Right" CornerRadius="8" BorderThickness="1" Margin="0,0,4,0">
-                  <Border.Style>
-                    <Style TargetType="Border">
-                      <Setter Property="Background" Value="{DynamicResource WellBrush}" />
-                      <Setter Property="BorderBrush" Value="{DynamicResource WellBorderBrush}" />
-                      <Style.Triggers>
-                        <DataTrigger Binding="{Binding IsKeyboardFocused, ElementName=PreviewTextBox}" Value="True">
-                          <Setter Property="BorderBrush" Value="{DynamicResource AccentInkBrush}" />
-                        </DataTrigger>
-                      </Style.Triggers>
-                    </Style>
-                  </Border.Style>
+                <Border x:Name="PreviewBox" MaxWidth="280" MinWidth="100" HorizontalAlignment="Right" Style="{StaticResource FieldShell}" Margin="0,0,4,0">
                   <DockPanel>
                     <TextBlock DockPanel.Dock="Left" Text="Aa" FontWeight="SemiBold" Foreground="{DynamicResource MutedBrush}" Margin="10,0,6,0" VerticalAlignment="Center" />
-                    <TextBox x:Name="PreviewTextBox" Background="Transparent" BorderThickness="0" Padding="0,0,6,0" Height="28" TextChanged="OnPreviewTextChanged"
+                    <TextBox x:Name="PreviewTextBox" Style="{StaticResource BareTextBox}" Padding="0,0,6,0" Height="30" TextChanged="OnPreviewTextChanged"
                              AutomationProperties.Name="Preview text" ToolTip="Type your own preview text" />
                   </DockPanel>
                 </Border>
@@ -883,7 +860,7 @@
                   <ItemsControl.ItemTemplate>
                     <DataTemplate>
                       <DockPanel Margin="2,5,2,5">
-                        <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Click="OnUnpin" ToolTip="Unpin"
+                        <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Width="28" Height="28" Click="OnUnpin" ToolTip="Unpin"
                                 AutomationProperties.Name="{Binding Name, StringFormat=Unpin {0}}">
                           <TextBlock FontFamily="{StaticResource Icons}" FontSize="11" Text="&#xE711;" />
                         </Button>
@@ -926,7 +903,7 @@
             <TextBlock x:Name="DetailStatus" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Text="Select a font or a family to see its details." />
             <!-- A Google Fonts family or style, downloaded or not: a sample fetched from Google and what the catalogue says. -->
             <StackPanel x:Name="GoogleDetails" Visibility="Collapsed">
-              <Border Margin="0,14,0,0" CornerRadius="12" Background="{DynamicResource WellBrush}" BorderBrush="{DynamicResource HairlineBrush}"
+              <Border Margin="0,14,0,0" CornerRadius="10" Background="{DynamicResource WellBrush}" BorderBrush="{DynamicResource HairlineBrush}"
                       BorderThickness="1" Padding="16,14,16,14" ClipToBounds="True">
                 <StackPanel>
                   <local:FontPreview x:Name="GoogleDetailGlyphs" Size="44" Text="Aa Gg" Foreground="{DynamicResource TextBrush}" />
@@ -947,7 +924,7 @@
               </ItemsControl>
             </StackPanel>
             <StackPanel x:Name="DetailBody" Visibility="Collapsed">
-              <Border x:Name="DetailSample" Margin="0,14,0,0" CornerRadius="12" Background="{DynamicResource WellBrush}" BorderBrush="{DynamicResource HairlineBrush}"
+              <Border x:Name="DetailSample" Margin="0,14,0,0" CornerRadius="10" Background="{DynamicResource WellBrush}" BorderBrush="{DynamicResource HairlineBrush}"
                       BorderThickness="1" Padding="16,14,16,14" ClipToBounds="True">
                 <StackPanel>
                   <local:FontPreview x:Name="DetailGlyphs" Size="44" Text="Aa Gg" Foreground="{DynamicResource TextBrush}" />
@@ -971,11 +948,11 @@
                 </TextBlock>
               </DockPanel>
 
-              <Button x:Name="PinButton" Margin="0,14,0,0" Height="34" Click="OnPinSelection"
+              <Button x:Name="PinButton" Margin="0,14,0,0" Click="OnPinSelection"
                       ToolTip="Keep up to eight fonts together while browsing other libraries" />
               <TextBlock x:Name="DetailControlNote" Foreground="{DynamicResource MutedBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,8,0,0" Visibility="Collapsed" />
-              <Button x:Name="DetailFamilyLink" Height="34" Margin="0,10,0,0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
-                      Background="Transparent" Click="OnDetailFamilyLink" ToolTip="Open the family page: every style, its details and glyphs">
+              <Button x:Name="DetailFamilyLink" Margin="0,8,0,0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                      Click="OnDetailFamilyLink" ToolTip="Open the family page: every style, its details and glyphs">
                 <StackPanel Orientation="Horizontal">
                   <TextBlock Text="Open family page" />
                   <TextBlock FontFamily="{StaticResource Icons}" FontSize="12" Text="&#xE72A;" Margin="8,1,0,0" VerticalAlignment="Center" />
@@ -1034,7 +1011,7 @@
 
               <StackPanel x:Name="NotesSection">
                 <TextBlock Text="NOTES" Style="{StaticResource SectionLabel}" Margin="0,16,0,8" />
-                <TextBox x:Name="CommentBox" AcceptsReturn="True" TextWrapping="Wrap" Height="Auto" MinHeight="64" Padding="8,6" VerticalContentAlignment="Top"
+                <TextBox x:Name="CommentBox" AcceptsReturn="True" TextWrapping="Wrap" Height="Auto" MinHeight="64" Padding="9,7" VerticalContentAlignment="Top"
                          LostFocus="OnCommentLostFocus" AutomationProperties.Name="Notes" />
               </StackPanel>
             </StackPanel>
@@ -1044,7 +1021,7 @@
 
       <!-- Family page: covers the list and details while one family is open. The selected style leads, with Info, Glyphs and Styles tabs beneath. -->
       <!-- An opaque backing under the glass, so the list it covers does not show through. -->
-      <Border x:Name="FamilyPage" Grid.Column="2" Grid.ColumnSpan="3" Background="{DynamicResource BaseBrush}" CornerRadius="14" Visibility="Collapsed">
+      <Border x:Name="FamilyPage" Grid.Column="2" Grid.ColumnSpan="3" Background="{DynamicResource BaseBrush}" CornerRadius="12" Visibility="Collapsed">
         <Border Style="{StaticResource GlassPanel}">
         <Grid>
           <Grid.RowDefinitions>
@@ -1056,7 +1033,7 @@
 
           <!-- Back, family name, counts -->
           <DockPanel Margin="10,12,18,4">
-            <Button DockPanel.Dock="Left" Style="{StaticResource IconButton}" Width="34" Height="34" Click="OnFamilyBack" ToolTip="Back to the font list (Esc)" AutomationProperties.Name="Back">
+            <Button DockPanel.Dock="Left" Style="{StaticResource IconButton}" Click="OnFamilyBack" ToolTip="Back to the font list (Esc)" AutomationProperties.Name="Back">
               <TextBlock FontFamily="{StaticResource Icons}" FontSize="16" Text="&#xE72B;" />
             </Button>
             <TextBlock x:Name="FamilyCounts" DockPanel.Dock="Right" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
@@ -1217,6 +1194,9 @@
         </Border>
       </Border>
     </Grid>
+
+    <!-- Short news, over the bottom right corner of everything else (see Toasts.cs). It starts in the title bar's row so a tall stack has room. -->
+    <local:ToastHost x:Name="Toasts" Grid.Row="0" Grid.RowSpan="4" />
 
     <!-- Status bar -->
     <DockPanel Grid.Row="3" Margin="18,0,18,0" VerticalAlignment="Center">

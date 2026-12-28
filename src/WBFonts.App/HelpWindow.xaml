@@ -39,8 +39,8 @@
       <Border Style="{StaticResource GlassPanel}" Padding="8" Margin="0,0,10,0">
         <DockPanel>
           <Grid DockPanel.Dock="Top" Margin="2,2,2,8">
-            <TextBox x:Name="SearchBox" TextChanged="OnSearchChanged" PreviewKeyDown="OnSearchKeyDown" AutomationProperties.Name="Search help" />
-            <TextBlock Text="Search help" Foreground="{DynamicResource FaintBrush}" Margin="11,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False">
+            <Border Style="{StaticResource SearchField}" Padding="11,0"><TextBox x:Name="SearchBox" Style="{StaticResource BareTextBox}" Height="30" TextChanged="OnSearchChanged" PreviewKeyDown="OnSearchKeyDown" AutomationProperties.Name="Search help" /></Border>
+            <TextBlock Text="Search help" Foreground="{DynamicResource FaintBrush}" Margin="15,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False">
               <TextBlock.Style>
                 <Style TargetType="TextBlock">
                   <Setter Property="Visibility" Value="Collapsed" />

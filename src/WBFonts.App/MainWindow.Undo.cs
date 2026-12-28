@@ -79,18 +79,19 @@ public partial class MainWindow
     private async void Undo()
     {
         if (_busy) return;
-        if (_undo.Count == 0) { ShowStatus("Nothing to undo."); return; }
+        if (_undo.Count == 0) { ShowNews("Nothing to undo."); return; }
         var step = _undo[^1];
         _undo.RemoveAt(_undo.Count - 1);
-        bool done;
+        bool done, told = false;
         try { done = await step.Undo(); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or Microsoft.Data.Sqlite.SqliteException)
         {
             Msg.Show(this, ex.Message, "Undo", MessageBoxButton.OK, MessageBoxImage.Warning);
             done = false;
+            told = true; // the message box has just said so
         }
         AfterChange();
-        if (done) ShowStatus($"Undid {step.What}." + (_undo.Count > 0 ? $" Ctrl+Z again undoes {_undo[^1].What}." : ""));
-        else ShowStatus($"Couldn't undo {step.What}.");
+        if (done) ShowNews($"Undid {step.What}." + (_undo.Count > 0 ? $" Ctrl+Z again undoes {_undo[^1].What}." : ""));
+        else if (!told) ShowNews($"Couldn't undo {step.What}.");
     }
 }

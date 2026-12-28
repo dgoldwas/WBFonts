@@ -40,7 +40,7 @@ public partial class MainWindow
             string why = plan.Refused.Count > 0
                 ? "These fonts can't be corrected:\n" + RefusedList(plan.Refused)
                 : "The fonts already have those details.";
-            Msg.Show(this, why, "Nothing to correct", MessageBoxButton.OK, MessageBoxImage.Information);
+            ShowNews(why, "Nothing to correct", warning: plan.Refused.Count > 0);
             return;
         }
         var text = new StringBuilder();
@@ -64,13 +64,10 @@ public partial class MainWindow
         var result = await Run(() => _engine.Fixes.Run(plan, progress), "Correcting fonts…");
         if (result is null) return;
         AfterFix(before, result.FaceIds);
-        ShowStatus(result.Corrected > 0
+        ShowResult(result.Corrected > 0
             ? $"Corrected {result.Corrected:N0} font(s)." + (result.Failed.Count > 0 ? $" {result.Failed.Count:N0} could not be changed." : "")
-            : "Nothing was changed.");
-        if (result.Failed.Count > 0)
-            Msg.Show(this, string.Join("\n", result.Failed.Take(12).Select(f => $"• {f.Font}: {f.Reason}")) +
-                           (result.Failed.Count > 12 ? $"\n…and {result.Failed.Count - 12:N0} more" : "") +
-                           "\n\nThese fonts were left exactly as they were.", "Some fonts were not corrected", MessageBoxButton.OK, MessageBoxImage.Information);
+            : "Nothing was changed.",
+            "Some fonts were not corrected", result.Failed.Select(f => $"• {f.Font}: {f.Reason}").ToList(), "These fonts were left exactly as they were.");
     }
 
     private static string RefusedList(IReadOnlyList<(FaceRow Face, string Reason)> refused) =>
@@ -90,10 +87,8 @@ public partial class MainWindow
         var result = await Run(() => _engine.Fixes.RestoreOriginals(corrected.Select(f => f.Id).ToList(), progress), "Putting back the original fonts…");
         if (result is null) return;
         AfterFix(before, result.FaceIds);
-        ShowStatus(result.Corrected > 0 ? $"Put back {result.Corrected:N0} original font file(s)." : "Nothing was changed.");
-        if (result.Failed.Count > 0)
-            Msg.Show(this, string.Join("\n", result.Failed.Take(12).Select(f => $"• {f.Font}: {f.Reason}")), "Some fonts were not put back",
-                MessageBoxButton.OK, MessageBoxImage.Information);
+        ShowResult(result.Corrected > 0 ? $"Put back {result.Corrected:N0} original font file(s)." : "Nothing was changed.",
+            "Some fonts were not put back", result.Failed.Select(f => $"• {f.Font}: {f.Reason}").ToList());
     }
 
     /// <summary>Fills "Move to family" with a new family, renaming a whole family, and the families the selection could join.</summary>

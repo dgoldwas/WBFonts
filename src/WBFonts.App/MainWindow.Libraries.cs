@@ -31,7 +31,7 @@ public partial class MainWindow
     /// <summary>Starts renaming a library, set or smart set in place, in its sidebar row.</summary>
     private void RenameNode(NavNode node)
     {
-        if (RenameKind(node) is null) { ShowStatus($"\"{node.Title}\" cannot be renamed."); return; }
+        if (RenameKind(node) is null) { ShowNews($"\"{node.Title}\" cannot be renamed."); return; }
         node.EditText = node.Title;
         _renameStarted = Environment.TickCount64;
         node.IsEditing = true;
@@ -80,8 +80,8 @@ public partial class MainWindow
             else if (node.SmartSetId is long smartId) { _db.RenameSmartSet(smartId, name); Remember($"renaming \"{old}\"", () => _db.RenameSmartSet(smartId, old)); }
             else { long lib = node.LibraryId!.Value; _db.RenameLibrary(lib, name); Remember($"renaming \"{old}\"", () => _db.RenameLibrary(lib, old)); }
         }
-        catch (ArgumentException ex) { ShowStatus(ex.Message); return; }
-        ShowStatus($"Renamed \"{node.Title}\" to \"{name}\".");
+        catch (ArgumentException ex) { ShowNews(ex.Message); return; }
+        ShowNews($"Renamed \"{node.Title}\" to \"{name}\".");
         bool current = ReferenceEquals(_node, node) || _node?.Key == node.Key;
         BuildNavigation();
         if (current) ListTitle.Text = name;
@@ -108,7 +108,7 @@ public partial class MainWindow
         else if (node is { LibraryId: long libraryId, LibraryKind: LibraryKind.Local })
         {
             if (_db.GetLibraries().Count(l => l.Kind == LibraryKind.Local) == 1 && _db.GetFaces(new FaceQuery { LibraryId = libraryId }).Count == 0)
-            { ShowStatus("This is the only library and it is empty; there is nothing to delete."); return; }
+            { ShowNews("This is the only library and it is empty; there is nothing to delete."); return; }
             DeleteLibrary(libraryId, node.Title);
             return;
         }
@@ -119,7 +119,7 @@ public partial class MainWindow
             _db.DeleteSmartSet(smartId);
             Remember($"deleting the smart set \"{node.Title}\"", () => { _db.Restore(snapshot); });
         }
-        else { ShowStatus($"\"{node.Title}\" cannot be deleted."); return; }
+        else { ShowNews($"\"{node.Title}\" cannot be deleted."); return; }
         if (_node?.Key == node.Key) _node = null;
         BuildNavigation();
         ReloadCurrent();
@@ -185,11 +185,11 @@ public partial class MainWindow
             if (links.Count > 0) _db.UnlinkFaces(links, libraryId);
             var ids = own.Select(f => f.Id).ToList();
             int? removed = ids.Count == 0 ? 0 : await Run<int?>(() => _engine.Library.Remove(ids), "Removing…");
-            ShowStatus($"Deleted the set \"{node.Title}\" and removed {removed ?? 0:N0} font file(s) from WBFonts" +
+            ShowNews($"Deleted the set \"{node.Title}\" and removed {removed ?? 0:N0} font file(s) from WBFonts" +
                        (links.Count > 0 ? $"; unlinked {links.Count:N0} Windows, Adobe or Google font(s)" : "") +
                        (kept.Count > 0 ? $". Kept {kept.Count:N0} font(s) that are in other sets." : "."));
         }
-        else ShowStatus($"Deleted the set \"{node.Title}\". Its fonts are still in {library}.");
+        else ShowNews($"Deleted the set \"{node.Title}\". Its fonts are still in {library}.");
         if (_node?.Key == node.Key) _node = null;
         AfterChange();
     }
@@ -245,7 +245,7 @@ public partial class MainWindow
         if (place is { } was) Remember($"moving \"{title}\"", () => _db.MoveSet(setId, was.ParentId));
         _node = new NavNode { Key = "set:" + setId, Title = title };
         BuildNavigation();
-        ShowStatus($"Moved \"{title}\".");
+        ShowNews($"Moved \"{title}\".");
     }
 
     // Dragging a set onto another set of its library puts it inside; onto the library, at the top level.
@@ -323,8 +323,8 @@ public partial class MainWindow
     private void SaveCatalogue()
     {
         // Changes are written as they are made; this folds the write-ahead log into the file so it is complete on its own.
-        try { _db.Checkpoint(); ShowStatus($"Saved {_engine.CatalogueName}. WBFonts also saves every change as you make it."); }
-        catch (Microsoft.Data.Sqlite.SqliteException ex) { ShowStatus("Could not save: " + ex.Message); }
+        try { _db.Checkpoint(); ShowNews($"Saved {_engine.CatalogueName}. WBFonts also saves every change as you make it."); }
+        catch (Microsoft.Data.Sqlite.SqliteException ex) { ShowNews("Could not save: " + ex.Message); }
     }
 
     private void OnSaveCatalogue(object sender, RoutedEventArgs e) => SaveCatalogue();

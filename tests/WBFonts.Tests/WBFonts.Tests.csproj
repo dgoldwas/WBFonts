@@ -22,6 +22,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\WBFonts.Core\WBFonts.Core.csproj" />
+    <!-- For the window tests in UiTests.cs. They never start the app: see App.Hosted. -->
+    <ProjectReference Include="..\..\src\WBFonts.App\WBFonts.App.csproj" />
   </ItemGroup>
 
 </Project>

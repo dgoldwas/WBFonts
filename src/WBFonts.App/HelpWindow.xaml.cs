@@ -147,6 +147,7 @@ public partial class HelpWindow : Window
     {
         InitializeComponent();
         WindowFrame.Attach(this, Root, null, MaximizeButton, CloseButton, 52);
+        WindowPlacement.Track(this, "Help");
         VersionText.Text = "Version " + WBFonts.Core.Updates.UpdateService.CurrentVersion;
         _view = CollectionViewSource.GetDefaultView(HelpContent.Topics);
         _view.GroupDescriptions.Add(new PropertyGroupDescription(nameof(HelpTopic.Group)));

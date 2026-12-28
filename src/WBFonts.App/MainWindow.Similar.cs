@@ -30,21 +30,21 @@ public partial class MainWindow
 
     private async void OnFindSimilar(object sender, RoutedEventArgs e)
     {
-        if (FaceList.SelectedItem is not FaceItem item || _busy) { if (!_busy) ShowStatus("Select one font to find others like it."); return; }
+        if (FaceList.SelectedItem is not FaceItem item || _busy) { if (!_busy) ShowNews("Select one font to find others like it."); return; }
         int pending = _similarity.Pending;
         if (pending > 0)
         {
             // The first search draws a few letters of every font once; later searches reuse that.
             _busy = true;
             Progress.Visibility = Visibility.Visible;
-            ShowStatus($"Studying the shapes of {pending:N0} fonts (new fonts are studied in the background)…");
+            ShowProgress($"Studying the shapes of {pending:N0} fonts (new fonts are studied in the background)…");
             try { await _similarity.EnsureAsync(ProgressReporter("Studying")); }
             catch (Exception ex) when (ex is InvalidOperationException or System.IO.IOException or Microsoft.Data.Sqlite.SqliteException or OperationCanceledException)
             {
                 Msg.Show(this, "The fonts could not be compared:\n\n" + ex.Message, "Find similar fonts");
                 return;
             }
-            finally { _busy = false; Progress.Visibility = Visibility.Collapsed; }
+            finally { _busy = false; Progress.Visibility = Visibility.Collapsed; EndProgress(); }
         }
 
         // A font searched again moves to the top with a fresh 30 minutes; the oldest searches go past ten.
@@ -59,7 +59,7 @@ public partial class MainWindow
         _searchTimer.Stop();
         FaceList.SelectedItems.Clear();
         SelectNav(search.Key);
-        ShowStatus($"Fonts that look most like {item.Name}. They stay under Similar fonts in the sidebar for 30 minutes.");
+        ShowNews($"Fonts that look most like {item.Name}. They stay under Similar fonts in the sidebar for 30 minutes.");
     }
 
     /// <summary>Rebuilds the sidebar and selects the row with <paramref name="key"/>, which loads its list.</summary>

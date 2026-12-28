@@ -1,0 +1,140 @@
+<Window x:Class="WBFonts.App.PreferencesWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+        Title="Preferences"
+        Style="{StaticResource ThemedWindow}"
+        Width="840" Height="600" MinWidth="760" MinHeight="520"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False">
+  <Window.Resources>
+    <Style x:Key="Heading" TargetType="TextBlock">
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Margin" Value="0,9,0,5" />
+    </Style>
+    <Style x:Key="Hint" TargetType="TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource FaintBrush}" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="LineHeight" Value="17" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+    <!-- Under a check box, lined up with its label. -->
+    <Style x:Key="CheckHint" TargetType="TextBlock" BasedOn="{StaticResource Hint}">
+      <Setter Property="Margin" Value="25,3,0,0" />
+    </Style>
+    <Style x:Key="RowLabel" TargetType="TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style x:Key="Page" TargetType="ScrollViewer">
+      <Setter Property="VerticalScrollBarVisibility" Value="Auto" />
+      <Setter Property="Focusable" Value="False" />
+    </Style>
+  </Window.Resources>
+  <Grid x:Name="Root" Background="{DynamicResource DialogBrush}">
+    <DockPanel Margin="22,18,22,20">
+      <TextBlock DockPanel.Dock="Top" Text="Preferences" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,14" />
+      <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
+        <Button x:Name="CancelButton" Content="Cancel" IsCancel="True" MinWidth="84" />
+        <Button x:Name="OkButton" Content="OK" IsDefault="True" Style="{StaticResource PrimaryButton}" MinWidth="84" Margin="8,0,0,0" Click="Ok_Click" />
+      </StackPanel>
+
+      <TabControl x:Name="Tabs" Style="{StaticResource SideTabControl}" AutomationProperties.Name="Preferences pages">
+        <TabItem x:Name="TabAppearance" Header="Appearance" Tag="&#xE790;">
+          <ScrollViewer Style="{StaticResource Page}">
+            <StackPanel Margin="0,1,10,0">
+              <Grid>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="120" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                <TextBlock x:Name="ThemeLabel" Text="Theme" Style="{StaticResource RowLabel}" />
+                <Border Grid.Column="1" Style="{StaticResource SegmentGroup}" Width="270" HorizontalAlignment="Left">
+                  <UniformGrid Rows="1" AutomationProperties.LabeledBy="{Binding ElementName=ThemeLabel}">
+                    <RadioButton x:Name="ThemeSystem" GroupName="Theme" Tag="System" Content="System" Style="{StaticResource SegmentOption}" Checked="Theme_Checked" />
+                    <RadioButton x:Name="ThemeLight" GroupName="Theme" Tag="Light" Content="Light" Style="{StaticResource SegmentOption}" Checked="Theme_Checked" />
+                    <RadioButton x:Name="ThemeDark" GroupName="Theme" Tag="Dark" Content="Dark" Style="{StaticResource SegmentOption}" Checked="Theme_Checked" />
+                  </UniformGrid>
+                </Border>
+                <TextBlock Grid.Row="1" Grid.Column="1" Style="{StaticResource Hint}" Margin="0,6,0,16" Text="System follows Windows' app mode and switches when it does." />
+                <TextBlock x:Name="AccentLabel" Grid.Row="2" Text="Accent" Style="{StaticResource RowLabel}" />
+                <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal">
+                  <StackPanel x:Name="TintPicks" Orientation="Horizontal" AutomationProperties.LabeledBy="{Binding ElementName=AccentLabel}" />
+                  <TextBlock x:Name="TintName" VerticalAlignment="Center" Margin="4,0,0,0" />
+                </StackPanel>
+                <TextBlock Grid.Row="3" Grid.Column="1" Style="{StaticResource Hint}" Margin="0,6,0,0"
+                           Text="The accent colors the main buttons, the backdrop glow, temporary-activation marks and the highlighted menu item. The theme and accent show right away; Cancel puts back the ones you had." />
+              </Grid>
+            </StackPanel>
+          </ScrollViewer>
+        </TabItem>
+
+        <TabItem x:Name="TabFolder" Header="Font folder" Tag="&#xE8B7;">
+          <ScrollViewer Style="{StaticResource Page}">
+            <StackPanel Margin="0,0,10,0">
+              <TextBlock Text="Font folder" Style="{StaticResource Heading}" />
+              <DockPanel>
+                <Button x:Name="ChangeFontFolderButton" DockPanel.Dock="Right" Content="Change…" Click="ChangeFontFolder_Click" Margin="8,0,0,0" VerticalAlignment="Center"
+                        ToolTip="Choose another folder; the fonts in this one move there" />
+                <Button DockPanel.Dock="Right" Content="Open" Click="OpenFontFolder_Click" Margin="8,0,0,0" VerticalAlignment="Center" ToolTip="Open the font folder in Explorer" />
+                <Border MinHeight="32" CornerRadius="7" BorderThickness="1" Background="{DynamicResource SubtleBrush}" BorderBrush="{DynamicResource FieldBorderBrush}" Padding="10,6">
+                  <TextBlock x:Name="FontFolderText" VerticalAlignment="Center" TextWrapping="Wrap" />
+                </Border>
+              </DockPanel>
+              <TextBlock Style="{StaticResource Hint}" Margin="0,8,0,0"
+                         Text="Fonts copied into WBFonts are kept here, in folders by family. Its Deleted folder holds fonts you delete, retired PostScript fonts and the originals of corrected fonts. Search folder for fonts starts here." />
+              <TextBlock Style="{StaticResource Hint}" Margin="0,6,0,0"
+                         Text="Change… moves everything in the folder to the new one, after asking. The move happens right away, and Cancel doesn't undo it." />
+
+              <StackPanel x:Name="SharingPanel" Margin="0,14,0,0">
+                <TextBlock Text="Shared library" Style="{StaticResource Heading}" />
+                <CheckBox x:Name="SharingBox" Content="Share this library with my other computers" Margin="0,4,0,0" Click="Sharing_Click" />
+                <TextBlock Style="{StaticResource CheckHint}"
+                           Text="For a font folder that a sync program (FreeFileSync, a NAS, Dropbox) keeps the same on each computer. WBFonts on each one takes in the fonts in it and keeps your libraries, sets, tags, favorites and notes in step through a small .wbfonts folder inside it. What's active stays each computer's own. Fonts added from outside the font folder stay on this PC." />
+                <DockPanel x:Name="SharingStatusPanel" Margin="25,10,0,0">
+                  <Button x:Name="SyncNowButton" DockPanel.Dock="Right" Content="Sync now" Click="SyncNow_Click" Margin="12,0,0,0" VerticalAlignment="Top"
+                          ToolTip="Read the font folder and your other computers' changes now. This happens right away, whether you then choose OK or Cancel." />
+                  <TextBlock x:Name="SharingText" VerticalAlignment="Center" FontSize="12" LineHeight="17" TextWrapping="Wrap" />
+                </DockPanel>
+              </StackPanel>
+            </StackPanel>
+          </ScrollViewer>
+        </TabItem>
+
+        <TabItem x:Name="TabFonts" Header="Fonts" Tag="&#xE8D2;">
+          <ScrollViewer Style="{StaticResource Page}">
+            <StackPanel Margin="0,0,10,0">
+              <TextBlock Text="Adding and activating" Style="{StaticResource Heading}" />
+              <CheckBox x:Name="AutoStartBox" Content="Start WBFonts when I sign in" Margin="0,4,0,0" />
+              <TextBlock Style="{StaticResource CheckHint}" Text="Needed for Permanent activation: Windows forgets activated fonts at sign-out, and WBFonts turns them back on when it starts." />
+              <CheckBox x:Name="CopyBox" Content="Copy added fonts into the font folder" Margin="0,14,0,0" />
+              <TextBlock Style="{StaticResource CheckHint}" Text="When off, WBFonts points at fonts where they are and they stop working here if you move or delete them. Fonts already in the font folder are never copied." />
+              <CheckBox x:Name="SearchFolderBox" Content="Look in the font folder for a document's missing fonts" Margin="0,14,0,0" />
+              <TextBlock Style="{StaticResource CheckHint}" Text="When a document needs a font that's in no library, WBFonts looks for it among the font folder's other files, adds the ones it finds to a set named Auto Added with the date and time, and activates them. Sort them into your own sets later." />
+
+              <StackPanel x:Name="PreviewsPanel" Margin="0,14,0,0">
+                <TextBlock Text="Google Fonts previews" Style="{StaticResource Heading}" />
+                <TextBlock Style="{StaticResource Hint}" Text="Families you haven't downloaded show your preview sentence in a small sample fetched from Google as you scroll to them." />
+                <DockPanel Margin="0,10,0,0">
+                  <Button x:Name="ClearPreviewsButton" DockPanel.Dock="Right" Content="Clear previews" Click="ClearPreviews_Click" Margin="12,0,0,0" VerticalAlignment="Top"
+                          ToolTip="Delete the samples kept on this PC now" />
+                  <StackPanel VerticalAlignment="Center">
+                    <TextBlock x:Name="PreviewsText" FontSize="12" LineHeight="17" TextWrapping="Wrap" />
+                    <TextBlock Style="{StaticResource Hint}" Text="Clearing happens right away, and Cancel doesn't undo it." />
+                  </StackPanel>
+                </DockPanel>
+              </StackPanel>
+            </StackPanel>
+          </ScrollViewer>
+        </TabItem>
+      </TabControl>
+    </DockPanel>
+
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" shell:WindowChrome.IsHitTestVisibleInChrome="True">
+      <Button x:Name="MaximizeButton" Style="{StaticResource CaptionButton}" AutomationProperties.Name="Maximize">
+        <Path Data="M0.5,0.5 H9.5 V9.5 H0.5 Z" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1" />
+      </Button>
+      <Button x:Name="CloseButton" Style="{StaticResource CloseCaptionButton}" AutomationProperties.Name="Close without saving">
+        <Path Data="M0,0 L10,10 M10,0 L0,10" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1" />
+      </Button>
+    </StackPanel>
+  </Grid>
+</Window>

@@ -21,7 +21,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 {
     public static readonly RoutedCommand FocusSearchCommand = new(), ActivateCommand = new(), ActivatePermanentCommand = new(),
         DeactivateCommand = new(), RefreshCommand = new(), CloseFamilyCommand = new(), SaveCommand = new(),
-        ToggleDetailsCommand = new();
+        ToggleDetailsCommand = new(), PreferencesCommand = new();
 
     private const string FaceDragFormat = "WBFonts.FaceIds";
     private const string DefaultPreviewText = "The quick brown fox jumps over the lazy dog";
@@ -85,6 +85,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             KeepActiveGlyph.Margin = DeactivateGlyph.Margin = compact ? new Thickness(0) : new Thickness(0, 0, 7, 0);
             ActionButtons.UpdateLayout();
         }
+        // The list's title shares its line with the view choices, which give up some of their padding when there is little room.
+        foreach (var view in new[] { ViewFonts, ViewFamilies, ViewSpecimens }) view.Padding = new Thickness(width < 420 ? 7 : 12, 0, width < 420 ? 7 : 12, 0);
         // The preview box needs about 200 px beside the size readout and slider; otherwise it moves to its own line.
         bool wrap = width < ActionButtons.ActualWidth + 16 + 200 + 56 + 110;
         Grid.SetRow(PreviewControls, wrap ? 1 : 0);
@@ -128,6 +130,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         InitializeComponent();
         DataContext = this;
         WindowFrame.Attach(this, Root, MinimizeButton, MaximizeButton, CloseButton, 48);
+        WindowPlacement.Track(this, "Main");
         // Rows carry their own status colours, so they are rebuilt when the theme or accent changes.
         Theme.Changed += OnThemeChanged;
         ShowCatalogueName();
@@ -139,6 +142,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         CommandBindings.Add(new CommandBinding(DeactivateCommand, (_, _) => Deactivate()));
         CommandBindings.Add(new CommandBinding(RefreshCommand, (_, _) => RefreshSources()));
         CommandBindings.Add(new CommandBinding(UndoCommand, OnUndoKey));
+        CommandBindings.Add(new CommandBinding(PreferencesCommand, (_, _) => ShowPreferences()));
         CommandBindings.Add(new CommandBinding(ApplicationCommands.Help, (_, _) => ShowHelp()));
         CommandBindings.Add(new CommandBinding(ToggleDetailsCommand, (_, _) => ShowDetailsPanel(!_detailsShown, remember: true)));
         CommandBindings.Add(new CommandBinding(CloseFamilyCommand, (_, _) => CloseFamily(), (_, e) => e.CanExecute = FamilyPage.IsVisible));
@@ -229,7 +233,27 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
     private void OnThemeChanged() { if (IsLoaded && !_exiting) ReloadCurrent(); }
 
-    public void ShowStatus(string text) => StatusText.Text = text;
+    // The status bar says how things stand and how work is getting on; news of what was just done goes in a toast. Text
+    // about work in progress is put back to how things stood when the work ends.
+    private string _standing = "";
+
+    public void ShowStatus(string text) => StatusText.Text = _standing = text;
+
+    private void ShowProgress(string text) => StatusText.Text = text;
+
+    private void EndProgress() => StatusText.Text = _standing;
+
+    /// <summary>Says what was just done, or why nothing was, over the bottom right corner. A warning stays until it is closed.</summary>
+    private void ShowNews(string text, string? title = null, bool warning = false) => Toasts.Show(text, title, warning);
+
+    /// <summary>Says how something went: a passing toast, or one that stays and lists the fonts it couldn't be done for.</summary>
+    private void ShowResult(string news, string failedTitle, IReadOnlyList<string> failed, string? afterwards = null)
+    {
+        const int Most = 12;
+        if (failed.Count == 0) { ShowNews(news); return; }
+        ShowNews(news + "\n\n" + string.Join("\n", failed.Take(Most)) + (failed.Count > Most ? $"\n…and {failed.Count - Most:N0} more" : "") +
+                 (afterwards is null ? "" : "\n\n" + afterwards), failedTitle, warning: true);
+    }
 
     /// <summary>Brings the Windows and Adobe libraries up to date after start-up without holding up the window.</summary>
     public async void BeginBackgroundRefresh()
@@ -643,8 +667,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         DetailsColumn.Width = new GridLength(show ? _detailsWidth : 0);
         DetailsGapColumn.Width = new GridLength(show ? 12 : 0);
         ShowDetailsMenu.IsChecked = show;
-        DetailsToggle.Foreground = (Brush)FindResource(show ? "AccentInkBrush" : "MutedBrush");
-        DetailsToggle.Background = show ? (Brush)FindResource("ControlBrush") : Brushes.Transparent;
+        DetailsToggle.SetResourceReference(ForegroundProperty, show ? "AccentInkBrush" : "MutedBrush"); // follows the theme
+        if (show) DetailsToggle.SetResourceReference(BackgroundProperty, "ControlBrush"); else DetailsToggle.Background = Brushes.Transparent;
         string tip = show ? "Hide the details panel" : "Show the details panel";
         DetailsToggle.ToolTip = tip + " (Ctrl+I)";
         System.Windows.Automation.AutomationProperties.SetName(DetailsToggle, tip);
@@ -1123,7 +1147,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         }
         if (managed.Count == 0)
         {
-            ShowStatus(faces.Any(f => f.Row.Missing) ? "The font file is missing, so it cannot be activated. Relink it or check Problem fonts."
+            ShowNews(faces.Any(f => f.Row.Missing) ? "The font file is missing, so it cannot be activated. Relink it or check Problem fonts."
                 : faces.All(f => f.Row.Storage == StorageKind.Adobe) ? "Adobe Creative Cloud controls this font; switch it on or off in Creative Cloud."
                 : "Windows controls this font; use “Turn off in Windows” to switch it off.");
             return;
@@ -1222,7 +1246,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         var named = open.Select(p => p.Item1).Where(n => n.Length > 0).ToList();
         string where = named.Count == 0 ? "your fonts on fonts.adobe.com"
             : named.Count == 1 ? $"{named[0]} on fonts.adobe.com" : $"{string.Join(", ", named)} on fonts.adobe.com";
-        ShowStatus($"Opened {where}. Deactivate there; Creative Cloud then removes the fonts from this PC and WBFonts updates by itself.");
+        ShowNews($"Opened {where}. Deactivate there; Creative Cloud then removes the fonts from this PC and WBFonts updates by itself.");
     }
 
     private async void ActivateIds(List<long> ids, ActivationMode mode)
@@ -1262,7 +1286,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         if (result.FilesChanged > 0) RememberActivation("deactivating " + FontCount(ids.Count), before);
         Report(result, result.FilesChanged, "deactivated");
         if (deleted > 0 && result.Issues.Count == 0)
-            ShowStatus((result.FilesChanged > 0 ? $"{result.FilesChanged:N0} font file(s) deactivated. " : "") +
+            ShowNews((result.FilesChanged > 0 ? $"{result.FilesChanged:N0} font file(s) deactivated. " : "") +
                        $"Deleted {deleted:N0} Google Fonts file(s); download them again from Google Fonts › Browse all families.");
         if (deleted > 0) BuildNavigation();
         AfterChange();
@@ -1283,10 +1307,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
     private void Report(ActivationResult result, int changed, string verb)
     {
-        ShowStatus(changed == 0 && result.Issues.Count == 0 ? "Nothing to change." : $"{changed:N0} font file(s) {verb}." + (result.Issues.Count > 0 ? $" {result.Issues.Count:N0} could not be changed." : ""));
-        if (result.Issues.Count == 0) return;
-        string text = string.Join("\n", result.Issues.Take(10).Select(i => "• " + i.Describe())) + (result.Issues.Count > 10 ? $"\n…and {result.Issues.Count - 10} more" : "");
-        Msg.Show(this, text, "Some fonts were not changed", MessageBoxButton.OK, MessageBoxImage.Information);
+        ShowResult(changed == 0 && result.Issues.Count == 0 ? "Nothing to change." : $"{changed:N0} font file(s) {verb}." + (result.Issues.Count > 0 ? $" {result.Issues.Count:N0} could not be changed." : ""),
+            "Some fonts were not changed", result.Issues.Select(i => "• " + i.Describe()).ToList());
     }
 
     /// <summary>Permanent activation depends on WBFonts running at sign-in, so offer that once when it is first needed.</summary>
@@ -1359,27 +1381,27 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     {
         if (_busy) return default;
         _busy = true;
-        ShowStatus(status);
+        ShowProgress(status);
         Progress.IsIndeterminate = true;
         Progress.Visibility = Visibility.Visible;
         try { return await Task.Run(work); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException
                                        or ArgumentException or System.Net.Http.HttpRequestException or TaskCanceledException or Microsoft.Data.Sqlite.SqliteException)
         {
-            ShowStatus("");
+            EndProgress();
             Msg.Show(this, ex.Message, "WBFonts", MessageBoxButton.OK, MessageBoxImage.Warning);
             return default;
         }
-        finally { _busy = false; Progress.Visibility = Visibility.Collapsed; Progress.IsIndeterminate = false; }
+        finally { _busy = false; Progress.Visibility = Visibility.Collapsed; Progress.IsIndeterminate = false; EndProgress(); }
     }
 
     private IProgress<ImportProgress> ProgressReporter(string verb) => new Progress<ImportProgress>(p =>
     {
-        if (p.Total <= 0) return;
+        if (p.Total <= 0 || !_busy) return; // a last report can arrive after the work has ended
         Progress.IsIndeterminate = false;
         Progress.Maximum = p.Total;
         Progress.Value = p.Done;
-        if (p.CurrentFile.Length > 0) ShowStatus($"{verb} {p.Done:N0} of {p.Total:N0} — {Path.GetFileName(p.CurrentFile)}");
+        if (p.CurrentFile.Length > 0) ShowProgress($"{verb} {p.Done:N0} of {p.Total:N0} — {Path.GetFileName(p.CurrentFile)}");
     });
 
     // ---- adding and removing fonts -----------------------------------------
@@ -1431,7 +1453,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         var list = paths.ToList();
         var folders = foldersAsSets ? list.Where(Directory.Exists).ToList() : new List<string>();
         var loose = list.Except(folders).ToList();
-        bool copy = SettingsWindow.CopiesToVault(_db);
+        bool copy = PreferencesWindow.CopiesToVault(_db);
         var progress = ProgressReporter("Adding");
         var results = await Run(() =>
         {
@@ -1460,7 +1482,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
         int faces = results.Sum(x => x.Result.FacesAdded), files = results.Sum(x => x.Result.FilesAdded), present = results.Sum(x => x.Result.AlreadyPresent);
         var skipped = results.SelectMany(x => x.Result.Skipped).ToList();
-        ShowStatus($"Added {faces:N0} fonts from {files:N0} files to {_libraryNames.GetValueOrDefault(libraryId, "the library")}." +
+        ShowNews($"Added {faces:N0} fonts from {files:N0} files to {_libraryNames.GetValueOrDefault(libraryId, "the library")}." +
                    (present > 0 ? $" {present:N0} were already there." : "") +
                    (sets.Count == 1 ? $" They are in the set “{sets[0]}”." : sets.Count > 1 ? $" They are in {sets.Count:N0} sets named after their folders." : "") +
                    (skipped.Count > 0 ? $" {skipped.Count:N0} could not be read." : ""));
@@ -1556,16 +1578,12 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         if (missing.Count > 0) text.Append(_engine.Finder.FontFolder is { Enabled: true } ? $"Not in WBFonts or the font folder ({missing.Count:N0}):\n" : $"Not in WBFonts ({missing.Count:N0}):\n").Append(List(missing.Select(m => m.Wanted.Display))).Append("\n\n");
         if (type1.Count > 0) text.Append($"{type1.Count:N0} of these are PostScript Type 1 fonts, which Adobe apps no longer load. Clean up PostScript fonts can convert them.\n\n");
         if (result.Problems.Count > 0) text.Append(string.Join("\n", result.Problems.Take(5))).Append("\n\n");
-        ShowStatus($"{name}: {found.Count:N0} font(s) activated, {available:N0} already available, {missing.Count:N0} not in WBFonts." +
-                   (added.Count > 0 ? $" {added.Count:N0} came from the font folder and are in the set “{result.AddedFromFontFolder!.SetName}”." : ""));
         if (Dialogs.Choose(this, "Activate fonts for document", text.ToString().TrimEnd(), withCancel: false, "Open document", "Close") == 0)
         {
             try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true }); }
-            catch (System.ComponentModel.Win32Exception ex) { ShowStatus($"Could not open {name}: {ex.Message}"); }
+            catch (System.ComponentModel.Win32Exception ex) { ShowNews($"Could not open {name}: {ex.Message}"); }
         }
     }
-
-    private bool _dropped;
 
     private void OnNavDrop(object sender, DragEventArgs e)
     {
@@ -1575,7 +1593,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         if (e.Data.GetData(FaceDragFormat) is long[] ids)
         {
             e.Handled = true;
-            if (DropFaces(ids, node, CopyHeld(e)) is { } message) { _dropped = true; ShowStatus(message); AfterChange(); }
+            if (DropFaces(ids, node, CopyHeld(e)) is { } message) { ShowNews(message); AfterChange(); }
         }
         else if (e.Data.GetData(DataFormats.FileDrop) is string[] files && node is { LibraryId: long libraryId, LibraryKind: LibraryKind.Local })
         {
@@ -1749,16 +1767,14 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         var sel = Selected;
         var ids = sel.Select(f => f.Id).ToArray();
         if (ids.Length == 0) return;
-        string before = StatusText.Text;
-        ShowStatus($"Drop {ids.Length:N0} font(s) on a library or set to move them there; hold Ctrl to copy instead. Windows, Adobe and Google fonts are always linked and stay where they are.");
-        _dropped = false;
+        ShowProgress($"Drop {ids.Length:N0} font(s) on a library or set to move them there; hold Ctrl to copy instead. Windows, Adobe and Google fonts are always linked and stay where they are.");
         _dropPreview.Clear();
         _dragFromSet = _node?.SetId;
         try { DragDrop.DoDragDrop(FaceList, new DataObject(FaceDragFormat, ids), DragDropEffects.Move | DragDropEffects.Copy | DragDropEffects.Link); }
         finally
         {
             ClearDropTarget();
-            if (!_dropped) ShowStatus(before);
+            EndProgress();
         }
     }
 
@@ -1775,7 +1791,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         var ids = chosen.Where(f => !f.Row.IsReadOnly && !f.IsLink).Select(f => f.Id).ToList();
         if (links.Count == 0 && ids.Count == 0)
         {
-            if (chosen.Count > 0) ShowStatus("Windows and Adobe fonts can't be removed from WBFonts; turn them off in Windows, or deactivate them in Adobe Fonts.");
+            if (chosen.Count > 0) ShowNews("Windows and Adobe fonts can't be removed from WBFonts; turn them off in Windows, or deactivate them in Adobe Fonts.");
             return;
         }
         var linkUsage = links.Count > 0 ? _db.SnapshotUsage(links) : null;
@@ -1787,7 +1803,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         var parts = new List<string>();
         if (ids.Count > 0) parts.Add($"Removed {FontCount(ids.Count)} from WBFonts; their files are where they were.");
         if (unlinked > 0) parts.Add($"Unlinked {FontCount(unlinked)} from {_node?.Title ?? "the library"}; they are still in Windows, Adobe or Google Fonts.");
-        ShowStatus(string.Join(" ", parts) + " Ctrl+Z puts them back.");
+        ShowNews(string.Join(" ", parts) + " Ctrl+Z puts them back.");
         AfterChange();
     }
 
@@ -1805,7 +1821,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private void PlaceSelection(long libraryId, long? setId, string name)
     {
         RememberUsage($"putting {FontCount(SelectedIds.Count)} in {name}", SelectedIds);
-        ShowStatus(PlacedText(_engine.Library.Place(SelectedIds, libraryId, setId), name, setId is not null));
+        ShowNews(PlacedText(_engine.Library.Place(SelectedIds, libraryId, setId), name, setId is not null));
         AfterChange();
     }
 
@@ -1856,7 +1872,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         if (ids.Count == 0) return;
         RememberUsage($"taking {FontCount(ids.Count)} out of {_node.Title}", ids);
         _db.RemoveFacesFromSet(setId, ids);
-        ShowStatus($"Took {ids.Count:N0} font(s) out of {_node.Title}. They are still in the library. Ctrl+Z puts them back.");
+        ShowNews($"Took {ids.Count:N0} font(s) out of {_node.Title}. They are still in the library. Ctrl+Z puts them back.");
         AfterChange();
     }
 
@@ -1875,13 +1891,13 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         int? copied = await Run<int?>(() => _engine.Library.Export(ids, folder), "Exporting…");
         if (copied is null) return;
         int adobe = Selected.Count(f => f.Row.Storage == StorageKind.Adobe);
-        ShowStatus($"Exported {copied:N0} file(s) to {folder}." + (adobe > 0 ? $" {adobe:N0} Adobe font(s) were left out; Adobe's license keeps them inside Creative Cloud." : ""));
+        ShowNews($"Exported {copied:N0} file(s) to {folder}." + (adobe > 0 ? $" {adobe:N0} Adobe font(s) were left out; Adobe's license keeps them inside Creative Cloud." : ""));
     }
 
     // ---- libraries, sets, tools --------------------------------------------
 
-    private void OnSettings(object sender, RoutedEventArgs e) =>
-        new SettingsWindow(_db, _engine.VaultFolder, MoveFontFolderAsync, _engine.GooglePreviews, OnClearGooglePreviews,
+    private void ShowPreferences() =>
+        new PreferencesWindow(_db, _engine.VaultFolder, MoveFontFolderAsync, _engine.GooglePreviews, OnClearGooglePreviews,
             _engine.Sharing, SetSharing, SyncNowAsync) { Owner = this }.ShowDialog();
 
     private void OnAbout(object sender, RoutedEventArgs e)
@@ -1922,7 +1938,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private void OnSaveSmartSet(object sender, RoutedEventArgs e)
     {
         string text = SearchBox.Text.Trim();
-        if (text.Length == 0) { Msg.Show(this, "Type a search first; the smart set will keep showing whatever matches it.", "Smart set", MessageBoxButton.OK, MessageBoxImage.Information); return; }
+        if (text.Length == 0) { ShowNews("Type a search first; the smart set will keep showing whatever matches it."); return; }
         if (Dialogs.Ask(this, "Save search as smart set", "Name", text) is not { } name) return;
         var smart = _db.AddSmartSet(name, (_node?.Query ?? new FaceQuery()) with { Text = text, SearchIn = _searchIn });
         Remember($"saving the smart set \"{name}\"", () => _db.DeleteSmartSet(smart.Id));
@@ -1958,9 +1974,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         string scope = selected.Count > 0 ? "the selected fonts" : "your libraries";
         if (plan.Twins.Count == 0 && plan.ToConvert.Count == 0)
         {
-            Msg.Show(this, $"There are no PostScript Type 1 fonts in {scope} to clean up." +
-                           (plan.InstalledInWindows > 0 ? $"\n\n{plan.InstalledInWindows:N0} PostScript fonts are installed in Windows; WBFonts leaves those to Windows." : ""),
-                "Clean up PostScript fonts", MessageBoxButton.OK, MessageBoxImage.Information);
+            ShowNews($"There are no PostScript Type 1 fonts in {scope} to clean up." +
+                     (plan.InstalledInWindows > 0 ? $" {plan.InstalledInWindows:N0} PostScript fonts are installed in Windows; WBFonts leaves those to Windows." : ""));
             return;
         }
         string Examples(IEnumerable<string> names) =>
@@ -1990,12 +2005,9 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         if (result.Retired > 0) parts.Add($"Retired {result.Retired:N0} PostScript font(s) that had a modern copy.");
         if (result.Converted > 0) parts.Add($"Converted {result.Converted:N0} to OpenType.");
         if (result.Failed.Count > 0) parts.Add($"{result.Failed.Count:N0} could not be changed.");
-        ShowStatus(parts.Count > 0 ? string.Join(" ", parts) : "Nothing was changed.");
-        AfterChange(); // before the dialog, so the converted fonts start being studied while it is open
-        if (result.Failed.Count > 0)
-            Msg.Show(this, string.Join("\n", result.Failed.Take(12).Select(f => $"• {f.Font}: {f.Reason}")) +
-                           (result.Failed.Count > 12 ? $"\n…and {result.Failed.Count - 12:N0} more" : "") +
-                           "\n\nThese fonts were left exactly as they were.", "Some PostScript fonts were not changed", MessageBoxButton.OK, MessageBoxImage.Information);
+        ShowResult(parts.Count > 0 ? string.Join(" ", parts) : "Nothing was changed.", "Some PostScript fonts were not changed",
+            result.Failed.Select(f => $"• {f.Font}: {f.Reason}").ToList(), "These fonts were left exactly as they were.");
+        AfterChange();
     }
 
     private void OnOpenFontFolder(object sender, RoutedEventArgs e) => OpenFolder(_engine.VaultFolder);
@@ -2005,8 +2017,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         string folder = _engine.Library.DeletedRoot;
         if (!Directory.Exists(folder))
         {
-            Msg.Show(this, "Nothing has been deleted yet. Fonts you delete, retired PostScript fonts and the originals of corrected fonts go here:\n\n" + folder,
-                "Deleted folder", MessageBoxButton.OK, MessageBoxImage.Information);
+            ShowNews("Nothing has been deleted yet. Fonts you delete, retired PostScript fonts and the originals of corrected fonts go here:\n\n" + folder);
             return;
         }
         OpenFolder(folder);
@@ -2031,8 +2042,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         if (sel.Count == 0)
         {
             if (chosen.Count > 0)
-                Msg.Show(this, "Only your own fonts can be deleted here. Windows fonts can be turned off, Adobe fonts belong to Creative Cloud, and Google Fonts are removed in Google Fonts › Browse all families.",
-                    "Delete font files", MessageBoxButton.OK, MessageBoxImage.Information);
+                ShowNews("Only your own fonts can be deleted here. Windows fonts can be turned off, Adobe fonts belong to Creative Cloud, and Google Fonts are removed in Google Fonts › Browse all families.");
             return;
         }
         // A collection file holds several fonts and goes as a whole.
@@ -2047,7 +2057,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         text.Append(_engine.Library.DeletedFontsRoot);
         if (outside > 0) text.Append($"\n\n{outside:N0} of the files are outside the font folder, and are moved out of their folders too.");
         if (skipped > 0) text.Append($"\n\n{skipped:N0} Windows, Adobe or Google font(s) in the selection are left alone.");
-        if (Dialogs.Choose(this, "Delete font files", text.ToString(), "Delete") != 0) return;
+        if (Dialogs.ChooseDanger(this, "Delete font files", text.ToString(), "Delete") != 0) return;
 
         var ids = sel.Select(f => f.Id).ToList();
         var snapshot = _db.SnapshotFacesFiles(ids);
@@ -2057,15 +2067,12 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         if (result.Files > 0)
             Remember($"deleting {result.Files:N0} font file(s)", async () =>
                 await Run<int?>(() => _engine.Library.UndoDelete(result, snapshot), "Putting font files back…") is not null);
-        ShowStatus(result.Files == 0 ? "No font files were deleted." : $"Deleted {result.Files:N0} font file(s) ({result.Fonts:N0} fonts). They are in the Deleted folder; Ctrl+Z puts them back.");
+        ShowResult(result.Files == 0 ? "No font files were deleted." : $"Deleted {result.Files:N0} font file(s) ({result.Fonts:N0} fonts). They are in the Deleted folder; Ctrl+Z puts them back.",
+            "Some fonts were not deleted", result.Failed.Select(f => $"• {f.Font}: {f.Reason}").ToList(), "These fonts were left as they were.");
         AfterChange();
-        if (result.Failed.Count > 0)
-            Msg.Show(this, string.Join("\n", result.Failed.Take(12).Select(f => $"• {f.Font}: {f.Reason}")) +
-                           (result.Failed.Count > 12 ? $"\n…and {result.Failed.Count - 12:N0} more" : "") +
-                           "\n\nThese fonts were left as they were.", "Some fonts were not deleted", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
-    /// <summary>Moves the font folder for Settings, after saying what will happen. Returns the font folder afterwards, or null if it didn't move.</summary>
+    /// <summary>Moves the font folder for Preferences, after saying what will happen. Returns the font folder afterwards, or null if it didn't move.</summary>
     private async Task<string?> MoveFontFolderAsync(string folder)
     {
         string current = _engine.VaultFolder;
@@ -2081,7 +2088,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         var progress = ProgressReporter("Moving");
         int? moved = await Run<int?>(() => _engine.MoveFontFolder(folder, progress), "Moving the font folder…");
         if (moved is null) return null;
-        ShowStatus($"The font folder is now {_engine.VaultFolder}" + (moved > 0 ? $"; {moved:N0} file(s) moved." : "."));
+        ShowNews($"The font folder is now {_engine.VaultFolder}" + (moved > 0 ? $"; {moved:N0} file(s) moved." : "."));
         AfterChange();
         // The new folder may hold a library another computer shares; and a shared library is watched where it now is.
         OfferSharing();
@@ -2101,7 +2108,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         var result = await Run(() => (object)_engine.RefreshExternalSources(), "Reading Windows and Adobe fonts…");
         if (result is null) return;
         var (system, adobe) = ((Core.Sources.SourceRefresh, Core.Sources.SourceRefresh))result;
-        ShowStatus($"Windows fonts: {system.Total:N0} files ({system.Added:N0} new). Adobe Fonts: {adobe.Total:N0} synced ({adobe.Added:N0} new, {adobe.Removed:N0} gone).");
+        ShowNews($"Windows fonts: {system.Total:N0} files ({system.Added:N0} new). Adobe Fonts: {adobe.Total:N0} synced ({adobe.Added:N0} new, {adobe.Removed:N0} gone).");
         AfterChange();
     }
 
@@ -2143,7 +2150,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         string folder = vault;
         var r = await Run(() => _engine.MonotypeImporter.Import(folder, choice == 0, progress), "Importing from Monotype Connect…");
         if (r is null) return;
-        ShowStatus($"Imported {r.Faces:N0} fonts into {r.Libraries:N0} libraries with {r.Sets:N0} sets and {r.Favorites:N0} favorites." +
+        ShowNews($"Imported {r.Faces:N0} fonts into {r.Libraries:N0} libraries with {r.Sets:N0} sets and {r.Favorites:N0} favorites." +
                    (r.MissingFiles + r.Unreadable > 0 ? $" {r.MissingFiles + r.Unreadable:N0} files could not be imported." : ""));
         AfterChange();
     }
@@ -2232,8 +2239,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             return (Faces: faces, Ids: ids);
         }, "Downloading from Google Fonts…");
         if (result.Ids is null) return;
-        ShowStatus($"Downloaded {families.Count - failures.Count:N0} families ({result.Faces:N0} new fonts) into Google Fonts.");
-        if (failures.Count > 0) Msg.Show(this, string.Join("\n", failures.Take(10)), "Some families could not be downloaded", MessageBoxButton.OK, MessageBoxImage.Information);
+        ShowResult($"Downloaded {families.Count - failures.Count:N0} families ({result.Faces:N0} new fonts) into Google Fonts.", "Some families could not be downloaded", failures);
         BuildNavigation();
         LoadGoogleCatalogue();
         if (activate && result.Ids.Count > 0) ActivateIds(result.Ids, ActivationMode.Temporary);
@@ -2247,7 +2253,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         if (Msg.Show(this, $"Remove {families.Count:N0} downloaded Google Fonts families? They are deactivated and their files deleted; you can download them again at any time.",
                 "Google Fonts", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
         await Run<object?>(() => { foreach (string f in families) _engine.GoogleFonts.UninstallFamily(f); return null; }, "Removing…");
-        ShowStatus($"Removed {families.Count:N0} Google Fonts families.");
+        ShowNews($"Removed {families.Count:N0} Google Fonts families.");
         BuildNavigation();
         LoadGoogleCatalogue();
     }
@@ -2256,7 +2262,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     {
         int? count = await Run<int?>(() => _engine.GoogleFonts.RefreshCatalogueAsync().GetAwaiter().GetResult(), "Fetching the Google Fonts catalog…");
         if (count is null) return;
-        ShowStatus($"Google Fonts catalog updated: {count:N0} families.");
+        ShowNews($"Google Fonts catalog updated: {count:N0} families.");
         BuildNavigation();
         LoadGoogleCatalogue();
     }
@@ -2274,7 +2280,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private async void RelinkFaces(IReadOnlyList<FaceRow> faces, string scope)
     {
         faces = faces.Where(f => !f.IsReadOnly).ToList();
-        if (faces.Count == 0) { Msg.Show(this, "There are no fonts here to relink.", "Relink fonts"); return; }
+        if (faces.Count == 0) { ShowNews("There are no fonts here to relink."); return; }
         var dialog = new OpenFolderDialog { Title = $"Choose the folder that holds your copies of the fonts in {scope}" };
         if (dialog.ShowDialog(this) != true) return;
         string folder = dialog.FolderName;
@@ -2298,20 +2304,18 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         bool loose = choices[choice].StartsWith("Relink all", StringComparison.Ordinal);
         var result = await Run(() => _engine.Relink.Apply(plan, loose), "Relinking…");
         if (result is null) return;
-        ShowStatus($"Relinked {result.Relinked:N0} font files to {folder}." + (result.VaultCopiesDeleted > 0 ? $" {result.VaultCopiesDeleted:N0} vault copies removed." : "") +
-                   (plan.NotFound.Count > 0 ? $" {plan.NotFound.Count:N0} were not found there." : ""));
+        ShowResult($"Relinked {result.Relinked:N0} font files to {folder}." + (result.VaultCopiesDeleted > 0 ? $" {result.VaultCopiesDeleted:N0} vault copies removed." : "") +
+                   (plan.NotFound.Count > 0 ? $" {plan.NotFound.Count:N0} were not found there." : ""),
+            "Some fonts were not relinked", result.Skipped.Select(k => $"• {k.Name} — {k.Reason}").ToList());
         AfterChange();
-        if (result.Skipped.Count > 0)
-            Msg.Show(this, string.Join("\n", result.Skipped.Take(10).Select(k => $"• {k.Name} — {k.Reason}")) +
-                           (result.Skipped.Count > 10 ? $"\n…and {result.Skipped.Count - 10} more" : ""), "Some fonts were not relinked");
     }
 
     // ---- similar fonts, glyphs ---------------------------------------------
 
     private void OnShowGlyphs(object sender, RoutedEventArgs e)
     {
-        if (FaceList.SelectedItem is not FaceItem item) { ShowStatus("Select a font to see its glyphs."); return; }
-        if (item.Row.Missing) { Msg.Show(this, "The font file is missing, so its glyphs cannot be shown.", "Glyphs"); return; }
+        if (FaceList.SelectedItem is not FaceItem item) { ShowNews("Select a font to see its glyphs."); return; }
+        if (item.Row.Missing) { ShowNews("The font file is missing, so its glyphs cannot be shown."); return; }
         new GlyphWindow(item) { Owner = this }.Show();
     }
 
@@ -2320,7 +2324,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private async void OnCollect(object sender, RoutedEventArgs e)
     {
         var faces = Selected.Count > 0 ? Selected : FaceList.Items.Cast<FaceItem>().ToList();
-        if (faces.Count == 0) { ShowStatus("There are no fonts to collect."); return; }
+        if (faces.Count == 0) { ShowNews("There are no fonts to collect."); return; }
         string what = Selected.Count > 0 ? $"the {faces.Count:N0} selected fonts" : $"all {faces.Count:N0} fonts in this list";
         if (Dialogs.Ask(this, "Collect for output", $"Name for the collection of {what}", _node?.SetId is not null ? _node.Title : "Fonts") is not { } name) return;
         var dialog = new OpenFolderDialog { Title = "Choose where to put the collected fonts" };
@@ -2331,7 +2335,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         string parent = dialog.FolderName;
         var result = await Run(() => _engine.Library.Collect(ids, parent, name, form == 1), "Collecting fonts…");
         if (result is null) return;
-        ShowStatus($"Collected {result.FontsListed:N0} fonts ({result.FilesCopied:N0} files) into {result.Location}." +
+        ShowNews($"Collected {result.FontsListed:N0} fonts ({result.FilesCopied:N0} files) into {result.Location}." +
                    (result.AdobeLeftOut > 0 ? $" {result.AdobeLeftOut:N0} Adobe fonts are listed in the report but not copied." : "") +
                    (result.Missing > 0 ? $" {result.Missing:N0} were missing." : ""));
         if (form == 1) Shell.RevealInExplorer(result.Location);
@@ -2352,7 +2356,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         var progress = ProgressReporter("Archiving");
         var result = await Run(() => ArchiveService.Create(_db, _engine.VaultFolder, path, choice == 0, progress), "Creating the archive…");
         if (result is null) return;
-        ShowStatus($"Archived the catalog and {result.FontFiles:N0} files to {result.Path} ({result.Bytes / 1048576.0:N1} MB).");
+        ShowNews($"Archived the catalog and {result.FontFiles:N0} files to {result.Path} ({result.Bytes / 1048576.0:N1} MB).");
     }
 
     private void OnArchiveRestore(object sender, RoutedEventArgs e)
@@ -2382,7 +2386,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private void OnWindowsFontsOff(object sender, RoutedEventArgs e)
     {
         var fonts = Selected.Where(f => f.Row.Storage == StorageKind.System && f.Row.IsActive).ToList();
-        if (fonts.Count == 0) { ShowStatus("Select fonts in Windows Fonts to turn off."); return; }
+        if (fonts.Count == 0) { ShowNews("Select fonts in Windows Fonts to turn off."); return; }
         int choice = Dialogs.Choose(this, "Turn off Windows fonts",
             $"Turn off {fonts.Select(f => f.FilePath).Distinct().Count():N0} font file(s) installed in Windows?\n\n" +
             "They disappear from every application's font menu. The files are not moved or deleted, and you can turn them back on here at any time. " +
@@ -2393,14 +2397,14 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private void OnWindowsFontsOn(object sender, RoutedEventArgs e)
     {
         var fonts = Selected.Where(f => f.Row.Storage == StorageKind.System && !f.Row.IsActive).ToList();
-        if (fonts.Count == 0) { ShowStatus("Select turned-off fonts in Windows Fonts to turn back on."); return; }
+        if (fonts.Count == 0) { ShowNews("Select turned-off fonts in Windows Fonts to turn back on."); return; }
         SwitchWindowsFonts(fonts.Select(f => f.FilePath).Distinct().ToList(), off: false);
     }
 
     private void OnWindowsFontsRestore(object sender, RoutedEventArgs e)
     {
         var all = _engine.SystemSwitch.TurnedOff().Select(t => t.Path).Distinct().ToList();
-        if (all.Count == 0) { ShowStatus("No Windows fonts are turned off."); return; }
+        if (all.Count == 0) { ShowNews("No Windows fonts are turned off."); return; }
         SwitchWindowsFonts(all, off: false);
     }
 
@@ -2425,12 +2429,9 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             finally { try { File.Delete(list); } catch (IOException) { } }
         }
         await Run(() => (object)_engine.SystemFonts.Refresh(), "Reading Windows fonts…");
-        ShowStatus($"{changed:N0} Windows font file(s) turned {(off ? "off" : "back on")}." +
-                   (cancelled ? $" {result.NeedElevation.Count:N0} need an administrator's approval, which was not given." : ""));
+        ShowResult($"{changed:N0} Windows font file(s) turned {(off ? "off" : "back on")}." +
+                   (cancelled ? $" {result.NeedElevation.Count:N0} need an administrator's approval, which was not given." : ""),
+            "Some fonts were left on", result.Protected.Select(p => "• " + Path.GetFileName(p)).ToList(), "Windows relies on these fonts.");
         AfterChange();
-        if (result.Protected.Count > 0)
-            Msg.Show(this, "These are fonts Windows relies on, so they were left on:\n\n" +
-                           string.Join("\n", result.Protected.Take(12).Select(p => "• " + Path.GetFileName(p))) +
-                           (result.Protected.Count > 12 ? $"\n…and {result.Protected.Count - 12} more" : ""), "Windows fonts");
     }
 }
