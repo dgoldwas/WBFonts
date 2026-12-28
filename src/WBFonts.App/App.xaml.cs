@@ -16,7 +16,10 @@ public partial class App : Application
     /// True when a test or the screenshot tool hosts these windows rather than WBFonts.exe itself. Then WBFonts never starts up
     /// by itself (which would open the real library), checks for updates or offers the Adobe plug-ins.
     /// </summary>
-    public static readonly bool Hosted = System.Reflection.Assembly.GetEntryAssembly() != typeof(App).Assembly;
+    public static readonly bool Hosted = IsHosted(System.Reflection.Assembly.GetEntryAssembly());
+
+    /// <param name="entry">The program that was started. For WBFonts.exe it is this assembly, whatever started it and with whatever arguments.</param>
+    public static bool IsHosted(System.Reflection.Assembly? entry) => entry != typeof(App).Assembly;
 
     /// <summary>The open library database's engine; null while none is open.</summary>
     public Engine? Engine { get; private set; }

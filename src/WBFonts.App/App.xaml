@@ -435,6 +435,9 @@
       </Setter>
     </Style>
 
+    <!-- Windows paints the corner where two scroll bars meet in this color, a white square in the dark theme; the panel shows through instead. -->
+    <SolidColorBrush x:Key="{x:Static SystemColors.ControlBrushKey}" Color="Transparent" />
+
     <Style TargetType="ScrollBar">
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="Width" Value="10" />
@@ -1020,12 +1023,15 @@
         <Setter.Value>
           <ControlTemplate TargetType="TreeViewItem">
             <StackPanel>
-              <Border x:Name="Bd" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" CornerRadius="8" Padding="2,4,6,4" Margin="0,0,0,1">
+              <Grid Margin="0,0,0,1">
+              <Border x:Name="Bd" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" CornerRadius="7" Padding="2,4,6,4">
                 <DockPanel>
                   <ToggleButton x:Name="Expander" DockPanel.Dock="Left" Style="{StaticResource TreeExpander}" ClickMode="Press" IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}}" />
                   <ContentPresenter x:Name="PART_Header" ContentSource="Header" VerticalAlignment="Center" />
                 </DockPanel>
               </Border>
+              <Border x:Name="ActiveMarker" Width="3" Height="14" CornerRadius="1.5" Background="{DynamicResource SelectionMarkBrush}" HorizontalAlignment="Left" IsHitTestVisible="False" Visibility="Collapsed" />
+              </Grid>
               <ItemsPresenter x:Name="ItemsHost" Margin="14,0,0,0" />
             </StackPanel>
             <ControlTemplate.Triggers>
@@ -1036,11 +1042,11 @@
                 <Setter TargetName="Expander" Property="Visibility" Value="Hidden" />
               </Trigger>
               <Trigger SourceName="Bd" Property="IsMouseOver" Value="True">
-                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ControlBrush}" />
+                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource TabHoverBrush}" />
               </Trigger>
               <Trigger Property="IsSelected" Value="True">
-                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource SelectedBrush}" />
-                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource PanelBorderBrush}" />
+                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource TabSelectedBrush}" />
+                <Setter TargetName="ActiveMarker" Property="Visibility" Value="Visible" />
               </Trigger>
               <Trigger Property="IsKeyboardFocused" Value="True">
                 <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentInkBrush}" />

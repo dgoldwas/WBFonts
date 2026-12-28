@@ -10,6 +10,7 @@
 
 - **Settings is now Preferences**, opened with **Edit › Preferences…** or **Ctrl+,**. Its pages are down the left side, and **OK** saves your changes while **Cancel** puts everything back, including the theme and accent you were trying out. Moving the font folder, **Sync now** and **Clear previews** still happen as soon as you choose them.
 - **Buttons, fields, dropdowns, check boxes, dialogs and tooltips match WB Tunes** and the other Warm Butter apps. Buttons that delete something are red.
+- **The selected sidebar row has a bar at its left edge**, as in WB Tunes, and the white square where the font list's two scroll bars meet is gone.
 - **News appears in a small note at the bottom right** instead of the status bar, and goes away by itself. When something couldn't be done for some fonts, the note lists them and stays until you close it. The status bar still shows work in progress and how things stand.
 
 ## 2026.12.21.1 — 2026-12-21

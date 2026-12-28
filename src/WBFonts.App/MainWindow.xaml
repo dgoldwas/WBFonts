@@ -461,6 +461,9 @@
                   <Setter TargetName="dropEdge" Property="BorderBrush" Value="{DynamicResource AccentInkBrush}" />
                   <Setter TargetName="dropEdge" Property="Background" Value="{DynamicResource ControlBrush}" />
                 </DataTrigger>
+                <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                  <Setter TargetName="title" Property="FontWeight" Value="SemiBold" />
+                </DataTrigger>
                 <DataTrigger Binding="{Binding IsHeader}" Value="True">
                   <Setter TargetName="title" Property="FontSize" Value="11" />
                   <Setter TargetName="title" Property="FontWeight" Value="Bold" />

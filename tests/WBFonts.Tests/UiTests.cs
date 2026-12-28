@@ -63,13 +63,23 @@ public sealed class Ui : IDisposable
     public static void During(Func<object?> showDialog, Action<Window> act)
     {
         Exception? failure = null;
-        Application.Current.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () =>
+        var before = Application.Current.Windows.OfType<Window>().Where(w => w.IsVisible).ToList();
+        int waits = 0;
+        void Act()
         {
-            var window = Application.Current.Windows.OfType<Window>().Last(w => w.IsVisible);
+            var window = Application.Current.Windows.OfType<Window>().LastOrDefault(w => w.IsVisible && !before.Contains(w));
+            if (window is null)
+            {
+                // Opening it can run other work first; look again once that is done.
+                if (++waits < 1000) Application.Current.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, Act);
+                else failure = new InvalidOperationException("No dialog opened.");
+                return;
+            }
             try { act(window); }
             catch (Exception ex) { failure = ex; }
             if (window.IsVisible) window.Close();
-        });
+        }
+        Application.Current.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, Act);
         showDialog();
         if (failure is not null) ExceptionDispatchInfo.Capture(failure).Throw();
     }
@@ -287,9 +297,56 @@ public sealed class PreferencesTests(Ui ui)
     });
 }
 
+/// <summary>
+/// WBFonts does nothing at startup when something else hosts it, and must never take itself for hosted when it was really started.
+/// This checks the decision itself; no test may run the real startup, which opens the real library.
+/// </summary>
+public sealed class StartupGuardTests
+{
+    [Fact]
+    public void Only_WBFonts_itself_starts_up()
+    {
+        var wbfonts = typeof(App.App).Assembly;
+        Assert.False(App.App.IsHosted(wbfonts));
+        Assert.True(App.App.IsHosted(typeof(StartupGuardTests).Assembly));
+        Assert.True(App.App.IsHosted(System.Reflection.Assembly.GetEntryAssembly()));
+        Assert.True(App.App.IsHosted(null));
+    }
+
+    [Fact]
+    public void Starting_WBFonts_exe_enters_through_the_app_class()
+    {
+        // The program Windows runs loads WBFonts.dll, and its entry point is in App, so the entry assembly is the one the guard compares with.
+        var entry = typeof(App.App).Assembly.EntryPoint!;
+        Assert.Equal(typeof(App.App), entry.DeclaringType);
+        Assert.Equal("WBFonts", entry.DeclaringType!.Assembly.GetName().Name);
+    }
+}
+
 [Collection("ui")]
 public sealed class ToastAndDialogTests(Ui ui)
 {
+    [Fact]
+    public void The_selected_sidebar_row_has_the_bar_and_scroll_bar_corners_show_the_panel() => ui.Run(() =>
+    {
+        using var test = new TestEngine();
+        test.Engine.EnsureDefaultLibrary();
+        var window = new MainWindow(test.Engine);
+        window.Show();
+        Ui.Settle();
+        var rows = Ui.All<TreeViewItem>(Ui.Named<TreeView>(window, "Nav")).ToList();
+        rows.First(r => !r.HasItems).IsSelected = true;
+        Ui.Settle();
+        var marked = rows.Where(r => ((Border)r.Template.FindName("ActiveMarker", r)).IsVisible).ToList();
+        var row = Assert.Single(marked);
+        Assert.True(row.IsSelected);
+        var bar = (Border)row.Template.FindName("ActiveMarker", row);
+        Assert.Equal((3.0, 14.0), (bar.Width, bar.Height)); // as drawn it is rounded to whole pixels
+        Assert.Equal(new CornerRadius(7), ((Border)row.Template.FindName("Bd", row)).CornerRadius);
+        Assert.Equal(Colors.Transparent, ((SolidColorBrush)Ui.Named<ListView>(window, "FaceList").FindResource(SystemColors.ControlBrushKey)).Color);
+        window.CloseForExit();
+    });
+
     private static (Window, ToastHost) Host()
     {
         var toasts = new ToastHost();
