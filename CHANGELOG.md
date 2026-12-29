@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026.12.29.2 — 2026-12-29
+
+### Fixed
+
+- **WBFonts no longer forgets where its windows were** when another program, such as a backup or a virus scanner, briefly holds the file that remembers them. It tries again for a moment, and never replaces a file it couldn't read.
+- **It no longer forgets which library database was open, or the recent ones,** for the same reason. Before, if that file was held just as WBFonts started, it could open the default library database instead of yours and clear the list under **File › Open recent**. Your libraries and fonts were not affected.
+
 ## 2026.12.29.1 — 2026-12-29
 
 ### Added
