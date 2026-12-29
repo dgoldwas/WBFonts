@@ -21,64 +21,6 @@
     <KeyBinding Key="OemComma" Modifiers="Control" Command="{x:Static local:MainWindow.PreferencesCommand}" />
   </Window.InputBindings>
   <Window.Resources>
-    <!-- The top bar's buttons and menus. -->
-    <Style x:Key="WindowButton" TargetType="Button" BasedOn="{StaticResource CaptionButton}">
-      <Setter Property="FontFamily" Value="{StaticResource Icons}" />
-      <Setter Property="FontSize" Value="10" />
-      <Style.Triggers>
-        <Trigger Property="IsPressed" Value="True">
-          <Setter Property="Background" Value="{DynamicResource ControlPressedBrush}" />
-        </Trigger>
-      </Style.Triggers>
-    </Style>
-    <Style x:Key="GearButton" TargetType="Button" BasedOn="{StaticResource IconButton}">
-      <Setter Property="Width" Value="36" />
-      <Setter Property="FontFamily" Value="{StaticResource Icons}" />
-      <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
-      <Setter Property="Cursor" Value="Arrow" />
-    </Style>
-    <Style x:Key="UpdatePill" TargetType="Button" BasedOn="{StaticResource PrimaryButton}">
-      <Setter Property="Height" Value="26" />
-      <Setter Property="Padding" Value="11,0" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="FocusVisualStyle">
-        <Setter.Value>
-          <Style>
-            <Setter Property="Control.Template">
-              <Setter.Value>
-                <ControlTemplate><Border Margin="-2" CornerRadius="15" BorderThickness="2" BorderBrush="{DynamicResource AccentInkBrush}" /></ControlTemplate>
-              </Setter.Value>
-            </Setter>
-          </Style>
-        </Setter.Value>
-      </Setter>
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="Button">
-            <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="13" Padding="{TemplateBinding Padding}">
-              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-            </Border>
-            <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bd" Property="Opacity" Value="0.9" /></Trigger>
-              <Trigger Property="IsPressed" Value="True"><Setter TargetName="Bd" Property="Opacity" Value="0.76" /></Trigger>
-              <Trigger Property="IsEnabled" Value="False">
-                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource SubtleBrush}" />
-                <Setter Property="Foreground" Value="{DynamicResource FaintBrush}" />
-              </Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
-    <Style x:Key="MenuBarItem" TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}">
-      <Setter Property="Margin" Value="0,0,2,0" />
-      <Setter Property="Foreground" Value="{DynamicResource BodyTextBrush}" />
-      <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
-      <Style.Triggers>
-        <Trigger Property="IsHighlighted" Value="True"><Setter Property="Foreground" Value="{DynamicResource TextBrush}" /></Trigger>
-        <Trigger Property="IsSubmenuOpen" Value="True"><Setter Property="Foreground" Value="{DynamicResource TextBrush}" /></Trigger>
-      </Style.Triggers>
-    </Style>
     <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
     <local:CellConverter x:Key="Cell" />
     <local:AlignRightConverter x:Key="AlignRightConverter" />

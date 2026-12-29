@@ -35,7 +35,7 @@ It's made for designers, studios and anyone moving off Monotype Connect, Extensi
 
 ![The Studio library grouped by family, with Figtree selected](docs/screenshots/families.png)
 
-**⚡ Active only when you need it.** *Activate* lasts until you sign out; *Keep active* comes back every time WBFonts starts. Looking at a font never activates it, and a font that would clash with one already active is caught before it does.
+**⚡ Active only when you need it.** *Temporary* lasts until you sign out; *Permanent* comes back every time WBFonts starts. Looking at a font never activates it, and a font that would clash with one already active is caught before it does.
 
 ![The family page for Plus Jakarta Sans, with three of its fourteen styles active](docs/screenshots/family.png)
 
@@ -64,13 +64,14 @@ It's made for designers, studios and anyone moving off Monotype Connect, Extensi
 
 **🧳 Brings your old library with it.** Import libraries, sets, favorites and classifications from Monotype Connect, Extensis Connect Fonts or Suitcase Fusion, then relink them to your own copies of the fonts.
 
-**📦 Ready to hand off.** Collect fonts into a folder or zip with a report for a printer or colleague, or pack your whole catalog and vault into one archive to back up or move computers.
+**📦 Ready to hand off.** Collect fonts into a folder or zip with a report for a printer or colleague, or pack your libraries and their fonts into one archive to back up or move computers.
 
 ## Get started in a minute
 
 1. **[Download the installer](https://github.com/dgoldwas/WBFonts/releases/latest)** (`WBFonts-<version>-Setup.exe`) and run it.
 2. Open WBFonts and drop font files or folders onto the window, or choose **File › Import from Monotype Connect…**.
-3. Select the fonts you need and press **Activate**.
+3. Select the fonts you need and press **Temporary** to use them until you sign out, or **Permanent** to have them back every time WBFonts starts.
+4. Go to your other app: the fonts are in its font menu. Press **Deactivate** when you're done with them.
 
 Windows 10 or later, 64-bit. See [Install](#install) for details.
 
@@ -97,8 +98,8 @@ Download `WBFonts-<version>-Setup.exe` from the [latest release](https://github.
 
 - Installs to `C:\Program Files\WarmButter\WBFonts`, like the other Warm Butter apps.
 - Needs Windows 10 or 11 (64-bit) and the Microsoft .NET 8 Desktop Runtime. Setup installs the runtime from Microsoft if it isn't already there (it needs the internet for that, once); other Warm Butter apps share it, so WBFonts itself is only a few megabytes.
-- The `wbfonts-cli` command-line tool is an optional tick-box in Setup.
-- Uninstalling removes the program and its start-at-sign-in entry. Your catalog and vault in `%LOCALAPPDATA%\WBFonts` are left alone. So is the .NET runtime, which other apps may use; remove it from Windows Settings if nothing needs it.
+- Setup puts WBFonts in the Start menu, in the WarmButter folder. A desktop shortcut and the `wbfonts-cli` command-line tool are optional tick-boxes, off to begin with.
+- Uninstalling removes the program and its start-at-sign-in entry. Your library database, your font folder and your fonts are left alone. So is the .NET runtime, which other apps may use; remove it from Windows Settings if nothing needs it.
 
 Closing the window leaves WBFonts in the notification area. Use **File › Exit WBFonts** or the tray menu to quit.
 
@@ -107,7 +108,7 @@ Closing the window leaves WBFonts in the notification area. Use **File › Exit 
 | | |
 |---|---|
 | **Libraries and sets** | Fonts live in libraries; sets group them and can nest. A font can be in any number of sets. |
-| **Activation** | *Activate* lasts until you sign out or restart. *Keep active* comes back each time WBFonts starts. |
+| **Activation** | *Temporary* lasts until you sign out or restart. *Permanent* comes back each time WBFonts starts. |
 | **Live previews** | Drawn straight from the font file, including PostScript Type 1. Looking at a font never activates it. |
 | **Specimens view** | Each font's sample across the whole list, large and unclipped, with Temporary, Permanent and Deactivate on the row. |
 | **Google Fonts** | The whole catalog is browsable; download a family and it behaves like any other font. |
@@ -121,16 +122,44 @@ Closing the window leaves WBFonts in the notification area. Use **File › Exit 
 | **Relink** | Point a library at your own copies of its fonts, found by searching a folder. |
 | **Import from Monotype Connect** | Also Extensis Connect Fonts and Suitcase Fusion: libraries, sets, favorites, classifications. |
 | **Collect for output** | Copies fonts into a folder or zip with a report, to hand to a printer or colleague. |
-| **Vault archives** | One file holding the catalog and the vault's fonts, for backup or moving computers. |
+| **Vault archives** | One file holding your libraries and the fonts in the font folder, for backup or moving computers. |
 | **Two computers, one library** | Share a library through a font folder your sync program mirrors: fonts, sets, tags, favorites and notes stay in step on each PC. |
 | **Themes** | The Warm Butter glass look: System, Light or Dark, with seven accents. |
 | **Updates** | Notices new releases and installs them on request. |
 
 ## Using it
 
+### Getting started
+
+1. **Add your fonts.** Drop font files or folders onto the window, or choose **File › Add a folder of fonts…**. Coming from Monotype Connect, Extensis Connect Fonts or Suitcase Fusion? Choose **File › Import from Monotype Connect…** instead, which brings your libraries and sets too.
+2. **Look around.** Choose a library or **All fonts** in the sidebar, and type your own words in the preview box to see them in every font. Looking at a font doesn't activate it.
+3. **Activate what you need.** Select fonts and press **Temporary** to use them until you sign out, or **Permanent** to have them back every time WBFonts starts. They're then in the font menus of your other apps.
+4. **Switch them off** with **Deactivate** when the job is done. They stay in your library.
+
+Good to know next:
+
+- [Libraries and sets](#libraries-and-sets) keep the fonts for each client or job together.
+- [Google Fonts](#google-fonts) can be browsed and downloaded without leaving WBFonts, and your [Adobe Fonts](#adobe-fonts) are listed beside them.
+- [Fonts for Adobe documents](#fonts-for-adobe-documents) activates the fonts a document needs, so you don't have to find them yourself.
+- **Edit › Undo** (**Ctrl+Z**) takes back a mistake, removing fonts included.
+- [Vault archives](#vault-archives) back everything up in one file.
+
+If something isn't working, see [Troubleshooting](docs/FAQ.md#troubleshooting).
+
+### The main window
+
+- **The sidebar**, on the left, chooses what you see: **All fonts**, your **Smart sets**, **Similar fonts** once you've searched for some, your **Libraries** with their sets, and **Font services**: Google Fonts, Adobe Fonts and Windows Fonts. **Add fonts** is at the bottom.
+- **The list**, in the middle, shows the fonts of the row you chose. The search box, the preview sentence and its size, and the switch between Fonts, Families and Specimens are above it, with the **Temporary**, **Permanent** and **Deactivate** buttons.
+- **The details panel**, on the right, describes what you selected. **Ctrl+I** hides it or brings it back.
+- **The dot** at the start of a row shows whether a font is active. Click it to choose Permanent, Temporary or Disabled.
+
+The library database that's open is named at the top of the window, beside how many fonts you have and how many are active. The gear at the top right opens Preferences. Right-click a font, library or set for what you can do with it.
+
+WBFonts reopens where you left it, at the same size. Closing the window leaves it running in the notification area, by the clock: click its icon to open the window again, or right-click it for **Deactivate all fonts** and **Exit**.
+
 ### Adding fonts
 
-Drop font files or folders anywhere on the window, or use **Add fonts**. TrueType, OpenType, collections (`.ttc`, `.otc`) and PostScript Type 1 (`.pfb` with its `.pfm`) are read.
+Drop font files or folders anywhere on the window, or use **Add fonts**, **File › Add fonts…** or **File › Add a folder of fonts…**. Dropped while a library or set is showing, or onto its row in the sidebar, each folder becomes a set named after it. TrueType, OpenType, collections (`.ttc`, `.otc`) and PostScript Type 1 (`.pfb` with its `.pfm`) are read.
 
 By default fonts are copied into the font folder, so they keep working if the originals move. Turn that off in **Edit › Preferences** to have WBFonts point at fonts where they are instead. A font that's already somewhere in the font folder is added where it is, never copied beside itself. A font whose exact content is already in the library is recognized and not added twice, even under another file name.
 
@@ -141,7 +170,7 @@ The font folder is where WBFonts keeps its fonts: the ones copied into it, in fo
 Its **Deleted** folder holds what WBFonts sets aside instead of deleting for good. Nothing in it is part of the library, and folder searches skip it:
 
 - **Deleted fonts**: fonts you deleted, in a dated folder for each time, with a list of where every file was.
-- **Retired PostScript fonts**: Type 1 files replaced by OpenType or TrueType fonts in **Clean up PostScript fonts…**.
+- **Retired PostScript fonts**: Type 1 files replaced by OpenType or TrueType fonts in **Library › Clean up PostScript fonts…**.
 - **Originals of corrected fonts**: each file as it was before **Correct details…**. **Put back the original font…** needs these.
 
 **Delete font files…** (right-click, or **Shift+Delete**) takes the selected fonts out of WBFonts and moves their files to `Deleted\Deleted fonts`, after a warning that says what happens. A font from inside the font folder keeps its place below it there; one from elsewhere keeps its full path, so nothing collides. A collection file goes as a whole, and a PostScript font's `.pfm`, `.afm` and `.inf` go with it. Windows, Adobe and Google fonts are never deleted. **Edit › Undo** (**Ctrl+Z**) moves the files back; later on, move a font's files out and add them again.
@@ -198,28 +227,57 @@ Each computer writes one small file into `<font folder>\.wbfonts\` and reads the
 
 Run a big clean-up (such as **Clean up PostScript fonts…**) on one computer and let the sync finish before working on the other. Both computers need a WBFonts new enough to read each other's files; Preferences says so when one doesn't.
 
+### Searching and smart sets
+
+Type in the search box (**Ctrl+F**) to narrow the list. A search looks in the sidebar row you're on, so choose **All fonts** to search everything. **Esc** clears it.
+
+- The button at the left of the box chooses where to look: **All fields**, or only the name, PostScript name, family, style, foundry, classification, type, tags or notes.
+- In All fonts and in smart sets, buttons above the list choose whether your libraries, Windows, Adobe and Google fonts are included.
+- Searching All fonts also says how many Google families match that you haven't downloaded. **Browse Google Fonts** shows them.
+
+**A smart set is a search that stays up to date.** Type a search, then choose **Library › Save search as smart set…**, or point at the **Smart sets** heading and press **+**. WBFonts has some to start with: **Active fonts**, **Favorites**, **Recently added**, **Duplicates**, **Problem fonts** (their files are missing) and **Corrected fonts**.
+
+### Favorites, tags, notes and classifications
+
+Select one or more fonts, then:
+
+- **Edit › Favorite** marks them as favorites, which the **Favorites** smart set lists.
+- **Edit › Add tag…**, or **+ Add tag** in the details panel, gives them a tag, such as a client's name. Search for the tag to find them again.
+- **Notes** are at the bottom of the details panel when one font is selected.
+- **Classify as** (right-click) changes how WBFonts sorts a font, such as serif, sans serif or script.
+
+None of these change the font file.
+
 ### Libraries and sets
 
-Libraries hold fonts; sets group fonts within a library, and sets nest inside sets to any depth. The **+** on the Libraries heading makes a library. Right-click a library or set to add a set inside it, rename it, delete it, or (for a set) move it with **Move to**. Dragging a set onto another set of the same library puts it inside; dragging it onto the library moves it to the top. In the sidebar, **F2** renames and **Delete** deletes. The **Library** menu does the same for whatever is selected. Deleting a set or smart set never removes fonts; deleting a library removes its fonts from WBFonts and deletes their copies in the vault.
+Libraries hold fonts; sets group fonts within a library, and sets nest inside sets to any depth. The **+** on the Libraries heading makes a library, and the **+** on a library or set makes a set in it. Drag fonts onto a library or set to move them there, or hold **Ctrl** to copy them. A font can be in several sets of its library. Right-click a library or set to add a set inside it, rename it, delete it, or (for a set) move it with **Move to**. Dragging a set onto another set of the same library puts it inside; dragging it onto the library moves it to the top. In the sidebar, **F2** renames and **Delete** deletes. The **Library** menu does the same for whatever is selected.
+
+Deleting a set asks whether to **Keep fonts**, which removes only the set, or **Remove fonts**, which takes them out of WBFonts too; fonts that are also in another set stay. Deleting a smart set changes no fonts. Deleting a library removes its fonts from WBFonts. Font files are never touched by any of these, and **Ctrl+Z** brings back what you deleted.
 
 ### Library databases
 
 Everything WBFonts knows (libraries, sets, tags, favorites and which fonts are active) is kept in one library database. **File** has **New**, **Open**, **Open recent**, **Save**, **Save as** and **Close**:
 
 - Changes are saved as you make them. **Save** (Ctrl+S) also leaves the file complete on its own, ready to copy.
-- **New**, **Open** and **Close** take the fonts of the open database out of Windows first. What was active is remembered: open that database again in the same sign-in and they all come back; after a restart, the fonts kept active come back.
-- **Save as** copies the database and its vault to a new place, so the two never share font files, and switches to the copy.
-- With no database open, WBFonts shows a start window with recent databases. The original one is `wbfonts.db` in the data folder; others are `.wbfonts` files with a "<name> Vault" folder beside them.
+- **New**, **Open** and **Close** take the fonts of the open database out of Windows first. What was active is remembered: open that database again in the same sign-in and they all come back; after a restart, only the permanent ones do.
+- **Save as** copies the database and its font folder to a new place, so the two never share font files, and switches to the copy.
+- With no database open, WBFonts shows a start window with recent databases. It has the same menus as the main window; commands that need a database are grayed out until you open one. The original one is `wbfonts.db` in the data folder; others are `.wbfonts` files with a "<name> Vault" folder beside them, which holds their fonts.
 
 ### Three ways to see a list
 
 The switch above the list chooses how fonts are shown, and WBFonts remembers it:
 
-- **Fonts**: a table, one row per style, with the columns you choose. Best for sorting by foundry, version or date.
+- **Fonts**: a table, one row per style, with the columns you choose. Best for sorting by foundry, version or date: click a heading to sort. Drag a heading to move it, or its edge to resize it, and right-click it to choose columns, go back to the original order or reset the columns.
 - **Families**: one row per family; the arrow opens its styles.
 - **Specimens**: your preview text in each font, large and as wide as the list, wrapping instead of being cut off. Above each sample is the font's name, classification and foundry. Point at a font, or select it, and **Temporary**, **Permanent** and **Deactivate** appear on its row, filled in for the state it's in, with **Family** to open its family page. They act on that font alone, whatever else is selected; the buttons above the list still act on the whole selection.
 
 Specimens have their own size (16 to 144 px, 56 to start) and fold the details panel away to give the samples the room; **Ctrl+I** brings it back, and each view remembers whether it's shown. Lists of similar fonts can be shown as specimens too, most alike first.
+
+### A family's page and its details
+
+Double-click a font or family to open its page. **Info** has the details of the style you choose, **Glyphs** has its characters, and **Styles** shows your sentence in every style of the family. **Back** or **Esc** returns to the list.
+
+The preview sentence above the list is yours to change: type in the box beside **Aa**, and set the size with the slider.
 
 ### Comparing fonts across libraries
 
@@ -231,23 +289,27 @@ Click the history icon at the right of the search box to revisit one of the last
 
 ### Activating
 
-| Action | Shortcut | Lasts |
-|---|---|---|
-| Activate | Ctrl+O | Until you sign out or restart |
-| Keep active | Ctrl+Shift+O | Re-applied each time WBFonts starts |
-| Deactivate | Ctrl+K | |
+Select fonts, then use the buttons above the list, the **Edit** menu or the keyboard:
 
-Click the dot at the start of a row to choose Permanent, Temporary or Disabled; double-clicking a font or family opens its family page. A file's faces always switch together, so activating one face of a collection activates the rest.
+| Button | In the menus | Shortcut | Lasts |
+|---|---|---|---|
+| Temporary | Activate temporarily | Ctrl+O | Until you sign out or restart |
+| Permanent | Activate permanently | Ctrl+Shift+O | Comes back each time WBFonts starts |
+| Deactivate | Deactivate | Ctrl+K | |
 
-Windows forgets activated fonts at sign-out. *Keep active* works by turning them back on when WBFonts starts, so turn on **Start WBFonts when I sign in** in Preferences if you use it; WBFonts offers this the first time.
+**Edit › Deactivate all fonts** switches off everything WBFonts has activated. To activate fonts just for one document, see [Fonts for Adobe documents](#fonts-for-adobe-documents).
+
+Click the dot at the start of a row to choose Permanent, Temporary or Disabled; double-clicking a font or family opens its family page. The fonts in one collection file (`.ttc` or `.otc`) always switch on and off together.
+
+Windows forgets activated fonts at sign-out. WBFonts turns the permanent ones back on when it starts, so turn on **Start WBFonts when I sign in** in Preferences if you use them; WBFonts offers this the first time.
 
 **Conflicts.** A font is refused if one with the same PostScript name is already active. If the active one was activated by WBFonts you can replace it. A font installed in Windows or active through Adobe is never overridden; turn the Windows one off first if you need your version.
 
 ### Google Fonts
 
-**Google Fonts › Browse all families** lists the catalog, most popular first, with a category filter. *Download* puts a family in the Google Fonts library; *Download and activate* does both. Static instances are downloaded when Google offers them, since every application understands those; otherwise the variable font is used. Each family's license file is saved beside it.
+**Google Fonts › Browse all families** lists the catalog, most popular first, with a category filter. *Download* puts a family in the Google Fonts library; *Download and activate* does both. Each style comes as its own file when Google offers that, since every app understands those; otherwise the family comes as a variable font. Each family's license file is saved beside it.
 
-**Deactivating a Google font deletes it.** Its downloaded file goes from the font folder, for good rather than to the Deleted folder, and it leaves the library and any sets it was in. When a family's last style goes, its folder and license go too. Download it again from Browse all families whenever you need it. **Deactivate all** and closing a library database only switch Google fonts off.
+**Deactivating a Google font deletes it.** Its downloaded file goes from the font folder, for good rather than to the Deleted folder, and it leaves the library and any sets it was in. When a family's last style goes, its folder and license go too. Download it again from Browse all families whenever you need it. **Deactivate all fonts** and closing a library database only switch Google fonts off.
 
 The **Preview** column shows your preview sentence in each family, downloaded or not. A family's sample is fetched only once you stop scrolling with it on screen, so flicking past a thousand families fetches nothing. It is a cut-down copy of the family holding just the letters of your sentence, a few kilobytes, kept in the "Google previews" folder and reused. Change the sentence and the samples for the rows on screen are fetched again once you stop typing. Until a sample arrives, and when you're offline, the row shows the sentence in the interface font. **Preferences › Fonts › Clear previews** deletes them all, and samples older than four months are deleted on their own.
 
@@ -270,10 +332,10 @@ WBFonts watches the sync folder and updates itself when you activate or deactiva
 
 Right-click fonts under **Windows Fonts** and choose **Turn off in Windows…**.
 
-- The file is not moved or deleted. The font's line in Windows' list of installed fonts is moved to a WBFonts list in the registry, and put back exactly as it was when you turn it on.
+- The file is not moved or deleted. WBFonts takes the font off Windows' list of installed fonts and remembers its entry, and puts that back exactly as it was when you turn the font on.
 - Fonts Windows relies on (Segoe, Arial, Calibri and so on) are refused.
 - Fonts installed for all users ask for an administrator.
-- **Library › Turn all Windows fonts back on** undoes everything. The list lives in the registry rather than the catalog, so it survives even if the catalog is lost.
+- **Library › Turn all Windows fonts back on** undoes everything. It works with no library database open too.
 
 ### Find similar fonts
 
@@ -285,7 +347,7 @@ WBFonts studies each font's letterforms once and stores the result, in the backg
 
 ### Glyph browser
 
-**Show glyphs…** opens every character the font maps, in Unicode order, with a jump list of the blocks it covers. Click a character for a large view, its code point, and buttons to copy the character or the code point.
+**Show glyphs…** opens every character the font has, in Unicode order, with a jump list of the blocks it covers. Click a character for a large view, its code point, and buttons to copy the character or the code point.
 
 ### Relinking a library
 
@@ -298,7 +360,7 @@ WBFonts studies each font's letterforms once and stores the result, in the backg
    - **Already there** and **not found**.
 3. Relinked fonts keep their libraries, sets, favorites, tags and notes. Active fonts are switched to the new file.
 
-Fonts that are not found stay as they are, so you can run it again on another folder. Files that were only referenced, such as those in a Suitcase vault, are never touched. Copies in WBFonts' own vault are deleted once the font points at your folder.
+Fonts that are not found stay as they are, so you can run it again on another folder. Files that were only referenced, such as those in a Suitcase vault, are never touched. Copies in WBFonts' own font folder are deleted once the font points at your folder.
 
 ### Correcting fonts
 
@@ -306,9 +368,9 @@ Some fonts arrive with the wrong details: a family split in two ("Badhouse" and 
 
 The change is permanent: it is **written into the font file**, so every app and every computer sees it, not only WBFonts.
 
-- **Names.** The family and style you enter become the font's typographic names. The Windows names follow the usual rule: Regular, Italic, Bold and Bold Italic share the family name, and any other weight is its own family in older apps ("Badhouse Light" / Regular). The selection flags, the weight and width classes, and the classification fields (OS/2 family class and PANOSE) are set to match. Checksums are recomputed, and a digital signature, which would no longer be valid, is removed.
+- **Names.** The family and style you enter become the font's own names. Older apps, which know only Regular, Italic, Bold and Bold Italic, show any other weight as a family of its own ("Badhouse Light"). A digital signature, which would no longer be valid, is removed.
 - **The PostScript name stays the same** unless you tick **Also change the PostScript name**. Documents refer to fonts by it, so changing it makes apps ask to replace the font. WBFonts remembers every font's old names, so Activate fonts for document and the Adobe plug-ins still find it. The PostScript name of an OpenType PS (CFF) font is never changed, because its outlines carry the name too.
-- **Files move to match.** A font in the vault moves to its new family's folder. A font kept in place moves to a folder named after the new family when its folder was named after the old one, and is renamed when its file was named after the font. Untick **Move and rename the files to match** to leave them where they are.
+- **Files move to match.** A font in the font folder moves to its new family's folder. A font kept in place moves to a folder named after the new family when its folder was named after the old one, and is renamed when its file was named after the font. Untick **Move and rename the files to match** to leave them where they are.
 - **Active fonts** are turned off, changed and turned back on. Close documents that use them first. Adobe apps may need restarting to show the new names.
 - **Nothing is lost.** The first time a file is corrected, WBFonts keeps the original in the font folder's `Deleted\Originals of corrected fonts` folder. **Put back the original font…** restores it, byte for byte, under its original name and folder. The **Corrected fonts** smart set lists every corrected font, and a pencil after the name marks it.
 
@@ -322,11 +384,11 @@ Only fonts in your own libraries can be corrected. Windows, Adobe and Google fon
 
 **File › Activate fonts for document…** (or drop the file on the window) reads the fonts an InDesign, Illustrator, Photoshop, PDF or EPS file uses and activates the ones in your libraries before you open it, so the app shows no Missing Fonts dialog. A font in no library is looked for in the font folder too; the files found there are added to a set named **Auto Added** with the date and time, ready to sort into your own sets later (Preferences › Fonts turns this off). The Adobe plug-ins do the same.
 
-**File › Install Adobe plug-ins…** installs the WBFonts plug-ins for Photoshop (2024 or later) and InDesign (2023 or later) through Creative Cloud. While WBFonts is running, they activate a document's missing fonts as it opens and update its text. Each adds a panel, **Plugins › WBFonts for Photoshop** (or InDesign), with a button to check the open document and a switch to stop checking on open. Fonts come only from your libraries and are activated Permanent, so the document still has them after a restart. If another program has a different copy of one of those fonts loaded (Monotype Connect did this with old Type 1 copies), the panel and WBFonts say so, since the app may use that copy instead. After you install or update WBFonts, it offers to install the plug-ins (or update them) when it finds Photoshop or InDesign. Illustrator has no plug-in; use Activate fonts for document. How it works: [docs/auto-activation.md](docs/auto-activation.md).
+**File › Install Adobe plug-ins…** installs the WBFonts plug-ins for Photoshop (2024 or later) and InDesign (2023 or later) through Creative Cloud. While WBFonts is running, they activate a document's missing fonts as it opens and update its text. Each adds a panel, **Plugins › WBFonts for Photoshop** (or InDesign), with a button to check the open document and a switch to stop checking on open. Fonts come only from your libraries and are activated Permanent, so the document still has them after a restart. If another program has a different copy of one of those fonts loaded (Monotype Connect did this with old Type 1 copies), the panel and WBFonts say so, since the app may use that copy instead. After you install or update WBFonts, it offers to install the plug-ins (or update them) when it finds Photoshop or InDesign. Illustrator has no plug-in; use Activate fonts for document.
 
 ### Importing from Monotype Connect
 
-**File › Import from Monotype Connect…** finds the vault Monotype Connect, Extensis Connect Fonts or Suitcase Fusion uses and brings across its personal libraries, their sets, favorites and classifications. You choose whether to copy the fonts into the WBFonts vault or reference them where they are. The Monotype vault is only read, from a temporary copy of its catalog.
+**File › Import from Monotype Connect…** finds the vault Monotype Connect, Extensis Connect Fonts or Suitcase Fusion uses and brings across its personal libraries, their sets, favorites and classifications. You choose whether to copy the fonts into the font folder or reference them where they are. The old app's vault is only read, never changed.
 
 A font that Monotype listed in several libraries lands in the first one; its set memberships all come across.
 
@@ -334,19 +396,21 @@ A font that Monotype listed in several libraries lands in the first one; its set
 
 **File › Collect for output…** copies the selected fonts, or the whole list when nothing is selected, into a folder or a zip, grouped by family, with a text report listing every font, its PostScript name and version. Adobe fonts are listed in the report but not copied.
 
+**File › Export selected font files…** copies just the files, without a report.
+
 ### Vault archives
 
-**File › Create vault archive…** writes one `.wbfonts` file holding the catalog (libraries, sets, tags, favorites, notes) and the font files in the vault. Fonts left in place can be included so the archive is complete on its own.
+**File › Create vault archive…** writes one `.wbfonts` file holding your libraries, sets, tags, favorites and notes, and the font files in the font folder, which WBFonts also calls the vault. Fonts left where they are can be included, so the archive is complete on its own.
 
-**File › Restore from archive…** replaces the catalog and vault with the archive's. What was there is moved into a `Backup-<date>` folder in the data folder, not deleted. WBFonts deactivates everything and restarts to finish; fonts that were kept active come back on.
+**File › Restore from archive…** replaces your library database and its font folder with the archive's. What was there is moved into a `Backup-<date>` folder in the data folder, not deleted. WBFonts deactivates everything and restarts to finish; permanent fonts come back on. You can restore from the start window too, on a new computer for instance; the archive then becomes the default library database.
+
+An archive's name ends in `.wbfonts`, as a library database's does. Open it with **Restore from archive…**, not **Open library database…**.
 
 ### Updates
 
-WBFonts checks GitHub for a newer release shortly after it starts and every six hours while it runs. When there is one, an **Update available** button appears in the title bar. **Help › Check for Updates…** asks straight away and links to the release notes.
+WBFonts checks GitHub for a newer release shortly after it starts and every six hours while it runs. When there is one, an **Update available** button appears at the top of the window. **Help › Check for Updates…** asks straight away and links to the release notes.
 
-Choosing to update downloads the installer while you keep working and checks it against the SHA-256 GitHub publishes. WBFonts then asks before closing; Windows asks for permission to install, and WBFonts opens again. Fonts you have activated stay active. If the install does not finish, WBFonts says so the next time it starts and offers the update again.
-
-The releases are public, so no sign-in is needed. If the `WBFONTS_GITHUB_TOKEN`, `GH_TOKEN` or `GITHUB_TOKEN` environment variable is set, or the GitHub CLI is signed in (`gh auth login`), WBFonts sends that sign-in along, which GitHub allows more checks an hour for; one GitHub turns down is dropped and the check made without it. This is the same mechanism WBTunes and WBDAW use.
+Choosing to update downloads the installer while you keep working and checks that it arrived exactly as published. WBFonts then asks before closing; Windows asks for permission to install, and WBFonts opens again. Fonts you have activated stay active. If the install does not finish, WBFonts says so the next time it starts and offers the update again.
 
 ### Keyboard shortcuts
 
@@ -355,8 +419,8 @@ The releases are public, so no sign-in is needed. If the `WBFONTS_GITHUB_TOKEN`,
 | Ctrl+F | Search |
 | Esc | Clear the search, or close a family page |
 | Ctrl+A | Select every font shown |
-| Ctrl+O | Activate until you sign out |
-| Ctrl+Shift+O | Keep active |
+| Ctrl+O | Activate temporarily, until you sign out |
+| Ctrl+Shift+O | Activate permanently |
 | Ctrl+K | Deactivate |
 | Ctrl+Z | Undo |
 | Delete | Remove from WBFonts (or, in a set, from the set); files are left alone |
@@ -369,6 +433,8 @@ The releases are public, so no sign-in is needed. If the `WBFONTS_GITHUB_TOKEN`,
 | Right, Left | Open or close a family in Google Fonts |
 | F1 | WBFonts Help |
 
+**Alt** or **F10** goes to the menus.
+
 Double-click a font or family to open its family page.
 
 ### Preferences
@@ -377,13 +443,13 @@ Double-click a font or family to open its family page.
 
 ## Questions and help
 
-The [FAQ](docs/FAQ.md) answers the questions people ask most. Inside WBFonts, **Help › WBFonts Help** (**F1**) shows the FAQ and this guide, searchable and without needing the internet.
+The [FAQ](docs/FAQ.md) answers the questions people ask most. Inside WBFonts, **Help › WBFonts Help** (**F1**) shows the FAQ and this guide, searchable and without needing the internet. **Help › Keyboard shortcuts** opens the list of shortcuts.
 
 Found a bug, or missing something? **Help › Report a problem…** opens a new [issue](https://github.com/dgoldwas/WBFonts/issues) with your WBFonts and Windows versions filled in.
 
 ## Command line
 
-`wbfonts-cli` drives the same engine as the app.
+`wbfonts-cli` does most of what the app does from a command window. Tick it in Setup to install it.
 
 ```
 wbfonts-cli status                               counts and libraries
@@ -395,7 +461,7 @@ wbfonts-cli activate TEXT|--id 1,2|--library NAME [--permanent] [--replace]
 wbfonts-cli deactivate TEXT|--id 1,2|--library NAME | --all
                                                  (Google fonts named are deleted; --all only switches them off)
 wbfonts-cli remove TEXT|--id 1,2                 forget fonts (their files stay where they are)
-wbfonts-cli restore                              re-apply kept-active fonts after sign-in
+wbfonts-cli restore                              turn permanent fonts back on after sign-in
 wbfonts-cli refresh                              re-read Windows and Adobe fonts
 wbfonts-cli adobe [TEXT]                         Adobe Fonts synced by Creative Cloud
 wbfonts-cli google refresh | search TEXT | install FAMILY [--activate] [--permanent] | remove FAMILY
@@ -411,6 +477,7 @@ wbfonts-cli system-fonts list | off FILE... | on FILE... | restore-all
 wbfonts-cli verify [db|folder] [--fix]           check the library against its files, or every file in the font folder
 wbfonts-cli font-folder [PATH]                   show the font folder, or make PATH the font folder
 wbfonts-cli share [on|off|sync|status]           share the library with your other computers through the font folder
+wbfonts-cli convert-type1 FONT.pfb [OUT.otf]     write an OpenType copy of a PostScript Type 1 font
 wbfonts-cli document-fonts FILE... [--activate]  list (and find or activate) the fonts an Adobe document uses
 wbfonts-cli adobe-plugins [photoshop|indesign] [--out FOLDER] [--install]
                                                  build the Photoshop and InDesign plug-ins, and install them
@@ -418,7 +485,7 @@ wbfonts-cli check-update [--download]            ask GitHub for the latest relea
 wbfonts-cli info FILE...                         read a font file without adding it
 ```
 
-Commands use the library database the app has open; `--catalog FILE` uses another one, and `--data FOLDER` uses `wbfonts.db` in that folder. In lists: `P` kept active, `T` active until sign-out, `x` active through Windows or Adobe.
+Commands use the library database the app has open; `--catalog FILE` uses another one, and `--data FOLDER` uses `wbfonts.db` in that folder. In lists: `P` permanent, `T` temporary, `x` active through Windows or Adobe.
 
 Finding similar fonts and the glyph browser need the app, since they draw the fonts.
 
@@ -427,7 +494,7 @@ Finding similar fonts and the glyph browser need the app, since they draw the fo
 | | |
 |---|---|
 | Program | `C:\Program Files\WarmButter\WBFonts` |
-| Library database | `%LOCALAPPDATA%\WBFonts\wbfonts.db` (SQLite), or any `.wbfonts` file you create |
+| Library database | `%LOCALAPPDATA%\WBFonts\wbfonts.db`, or any `.wbfonts` file you create |
 | Font folder | Chosen in Preferences; by default `%LOCALAPPDATA%\WBFonts\Vault\`, or for a `.wbfonts` file "<name> Vault" beside it |
 | Which database is open, and recent ones | `%LOCALAPPDATA%\WBFonts\catalogues.json` |
 | Downloaded Google families | `%LOCALAPPDATA%\WBFonts\Google Fonts\`, or "<name> Google Fonts" beside a `.wbfonts` file. Earlier versions kept them in the font folder; they move the first time the database opens. |
@@ -482,6 +549,10 @@ The icon is drawn by `src/WBFonts.App/assets/make-icon.ps1`, which mirrors `WBFo
 
 **Sharing between computers.** Each computer keeps its own database. What they share is a list of facts, each with a time stamp: this font (by fingerprint) is in that library, is a favorite, is in that set. Every computer writes all the facts it knows to its own file in `<font folder>\.wbfonts\` and never touches another computer's file, so the program mirroring the folder never meets a conflict. On reading another computer's file the newest stamp wins, fact by fact, and the database is brought into line. A removal is a fact too, which is how WBFonts tells "removed on purpose" from "the file hasn't arrived" or "the file went missing". Merging never moves or deletes a font file.
 
+**Updates.** The releases are public, so no sign-in is needed. If the `WBFONTS_GITHUB_TOKEN`, `GH_TOKEN` or `GITHUB_TOKEN` environment variable is set, or the GitHub CLI is signed in (`gh auth login`), WBFonts sends that sign-in along, which GitHub allows more checks an hour for; one GitHub turns down is dropped and the check made without it. The installer is checked against the SHA-256 GitHub publishes.
+
+**Fonts for documents.** See [docs/auto-activation.md](docs/auto-activation.md).
+
 **Google Fonts.** The catalog and each family's download manifest come from `fonts.google.com`; files are fetched only from `fonts.gstatic.com`, over HTTPS, into a folder named by WBFonts rather than by the manifest.
 
 ## Limits and things not built yet
@@ -491,7 +562,7 @@ The icon is drawn by `src/WBFonts.App/assets/make-icon.ps1`, which mirrors `WBFo
 - **A font belongs to one library.** Use sets to group fonts across a library.
 - **Sharing between computers is as current as your sync program.** WBFonts can't make it run. A Windows, Adobe or Google font placed in a shared set shows on another PC only where that PC has the same font file. Two sets given the same name on two PCs before they first sync stay two sets.
 - **Fonts Suitcase turned off in Windows** are recorded in Suitcase's own list. WBFonts does not read it, so it will not show or restore them.
-- **The protected Windows fonts** are a built-in list of file-name prefixes: conservative rather than exact.
+- **The protected Windows fonts** are a built-in list that errs on the side of caution, so it may refuse a font you could safely turn off.
 - **Classifications are a first guess** from the font's names and flags, not from its shapes; change them per font with Classify as or Correct details.
 - **Correcting a font replaces its localised names** (a family name in Japanese, say) with the one you enter, and keeps only English for the names it changes.
 - **Similar fonts** compares Latin letters, so symbol fonts and fonts without them are left out.

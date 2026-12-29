@@ -36,13 +36,13 @@ Quit the old font manager once you've switched. Two font managers activating fon
 
 No. Previews, the glyph browser, family pages and Find similar fonts all draw straight from the file. A font is switched on in Windows only when you activate it.
 
-### What's the difference between Activate and Keep active?
+### What's the difference between Temporary and Permanent?
 
-**Activate** (Ctrl+O) lasts until you sign out or restart. **Keep active** (Ctrl+Shift+O) comes back every time WBFonts starts. Click the dot at the start of a row to switch between them.
+**Temporary** (Ctrl+O) lasts until you sign out or restart. **Permanent** (Ctrl+Shift+O) comes back every time WBFonts starts. Click the dot at the start of a row to switch between them.
 
-### My kept-active fonts didn't come back after a restart.
+### My permanent fonts didn't come back after a restart.
 
-Windows forgets every activated font when you sign out; WBFonts switches the kept-active ones back on when it starts. Turn on **Start WBFonts when I sign in** in **Edit › Preferences** so that happens without opening it yourself.
+Windows forgets every activated font when you sign out; WBFonts switches the permanent ones back on when it starts. Turn on **Start WBFonts when I sign in** in **Edit › Preferences** so that happens without opening it yourself.
 
 ### A font won't activate because it "conflicts". Why?
 
@@ -64,7 +64,7 @@ Yes. **File › Activate fonts for document…**, or drop the file on the window
 
 ### I deactivated a Google font and it disappeared.
 
-That's on purpose: deactivating a Google font deletes its downloaded file, so unused downloads don't pile up. Download it again from **Google Fonts › Browse all families** whenever you need it. **Deactivate all** only switches Google fonts off.
+That's on purpose: deactivating a Google font deletes its downloaded file, so unused downloads don't pile up. Download it again from **Google Fonts › Browse all families** whenever you need it. **Edit › Deactivate all fonts** only switches Google fonts off.
 
 ### Why can't I activate, deactivate or export Adobe Fonts?
 
@@ -84,7 +84,7 @@ The library database is `%LOCALAPPDATA%\WBFonts\wbfonts.db`, and fonts copied in
 
 **Edit › Undo** (Ctrl+Z) takes back the last 50 changes, including removing fonts and deleting their files, until WBFonts closes. After that, deleted files are still in the font folder's **Deleted** folder (**Library › Open Deleted folder**): add them back from there.
 
-**Remove from WBFonts** (Delete) never touches any file. Only **Delete font files…** (Shift+Delete) moves files, and only to the Deleted folder.
+**Remove from WBFonts** (Delete) never touches any file. **Delete font files…** (Shift+Delete) moves them to the Deleted folder.
 
 ### What happens to my fonts if I uninstall WBFonts?
 
@@ -113,11 +113,19 @@ Only for these:
 
 Your fonts, libraries and settings never leave your computer, except through a sync program you set up yourself.
 
-## Problems
+## Troubleshooting
 
 ### Some fonts show under Problem fonts.
 
 Their files are missing: moved, deleted, or on a drive that isn't connected. Run **Tools › Verify database…**: it finds files that moved within the font folder and fixes them, and lists the rest. If the files were on a drive that wasn't connected, connect it and verify again.
+
+### Most of the menus are grayed out.
+
+No library database is open. Open one from the list in the window, or make one with **File › New library database…**. Commands that work without one, such as **Restore from archive…** and everything in the Help menu, can be used at any time.
+
+### Search doesn't find a font I know I have.
+
+A search looks only in the sidebar row you're on, and in the field chosen at the left of the search box. Choose **All fonts** and **All fields**, and check that none of the source buttons above the list is off.
 
 ### A font looks wrong, or an app won't use it.
 
@@ -125,11 +133,11 @@ Run **Tools › Verify font folder…**. It opens every font, checks for damage 
 
 ### WBFonts says an update is available. Is it safe to install?
 
-Updates come from this repository's [releases](https://github.com/dgoldwas/WBFonts/releases). The installer is checked against the SHA-256 GitHub publishes before it runs, and Windows asks for permission to install. Fonts you've activated stay active.
+Updates come from this repository's [releases](https://github.com/dgoldwas/WBFonts/releases). WBFonts checks that the installer arrived exactly as published before it runs, and Windows asks for permission to install. Fonts you've activated stay active.
 
 ### Closing the window didn't quit WBFonts.
 
-It keeps running in the notification area so kept-active fonts and the Adobe plug-ins keep working. Use **File › Exit WBFonts**, or right-click the tray icon, to quit.
+It keeps running in the notification area so permanent fonts and the Adobe plug-ins keep working. Use **File › Exit WBFonts**, or right-click the tray icon, to quit.
 
 ### How do I report a bug or ask for a feature?
 

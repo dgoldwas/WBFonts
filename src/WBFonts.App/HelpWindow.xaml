@@ -56,6 +56,8 @@
           <StackPanel DockPanel.Dock="Bottom" Margin="8,8,4,2">
             <Button Style="{StaticResource LinkButton}" Content="Report a problem…" Click="OnReportProblem" HorizontalAlignment="Left"
                     ToolTip="Open a new issue on GitHub, with your WBFonts and Windows versions filled in" />
+            <Button Style="{StaticResource LinkButton}" Content="What's new" Click="OnWhatsNew" HorizontalAlignment="Left" Margin="0,6,0,0"
+                    ToolTip="The changes in each version, on GitHub" />
             <Button Style="{StaticResource LinkButton}" Content="WBFonts on GitHub" Click="OnOpenGitHub" HorizontalAlignment="Left" Margin="0,6,0,0"
                     ToolTip="{x:Static local:HelpLinks.Repository}" />
             <Button Style="{StaticResource LinkButton}" Content="Warm Butter Design" Click="OnOpenWarmButter" HorizontalAlignment="Left" Margin="0,6,0,0"

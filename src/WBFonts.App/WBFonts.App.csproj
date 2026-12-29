@@ -22,6 +22,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="WBFonts.Tests" />
+    <InternalsVisibleTo Include="Screenshots" />
   </ItemGroup>
 
   <ItemGroup>

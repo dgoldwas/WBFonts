@@ -32,6 +32,7 @@ namespace WBFonts.Screenshots;
 ///   Screenshots nav-state DATAFOLDER OUTFOLDER  folds sidebar rows, refreshes and reopens, and says what stayed folded
 ///   Screenshots undo DATAFOLDER OUTFOLDER  Del, Shift+Del and Ctrl+Z on a few fonts (use a copy of the demo: it changes the library)
 ///   Screenshots help DATAFOLDER OUTFOLDER  Help (F1) on a few topics, light and dark, and a search
+///   Screenshots help-menu DATAFOLDER OUTFOLDER  the Help menu, Help, a search, About and the start window, light and dark, isolated
 ///   Screenshots similar DATAFOLDER OUTFOLDER  Find similar twice, its sidebar rows, the scroll reset and the 30-minute clearing
 /// </summary>
 public static class Program
@@ -48,8 +49,8 @@ public static class Program
         bool folderSearch = args[0] == "folder-search" && args.Length >= 4;
         bool correct = args[0] == "correct-dialog", google = args[0] == "google-previews", duplicates = args[0] == "duplicates", similar = args[0] == "similar";
         bool specimens = args[0] == "specimens";
-        bool sharing = args[0] == "sharing", settingsTabs = args[0] == "settings", undo = args[0] == "undo", verify = args[0] == "verify", navState = args[0] == "nav-state", help = args[0] == "help", ui = args[0] == "ui";
-        if (args[0] != "shoot" && !specimens && !folderSearch && !correct && !google && !duplicates && !similar && !sharing && !settingsTabs && !undo && !verify && !navState && !help && !ui || args.Length < 3) return 2;
+        bool sharing = args[0] == "sharing", settingsTabs = args[0] == "settings", undo = args[0] == "undo", verify = args[0] == "verify", navState = args[0] == "nav-state", help = args[0] == "help", ui = args[0] == "ui", helpMenu = args[0] == "help-menu";
+        if (args[0] != "shoot" && !specimens && !folderSearch && !correct && !google && !duplicates && !similar && !sharing && !settingsTabs && !undo && !verify && !navState && !help && !ui && !helpMenu || args.Length < 3) return 2;
 
         string output = Path.GetFullPath(args[2]);
         Directory.CreateDirectory(output);
@@ -81,6 +82,7 @@ public static class Program
                 else if (verify) await ShootVerify(app, output);
                 else if (navState) await TryNavState(app);
                 else if (help) await ShootHelp(app, output);
+                else if (helpMenu) await ShootHelpMenu(data, output);
                 else if (ui) await ShootUi(data, output);
                 else if (specimens) await ShootSpecimens(app, data, output);
                 else await Shoot(app, data, output);
@@ -445,8 +447,7 @@ public static class Program
         if (!app.OpenCatalogue(Path.Combine(Environment.GetEnvironmentVariable("WBFONTS_DATA")!, CatalogueRegistry.DefaultFileName))) throw new InvalidOperationException("Could not open the catalogue");
         var w = (MainWindow)Get(app, "_window")!;
         await Wait(800);
-        Call(w, "ShowHelp", (string?)null);
-        var help = Field<HelpWindow>(w, "_help");
+        var help = HelpCommands.Show(w);
         Console.WriteLine($"{HelpContent.Topics.Count} topics: " + string.Join(" | ", HelpContent.Topics.Select(t => $"{t.Group}/{t.Title}")));
         await Save(help, output, "help-start.png", 800);
         foreach (var anchor in new[] { HelpContent.FaqAnchor, "keyboard-shortcuts", "two-computers-one-library", "command-line" })
@@ -696,6 +697,95 @@ public static class Program
     /// The windows the shared UI standard covers, on an isolated copy of the demo library. The app's own startup, its update
     /// check and the Adobe bridge never run, and the sign-in setting shown is a stand-in for the real one.
     /// </summary>
+    static async Task ShootHelpMenu(string data, string output)
+    {
+        using var engine = IsolatedEngine(data);
+        engine.EnsureDefaultLibrary();
+        if (engine.Database.GetCounts().Faces == 0)
+        {
+            // Copies of a few fonts every Windows PC has, so the list isn't empty. Nothing is activated.
+            string fonts = Environment.GetFolderPath(Environment.SpecialFolder.Fonts);
+            var files = new[] { "georgia.ttf", "georgiab.ttf", "georgiai.ttf", "constan.ttf", "corbel.ttf", "candara.ttf", "trebuc.ttf", "verdana.ttf", "gabriola.ttf", "impact.ttf" }
+                .Select(f => Path.Combine(fonts, f)).Where(File.Exists);
+            engine.Library.Import(engine.Database.GetLibraries().First().Id, files, copyToVault: true);
+        }
+        foreach (var (mode, accent) in new[] { ("Dark", "Butter"), ("Light", "Sky") })
+        {
+            string look = mode.ToLowerInvariant();
+            engine.Database.SetSetting(PreferencesWindow.ThemeKey, mode);
+            engine.Database.SetSetting(PreferencesWindow.AccentKey, accent);
+            Theme.Apply(mode, accent);
+            var w = new MainWindow(engine) { Left = 40, Top = 40 };
+            w.Show();
+            w.Width = 1200; w.Height = 760;
+            await Wait(1500);
+            await SaveWithMenu(w, "_Help", output, $"help-menu-{look}.png");
+
+            var help = HelpCommands.Show(w);
+            help.Width = 1040; help.Height = 760;
+            await Save(help, output, $"help-window-{look}.png", 800);
+            Field<TextBox>(help, "SearchBox").Text = "back up";
+            await Save(help, output, $"help-search-{look}.png", 800);
+            help.Close();
+
+            var about = Dispatcher.CurrentDispatcher.InvokeAsync(async () =>
+            {
+                await Wait(600);
+                var dialog = Application.Current.Windows.OfType<Window>().Last(x => x != w && x.IsVisible);
+                await Save(dialog, output, $"about-{look}.png", 300);
+                dialog.Close();
+            }, DispatcherPriority.ApplicationIdle);
+            HelpCommands.About(w);
+            await about.Task.Unwrap();
+            w.CloseForExit();
+
+            var start = new StartWindow { Left = 40, Top = 40 };
+            Theme.Apply(mode, accent);
+            start.Show();
+            await Save(start, output, $"start-window-{look}.png", 800);
+            await SaveWithMenu(start, "_Help", output, $"start-window-help-menu-{look}.png");
+            start.Height = 830; // room for the whole menu, which on screen may reach below the window
+            await SaveWithMenu(start, "_File", output, $"start-window-file-menu-{look}.png");
+            start.CloseQuietly();
+        }
+    }
+
+    /// <summary>
+    /// A window with one of its menus open. Windows closes a popup at once on a desktop that isn't showing, so the menu's own
+    /// content is taken out of its popup and laid over the window where the popup would be.
+    /// </summary>
+    static async Task SaveWithMenu(Window window, string header, string folder, string name)
+    {
+        var menu = Field<Menu>(window, "MenuBar").Items.OfType<MenuItem>().First(m => (string)m.Header == header);
+        var popup = FindPopup(menu) ?? throw new InvalidOperationException("The menu has no popup.");
+        var content = (FrameworkElement)popup.Child;
+        popup.Child = null;
+        var root = Field<Grid>(window, "Root");
+        var at = menu.TranslatePoint(new Point(popup.HorizontalOffset, menu.ActualHeight + popup.VerticalOffset), root);
+        var layer = new Canvas { IsHitTestVisible = false };
+        Grid.SetRowSpan(layer, 10);
+        Grid.SetColumnSpan(layer, 10);
+        Panel.SetZIndex(layer, 1000);
+        Canvas.SetLeft(content, at.X);
+        Canvas.SetTop(content, at.Y);
+        layer.Children.Add(content);
+        root.Children.Add(layer);
+        await Save(window, folder, name, 500);
+        root.Children.Remove(layer);
+        layer.Children.Clear();
+        popup.Child = content;
+    }
+
+    static System.Windows.Controls.Primitives.Popup? FindPopup(DependencyObject root)
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child as System.Windows.Controls.Primitives.Popup is { } popup || (popup = FindPopup(child)!) is not null) return popup;
+        }
+        return null;
+    }
+
     static async Task ShootUi(string data, string output)
     {
         using var engine = IsolatedEngine(data);

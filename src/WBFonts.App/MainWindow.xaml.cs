@@ -144,7 +144,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         CommandBindings.Add(new CommandBinding(RefreshCommand, (_, _) => RefreshSources()));
         CommandBindings.Add(new CommandBinding(UndoCommand, OnUndoKey));
         CommandBindings.Add(new CommandBinding(PreferencesCommand, (_, _) => ShowPreferences()));
-        CommandBindings.Add(new CommandBinding(ApplicationCommands.Help, (_, _) => ShowHelp()));
+        CommandBindings.Add(new CommandBinding(ApplicationCommands.Help, (_, _) => HelpCommands.Show(this)));
         CommandBindings.Add(new CommandBinding(ToggleDetailsCommand, (_, _) => ShowDetailsPanel(!_detailsShown, remember: true)));
         CommandBindings.Add(new CommandBinding(CloseFamilyCommand, (_, _) => CloseFamily(), (_, e) => e.CanExecute = FamilyPage.IsVisible));
 
@@ -185,11 +185,29 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         if (_loadVersion == 0 && _node?.Kind != NavKind.GoogleCatalogue) ReloadCurrent();
         else if (_loadVersion == 0)
             Dispatcher.BeginInvoke(() => { if (!_exiting && _loadVersion == 0) ReloadCurrent(); }, DispatcherPriority.Loaded);
-        StartUpdateChecks();
+        _updates = new UpdateFlow(this, UpdateButton, UpdateButtonText, () => _busy ? StatusText.Text : null);
+        if (_updates.StartChecks() is { } failure) ShowStatus(failure);
         _studyTimer.Tick += OnStudyTick;
         InitGooglePreviews();
         StartAdobePluginOffer();
     }
+
+    private readonly CancellationTokenSource _lifetime = new();
+    private readonly UpdateFlow _updates;
+    internal UpdateSource Updates { get => _updates.Source; set => _updates.Source = value; }
+    internal Task CheckForUpdateQuietlyAsync() => _updates.CheckQuietlyAsync();
+    private void OnCheckForUpdates(object sender, RoutedEventArgs e) => _updates.CheckNow();
+    private void OnUpdate(object sender, RoutedEventArgs e) => _updates.OnPill();
+
+    // The Help menu, which the start window has too.
+    private void OnHelpFaq(object sender, RoutedEventArgs e) => HelpCommands.Show(this, HelpContent.FaqAnchor);
+    private void OnHelpShortcuts(object sender, RoutedEventArgs e) => HelpCommands.Show(this, HelpContent.ShortcutsAnchor);
+    private void OnReportProblem(object sender, RoutedEventArgs e) => HelpLinks.ReportProblem();
+    private void OnWhatsNew(object sender, RoutedEventArgs e) => HelpLinks.Open(HelpLinks.Changelog);
+    private void OnOpenGitHub(object sender, RoutedEventArgs e) => HelpLinks.Open(HelpLinks.Repository);
+    private void OnOpenWarmButter(object sender, RoutedEventArgs e) => HelpLinks.Open(HelpLinks.WarmButter);
+    private void OnOpenDataFolder(object sender, RoutedEventArgs e) => HelpCommands.OpenFolder(_engine.DataFolder);
+    private void OnAbout(object sender, RoutedEventArgs e) => HelpCommands.About(this);
 
     // ---- lifetime -----------------------------------------------------------
 
@@ -227,7 +245,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         _searchTimer.Stop();
         _historyTimer.Stop();
         _googleTextTimer.Stop();
-        _updateTimer.Stop();
+        _updates.Stop();
         _lifetime.Cancel();
         Close();
     }
@@ -1901,14 +1919,6 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         new PreferencesWindow(_db, _engine.VaultFolder, MoveFontFolderAsync, _engine.GooglePreviews, OnClearGooglePreviews,
             _engine.Sharing, SetSharing, SyncNowAsync) { Owner = this }.ShowDialog();
 
-    private void OnAbout(object sender, RoutedEventArgs e)
-    {
-        string version = WBFonts.Core.Updates.UpdateService.CurrentVersion;
-        Msg.Show(this, $"WBFonts {version}\nWarm Butter Design\n\nA font manager for Windows: libraries and sets, activation on demand, " +
-                       "Google Fonts and the fonts Adobe Creative Cloud has synced.\n\n" +
-                       $"Copyright (c) 2026 Warm Butter Design. Free and open source under the MIT License.\n\n{HelpLinks.WarmButter}\n{HelpLinks.Repository}", "About WBFonts");
-    }
-
     private void OnNewLibrary(object sender, RoutedEventArgs e)
     {
         if (Dialogs.Ask(this, "New library", "Library name") is not { } name) return;
@@ -2011,7 +2021,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         AfterChange();
     }
 
-    private void OnOpenFontFolder(object sender, RoutedEventArgs e) => OpenFolder(_engine.VaultFolder);
+    private void OnOpenFontFolder(object sender, RoutedEventArgs e) => HelpCommands.OpenFolder(_engine.VaultFolder);
 
     private void OnOpenDeletedFolder(object sender, RoutedEventArgs e)
     {
@@ -2021,13 +2031,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             ShowNews("Nothing has been deleted yet. Fonts you delete, retired PostScript fonts and the originals of corrected fonts go here:\n\n" + folder);
             return;
         }
-        OpenFolder(folder);
-    }
-
-    private static void OpenFolder(string folder)
-    {
-        Directory.CreateDirectory(folder);
-        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(folder) { UseShellExecute = true });
+        HelpCommands.OpenFolder(folder);
     }
 
     /// <summary>
@@ -2096,9 +2100,6 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         _engine.StartSharing();
         return _engine.VaultFolder;
     }
-
-    private void OnOpenDataFolder(object sender, RoutedEventArgs e) =>
-        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(_engine.DataFolder) { UseShellExecute = true });
 
     private void OnExit(object sender, RoutedEventArgs e) => ((App)Application.Current).ExitApplication();
 
@@ -2360,27 +2361,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         ShowNews($"Archived the catalog and {result.FontFiles:N0} files to {result.Path} ({result.Bytes / 1048576.0:N1} MB).");
     }
 
-    private void OnArchiveRestore(object sender, RoutedEventArgs e)
-    {
-        var dialog = new OpenFileDialog { Title = "Restore from archive", Filter = "WBFonts archive|*.wbfonts|All files|*.*" };
-        if (dialog.ShowDialog(this) != true) return;
-        ArchiveManifest manifest;
-        try { manifest = ArchiveService.ReadManifest(dialog.FileName); }
-        catch (Exception ex) when (ex is InvalidDataException or IOException or System.Text.Json.JsonException)
-        {
-            Msg.Show(this, "That file cannot be restored:\n\n" + ex.Message, "Restore from archive");
-            return;
-        }
-        var counts = _db.GetCounts();
-        int choice = Dialogs.Choose(this, "Restore from archive",
-            $"This archive holds {manifest.Faces:N0} fonts, saved {DateTime.Parse(manifest.Created, null, System.Globalization.DateTimeStyles.RoundtripKind).ToLocalTime():f}.\n\n" +
-            $"Restoring replaces what WBFonts has now ({counts.Faces:N0} fonts). The current catalog and vault are not deleted; they are moved to a Backup folder inside the WBFonts data folder.\n\n" +
-            "All fonts are deactivated first, and WBFonts restarts to finish.", "Restore and restart");
-        if (choice != 0) return;
-        _engine.Activation.DeactivateAll();
-        ArchiveService.SchedulePendingRestore(_engine.DataFolder, dialog.FileName);
-        ((App)Application.Current).Restart();
-    }
+    private void OnArchiveRestore(object sender, RoutedEventArgs e) => CatalogueCommands.Restore(this);
 
     // ---- turning Windows' own fonts off and on ------------------------------
 
@@ -2413,22 +2394,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     {
         var result = await Run(() => off ? _engine.SystemSwitch.TurnOff(paths) : _engine.SystemSwitch.TurnOn(paths), off ? "Turning fonts off…" : "Turning fonts on…");
         if (result is null) return;
-        int changed = result.Changed;
-        bool cancelled = false;
-        if (result.NeedElevation.Count > 0)
-        {
-            // Fonts installed for all users are listed in a part of the registry only an administrator may change.
-            string list = Path.Combine(Path.GetTempPath(), $"wbfonts-switch-{Guid.NewGuid():N}.txt");
-            File.WriteAllLines(list, result.NeedElevation);
-            try
-            {
-                using var helper = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath!,
-                    $"{App.SystemFontsArgument} {(off ? "off" : "on")} \"{list}\"") { UseShellExecute = true, Verb = "runas" });
-                if (helper is not null) { await helper.WaitForExitAsync(); if (helper.ExitCode == 0) changed += result.NeedElevation.Count; }
-            }
-            catch (System.ComponentModel.Win32Exception) { cancelled = true; } // the administrator prompt was declined
-            finally { try { File.Delete(list); } catch (IOException) { } }
-        }
+        var (elevated, cancelled) = await WindowsFontCommands.ElevateAsync(result.NeedElevation, off);
+        int changed = result.Changed + elevated;
         await Run(() => (object)_engine.SystemFonts.Refresh(), "Reading Windows fonts…");
         ShowResult($"{changed:N0} Windows font file(s) turned {(off ? "off" : "back on")}." +
                    (cancelled ? $" {result.NeedElevation.Count:N0} need an administrator's approval, which was not given." : ""),

@@ -1,5 +1,21 @@
 # Changelog
 
+## Not released yet
+
+### Added
+
+- **The start window has the full top bar and menus**, like the main window. While no library database is open, commands that need one are grayed out; the rest work, including everything in the Help menu, **F1**, **Install Adobe plug-ins…**, **Restore from archive…** and **Turn all Windows fonts back on**. **Update available** shows there too.
+- **Help covers more of WBFonts**: a new first page, the main window, searching and smart sets, favorites, tags and notes, a family's page, and more under **Troubleshooting**. **What's new** is among the links at the bottom left of the Help window.
+
+### Changed
+
+- **Help uses the names on the buttons**, Temporary and Permanent, instead of older ones, and says correctly what deleting a library or a set does.
+
+### Fixed
+
+- The Help window showed every group heading once more each time it was opened.
+- If WBFonts couldn't restore an archive and no library database was open, it didn't say so.
+
 ## 2026.12.28.3 — 2026-12-28
 
 ### Added

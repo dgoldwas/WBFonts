@@ -120,48 +120,15 @@ public partial class MainWindow
         if (choice == 0) await InstallAdobePluginsAsync(hosts);
     }
 
-    /// <summary>Builds the Photoshop and InDesign plug-ins and installs them with Creative Cloud's plug-in installer.</summary>
     private async void OnInstallAdobePlugins(object sender, RoutedEventArgs e)
     {
-        string Installed(AdobeHost host) => AdobePlugins.InstalledVersion(host) is { } v ? $"version {v} installed" : "not installed";
-        var ps = AdobeHost.Photoshop;
-        var id = AdobeHost.InDesign;
-        int choice = Dialogs.Choose(this, "Adobe plug-ins",
-            "The WBFonts plug-ins activate the fonts a document needs when Photoshop (2024 or later) or InDesign (2023 or later) " +
-            "opens it, from your libraries, while WBFonts is running. They also add a WBFonts panel to the Plugins menu.\n\n" +
-            $"Photoshop: {Installed(ps)}\nInDesign: {Installed(id)}\n\n" +
-            "Creative Cloud installs them for you. Restart Photoshop or InDesign afterwards.",
-            "Install both", "Photoshop only", "InDesign only");
-        if (choice < 0) return;
-        await InstallAdobePluginsAsync(choice switch { 1 => new[] { ps }, 2 => new[] { id }, _ => new[] { ps, id } });
+        if (AdobePluginCommands.Choose(this) is { } hosts) await InstallAdobePluginsAsync(hosts);
     }
 
-    private async Task InstallAdobePluginsAsync(IReadOnlyList<AdobeHost> hosts)
-    {
-        string output = Path.Combine(Engine.DefaultDataFolder, "Adobe plug-ins");
-        var lines = new List<string>();
-        string? folder = null;
-        foreach (var host in hosts)
+    private Task InstallAdobePluginsAsync(IReadOnlyList<AdobeHost> hosts) =>
+        AdobePluginCommands.InstallAsync(this, hosts, ShowProgress, () => _exiting, text =>
         {
-            ShowProgress($"Installing the {AdobePlugins.DisplayName(host)} plug-in…");
-            try
-            {
-                var result = await AdobePlugins.InstallAsync(host, output, Engine.DefaultDataFolder);
-                lines.Add(result.Message);
-                if (!result.Ok) folder = Path.GetDirectoryName(result.Package);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or System.ComponentModel.Win32Exception)
-            {
-                lines.Add($"The {AdobePlugins.DisplayName(host)} plug-in couldn't be installed: {ex.Message}");
-            }
-        }
-        if (_exiting) return;
-        EndProgress();
-        if (folder is not null)
-        {
-            if (Dialogs.Choose(this, "Adobe plug-ins", string.Join("\n\n", lines) + "\n\nThe .ccx files are in " + folder + ".", "Show the files") == 0)
-                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"\"{folder}\"") { UseShellExecute = true });
-        }
-        else ShowNews(string.Join("\n\n", lines), "Adobe plug-ins");
-    }
+            EndProgress();
+            if (text is not null) ShowNews(text, "Adobe plug-ins");
+        });
 }

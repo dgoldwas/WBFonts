@@ -2,7 +2,7 @@ using WBFonts.Core.Updates;
 
 namespace WBFonts.App;
 
-/// <summary>Where the main window gets its updates: GitHub, or a made-up source in tests so they never download or install anything.</summary>
+/// <summary>Where a window gets its updates: GitHub, or a made-up source in tests so they never download or install anything.</summary>
 internal sealed class UpdateSource
 {
     public string CurrentVersion { get; init; } = UpdateService.CurrentVersion;

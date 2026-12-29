@@ -309,17 +309,7 @@ public partial class MainWindow
     private void OnOpenCatalogue(object sender, RoutedEventArgs e) => CatalogueCommands.Open(this);
     private void OnCloseCatalogue(object sender, RoutedEventArgs e) => CatalogueCommands.Close(this);
 
-    private void OnFileMenuOpened(object sender, RoutedEventArgs e)
-    {
-        RecentMenu.Items.Clear();
-        foreach (string path in CatalogueRegistry.Recent.Where(p => !p.Equals(_engine.CataloguePath, StringComparison.OrdinalIgnoreCase)))
-        {
-            var item = new MenuItem { Header = CatalogueRegistry.DisplayName(path).Replace("_", "__"), ToolTip = path };
-            item.Click += (_, _) => CatalogueCommands.OpenPath(this, path);
-            RecentMenu.Items.Add(item);
-        }
-        RecentMenu.IsEnabled = RecentMenu.Items.Count > 0;
-    }
+    private void OnFileMenuOpened(object sender, RoutedEventArgs e) => CatalogueCommands.FillRecentMenu(this, RecentMenu);
 
     private void SaveCatalogue()
     {

@@ -28,10 +28,12 @@ public sealed class HelpTopic(string group, string title, string body, IReadOnly
 public static partial class HelpContent
 {
     public const string StartHere = "Start here", Questions = "Questions", Guide = "Using WBFonts", Reference = "Reference";
-    public const string FaqAnchor = "faq";
+    public const string FaqAnchor = "faq", ShortcutsAnchor = "keyboard-shortcuts";
 
     private static IReadOnlyList<HelpTopic>? _topics;
     public static IReadOnlyList<HelpTopic> Topics => _topics ??= Load();
+
+    private const string Start = "Getting started";
 
     private static IReadOnlyList<HelpTopic> Load()
     {
@@ -42,10 +44,11 @@ public static partial class HelpContent
             new(group, title ?? s.Title, s.Body, [Slug(s.Title), .. extra, .. Headings(s.Body)]);
         (string, string)? Find(string title) => readmeTop.FirstOrDefault(s => s.Title == title) is { Title: not null } s ? s : null;
 
-        if (Find("Get started in a minute") is { } start) topics.Add(From(StartHere, start, "Getting started"));
         if (Find("What it does") is { } features) topics.Add(From(StartHere, features));
         if (Find("Install") is { } install) topics.Add(From(StartHere, install));
         var usingIt = Find("Using it") is { } u ? Sections(u.Item2, 3).ToList() : [];
+        // The README's own quick start begins with downloading WBFonts; links to it come here.
+        if (usingIt.FirstOrDefault(s => s.Title == Start) is { Title: not null } start) topics.Insert(0, From(StartHere, start, null, "get-started-in-a-minute"));
         if (usingIt.FirstOrDefault(s => s.Title == "Keyboard shortcuts") is { Title: not null } keys) topics.Add(From(StartHere, keys));
 
         bool first = true;
@@ -55,7 +58,7 @@ public static partial class HelpContent
             first = false;
         }
 
-        foreach (var s in usingIt.Where(s => s.Title != "Keyboard shortcuts")) topics.Add(From(Guide, s));
+        foreach (var s in usingIt.Where(s => s.Title is not (Start or "Keyboard shortcuts"))) topics.Add(From(Guide, s));
 
         foreach (var title in new[] { "Command line", "Where things live", "Limits and things not built yet" })
             if (Find(title) is { } s) topics.Add(From(Reference, s));
@@ -116,12 +119,16 @@ public static class HelpLinks
     public static string Changelog => Repository + "/blob/main/CHANGELOG.md";
     public const string WarmButter = "https://warmbutter.com";
 
+    /// <summary>Hands an address to the default browser. Tests put their own here, so they never open one.</summary>
+    internal static Action<string> Browser { get; set; } = url =>
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true });
+
     public static void Open(string url)
     {
-        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true }); }
+        try { Browser(url); }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
         {
-            Msg.Show(null, $"WBFonts couldn't open your web browser.\n\n{url}", "WBFonts Help");
+            Msg.Show(Application.Current.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive), $"WBFonts couldn't open your web browser.\n\n{url}", "WBFonts Help");
         }
     }
 
@@ -149,7 +156,8 @@ public partial class HelpWindow : Window
         WindowFrame.Attach(this, Root, null, MaximizeButton, CloseButton, 52);
         WindowPlacement.Track(this, "Help");
         VersionText.Text = "Version " + WBFonts.Core.Updates.UpdateService.CurrentVersion;
-        _view = CollectionViewSource.GetDefaultView(HelpContent.Topics);
+        // Its own view: the default one is shared, so each opening would add the group headings once more.
+        _view = new ListCollectionView(HelpContent.Topics.ToList());
         _view.GroupDescriptions.Add(new PropertyGroupDescription(nameof(HelpTopic.Group)));
         _view.Filter = o => o is HelpTopic t && _words.All(w => t.SearchText.Contains(w, StringComparison.CurrentCultureIgnoreCase));
         Topics.ItemsSource = _view;
@@ -227,6 +235,7 @@ public partial class HelpWindow : Window
     }
 
     private void OnReportProblem(object sender, RoutedEventArgs e) => HelpLinks.ReportProblem();
+    private void OnWhatsNew(object sender, RoutedEventArgs e) => HelpLinks.Open(HelpLinks.Changelog);
     private void OnOpenGitHub(object sender, RoutedEventArgs e) => HelpLinks.Open(HelpLinks.Repository);
     private void OnOpenWarmButter(object sender, RoutedEventArgs e) => HelpLinks.Open(HelpLinks.WarmButter);
 }
