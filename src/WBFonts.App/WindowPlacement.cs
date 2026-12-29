@@ -189,10 +189,10 @@ public static class WindowPlacement
         {
             try
             {
-                if (ReadFile()[name]?.Deserialize<SavedPlacement>() is not { Monitor: not null } p) return null;
+                if (Retry(ReadFile)[name]?.Deserialize<SavedPlacement>() is not { Monitor: not null } p) return null;
                 return Sane(p.Normal) && Sane(p.MonitorBounds) && p.Scale is >= 0.5 and <= 10 ? p : null;
             }
-            catch (Exception ex) when (ex is JsonException or InvalidOperationException or NotSupportedException or FormatException) { return null; }
+            catch (Exception ex) when (ex is JsonException or InvalidOperationException or NotSupportedException or FormatException or IOException or UnauthorizedAccessException) { return null; }
         }
 
         static bool Sane(PixelRect r) => r.Width is >= 50 and <= 100_000 && r.Height is >= 50 and <= 100_000 && Math.Abs(r.Left) <= 1_000_000 && Math.Abs(r.Top) <= 1_000_000;
@@ -202,18 +202,36 @@ public static class WindowPlacement
     {
         lock (Gate)
         {
-            if (Load(name) == placement) return;
             try
             {
-                var all = ReadFile();
-                all[name] = JsonSerializer.SerializeToNode(placement);
-                Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-                // Written beside the file and swapped in, so a crash can't leave half of it.
-                string temp = FilePath + ".tmp";
-                File.WriteAllText(temp, all.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
-                File.Move(temp, FilePath, overwrite: true);
+                Retry(() =>
+                {
+                    var all = ReadFile();
+                    var next = JsonSerializer.SerializeToNode(placement);
+                    if (JsonNode.DeepEquals(all[name], next)) return false;
+                    all[name] = next;
+                    Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
+                    // Written beside the file and swapped in, so a crash can't leave half of it.
+                    string temp = FilePath + ".tmp";
+                    File.WriteAllText(temp, all.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+                    File.Move(temp, FilePath, overwrite: true);
+                    return true;
+                });
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } // the window just opens where it did before
+        }
+    }
+
+    // Retry the entire operation, including the read, so another window's changes survive.
+    static T Retry<T>(Func<T> action)
+    {
+        for (int attempt = 0; ; attempt++)
+        {
+            try { return action(); }
+            catch (Exception ex) when (attempt < 9 && ex is IOException or UnauthorizedAccessException)
+            {
+                System.Threading.Thread.Sleep(20);
+            }
         }
     }
 
@@ -221,11 +239,11 @@ public static class WindowPlacement
     {
         try
         {
-            if (!File.Exists(FilePath) || JsonNode.Parse(File.ReadAllText(FilePath)) is not JsonObject all) return new();
+            if (JsonNode.Parse(File.ReadAllText(FilePath)) is not JsonObject all) return new();
             _ = all.Count; // finds a name that is there twice now rather than later
             return all;
         }
-        catch (Exception ex) when (ex is JsonException or ArgumentException or IOException or UnauthorizedAccessException) { return new(); }
+        catch (Exception ex) when (ex is JsonException or ArgumentException or FileNotFoundException or DirectoryNotFoundException) { return new(); }
     }
 
     // ---- Windows ---------------------------------------------------------------
