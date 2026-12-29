@@ -116,5 +116,6 @@ if ($Release) {
   finally { Remove-Item -LiteralPath $notes -Force -ErrorAction SilentlyContinue }
 }
 
-# Keep only the newest installer on disk.
-& (Join-Path $PSScriptRoot 'prune-installers.ps1') -JustBuilt $setup
+# Keep only the newest installer on disk. A cleanup problem must not make a finished build look failed.
+try { & (Join-Path $PSScriptRoot 'prune-installers.ps1') -JustBuilt $setup }
+catch { Write-Warning "Could not clean up older builds: $($_.Exception.Message)" }

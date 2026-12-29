@@ -50,9 +50,12 @@ Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreve
 Type: files; Name: "{autoprograms}\WBFonts.lnk"
 
 [Icons]
-; Shared with other Warm Butter apps; uninstalling removes the folder only once it's empty.
 Name: "{autoprograms}\WarmButter\WBFonts"; Filename: "{app}\WBFonts.exe"
 Name: "{autodesktop}\WBFonts"; Filename: "{app}\WBFonts.exe"; Tasks: desktopicon
+
+[UninstallDelete]
+; Shared with other Warm Butter apps. Setup only removes a folder it created itself, and another app may have created this one.
+Type: dirifempty; Name: "{autoprograms}\WarmButter"
 
 [Tasks]
 Name: desktopicon; Description: "Create a desktop shortcut"; Flags: unchecked
