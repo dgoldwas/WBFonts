@@ -21,6 +21,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="WBFonts.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Resource Include="assets\WBFonts.ico" />
   </ItemGroup>
 

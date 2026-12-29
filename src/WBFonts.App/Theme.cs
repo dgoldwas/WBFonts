@@ -179,6 +179,9 @@ public static class Theme
         SetBrush("BodyTextBrush", Hex(dark ? 0xD6D6DA : 0x2C2C31));
         SetBrush("DisabledBrush", Hex(dark ? 0x6F6F77 : 0x9B9BA3));
         SetBrush("DialogBrush", Hex(dark ? 0x232326 : 0xFBFBFC));
+        // The update window has the same colors in every Warm Butter app.
+        SetBrush("UpdateWindowBrush", Hex(dark ? 0x222225 : 0xFFFFFF));
+        SetBrush("UpdateTextBrush", Hex(dark ? 0xB4B4BA : 0x55555C));
         SetBrush("ToastBrush", Hex(dark ? 0x343439 : 0xFFFFFF));
         SetBrush("DangerFillBrush", Hex(0xC4453B));
         SetBrush("DangerTextBrush", Hex(dark ? 0xFF9F96 : 0xB3261E));
