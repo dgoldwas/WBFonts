@@ -66,6 +66,20 @@ public sealed class CatalogueRegistryTests : IDisposable
         Assert.Equal(before, File.ReadAllText(FilePath));
     }
 
+    [Fact]
+    public void Another_database_is_not_opened_when_the_file_cant_be_read()
+    {
+        // As WBFonts does when it starts: open what the file names, and record that as the open one.
+        string? opened;
+        using (File.Open(FilePath, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            try { opened = CatalogueRegistry.Current; }
+            catch (IOException ex) { Assert.Contains("catalogues.json", ex.Message); return; }
+        }
+        CatalogueRegistry.SetCurrent(opened);
+        Assert.Equal(Mine, CatalogueRegistry.Current);
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("{")]
