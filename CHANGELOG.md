@@ -1,5 +1,25 @@
 # Changelog
 
+## 2026.12.28.2 — 2026-12-28
+
+### Added
+
+- **A gear for Preferences** at the top right, beside the window buttons. **Edit › Preferences…** and **Ctrl+,** still open it too.
+
+### Changed
+
+- **The top of the main window has two rows**, like WB Tunes and Spreadshot. The first has the WBFonts name, the library database that's open, your font counts, **Update available** when there is one, and the gear. The menus are on the second. The window's smallest size is the same, so at that size the font list shows about one font fewer.
+- **You can drag the window by the library database's name and the font counts**, as by the rest of the first row. Rest the pointer on the name to see where its file is.
+- **The menus are easier to use from the keyboard**: a ring shows which menu you are on.
+
+### Fixed
+
+- **Uninstalling leaves no empty WarmButter folder** in the Start menu. The folder stays if other Warm Butter apps use it.
+
+### Checked before release
+
+The finished program was started with an empty library: it opened, showed this version, opened Preferences from the gear, and reopened its main window in the same place.
+
 ## 2026.12.28.1 — 2026-12-28
 
 ### Added
