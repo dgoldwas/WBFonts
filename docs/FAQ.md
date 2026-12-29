@@ -94,9 +94,9 @@ Uninstalling removes the program and its start-at-sign-in entry. Your library da
 
 **File › Create vault archive…** writes one file holding your libraries, sets, tags, favorites, notes and the fonts themselves. On the new computer, install WBFonts and choose **File › Restore from archive…**. What was there before is kept in a backup folder, not deleted.
 
-### Can I use the same library on two computers?
+### Can I use the same library on more than two computers?
 
-Yes, if a sync program (FreeFileSync, a NAS client, Dropbox) mirrors the font folder between them. Tick **Share this library with my other computers** in **Edit › Preferences › Font folder**. Libraries, sets, tags, favorites and notes then stay in step; what's active stays each computer's own. See [Two computers, one library](../README.md#two-computers-one-library).
+Yes. On each computer, use a local copy of the font folder. A sync program (FreeFileSync, a NAS client, Dropbox) can mirror that folder across all your computers. Tick **Share this library with my other computers** in **Edit › Preferences › Font folder**. Libraries, sets, tags, favorites and notes then stay in step; what's active stays each computer's own. See [Several computers, one library](../README.md#several-computers-one-library).
 
 ### Does WBFonts change my font files?
 
