@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026.12.29.3 — 2026-12-29
+
+### Fixed
+
+- **WBFonts no longer opens the wrong library database when the file that says which one was open is in use.** If another program, such as a backup or a virus scanner, holds that file for more than about two seconds as WBFonts starts, WBFonts now says so and shows its start window instead of opening the default library database. Nothing is changed: start WBFonts again a moment later and your own database opens, or open it yourself from the start window. An archive waiting to be restored keeps waiting for the next start.
+- **The command-line tool stops with the same message** instead of working on the default library database. Naming a database with `--catalog` or `--data` still works.
+- **A window you haven't moved no longer loses its saved place.** If the file that remembers window places was in use when a window opened, the window came up in its default place, and closing it saved that place over the good one. Now only a place you moved or resized it to is saved.
+
 ## 2026.12.29.2 — 2026-12-29
 
 ### Fixed
