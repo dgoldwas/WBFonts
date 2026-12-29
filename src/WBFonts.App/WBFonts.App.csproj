@@ -12,7 +12,7 @@
     <Product>WBFonts</Product>
     <Company>Warm Butter Design</Company>
     <Copyright>Copyright (c) 2026 Warm Butter Design</Copyright>
-    <Version>2026.12.28.3</Version>
+    <Version>2026.12.29.1</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <!-- Precompile the desktop app for the Windows installer. Keep local builds portable. -->
     <PublishReadyToRun Condition="'$(PublishSingleFile)' == 'true' and '$(RuntimeIdentifier)' == 'win-x64'">true</PublishReadyToRun>

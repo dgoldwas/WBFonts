@@ -1,6 +1,6 @@
 # Changelog
 
-## Not released yet
+## 2026.12.29.1 — 2026-12-29
 
 ### Added
 
@@ -15,6 +15,10 @@
 
 - The Help window showed every group heading once more each time it was opened.
 - If WBFonts couldn't restore an archive and no library database was open, it didn't say so.
+
+### Checked before release
+
+A test copy of the program was started with no library database open: the start window came up with its menus, and an archive that couldn't be restored was reported. The Help menu, the Help window and the start window were gone through in tests, in light and dark.
 
 ## 2026.12.28.3 — 2026-12-28
 
