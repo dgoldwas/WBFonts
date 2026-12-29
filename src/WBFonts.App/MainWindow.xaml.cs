@@ -129,7 +129,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         _similarity = new SimilarityIndex(engine.Database, Path.Combine(WBFonts.Core.Engine.DefaultDataFolder, "similarity.log"));
         InitializeComponent();
         DataContext = this;
-        WindowFrame.Attach(this, Root, MinimizeButton, MaximizeButton, CloseButton, 48);
+        WindowFrame.Attach(this, Root, MinimizeButton, MaximizeButton, CloseButton, 40, exactCaption: true);
+        WindowFrame.CaptionTip(this, CatalogueText, () => _engine.CataloguePath);
         WindowPlacement.Track(this, "Main");
         // Rows carry their own status colours, so they are rebuilt when the theme or accent changes.
         Theme.Changed += OnThemeChanged;

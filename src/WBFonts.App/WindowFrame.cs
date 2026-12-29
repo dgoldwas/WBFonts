@@ -1,9 +1,12 @@
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Shell;
+using System.Windows.Threading;
 using Path = System.Windows.Shapes.Path;
 
 namespace WBFonts.App;
@@ -22,18 +25,27 @@ public static class WindowFrame
     const int WM_NCLBUTTONUP = 0x00A2;
     const int WM_NCLBUTTONDBLCLK = 0x00A3;
     const int WM_NCMOUSELEAVE = 0x02A2;
+    const int WM_NCRBUTTONDOWN = 0x00A4;
+    const int HTCAPTION = 2;
     const int HTMAXBUTTON = 9;
 
-    public static void Attach(Window window, FrameworkElement root, Button? minimize, Button? maximize, Button? close, double captionHeight)
+    const double ResizeBorder = 6;
+
+    /// <param name="exactCaption">
+    /// Whether dragging stops exactly <paramref name="captionHeight"/> below the top of <paramref name="root"/>. Otherwise it goes
+    /// on for the resize border's height, because WindowChrome counts the caption from below that border.
+    /// </param>
+    public static void Attach(Window window, FrameworkElement root, Button? minimize, Button? maximize, Button? close, double captionHeight, bool exactCaption = false)
     {
-        WindowChrome.SetWindowChrome(window, new WindowChrome
+        var chrome = new WindowChrome
         {
             CaptionHeight = captionHeight,
-            ResizeBorderThickness = new Thickness(6),
+            ResizeBorderThickness = new Thickness(ResizeBorder),
             GlassFrameThickness = new Thickness(0, 1, 0, 0),
             CornerRadius = new CornerRadius(0),
             UseAeroCaptionButtons = false,
-        });
+        };
+        WindowChrome.SetWindowChrome(window, chrome);
 
         if (minimize is not null) minimize.Click += (_, _) => window.WindowState = WindowState.Minimized;
         if (maximize is not null) maximize.Click += (_, _) => ToggleMaximized(window);
@@ -41,9 +53,16 @@ public static class WindowFrame
 
         void Pad()
         {
-            root.Margin = window.WindowState == WindowState.Maximized ? MaximizedInset(window) : new Thickness(0);
-            if (maximize?.Content is Path glyph)
-                glyph.Data = Geometry.Parse(window.WindowState == WindowState.Maximized ? "M2.5,0.5 H9.5 V7.5 M0.5,2.5 H7.5 V9.5 H0.5 Z" : "M0.5,0.5 H9.5 V9.5 H0.5 Z");
+            bool maximized = window.WindowState == WindowState.Maximized;
+            root.Margin = maximized ? MaximizedInset(window) : new Thickness(0);
+            if (exactCaption) chrome.CaptionHeight = root.Margin.Top + captionHeight - ResizeBorder;
+            if (maximize?.Content is string)
+            {
+                maximize.Content = maximized ? "\uE923" : "\uE922";
+                AutomationProperties.SetName(maximize, maximized ? "Restore down" : "Maximize");
+            }
+            else if (maximize?.Content is Path glyph)
+                glyph.Data = Geometry.Parse(maximized ? "M2.5,0.5 H9.5 V7.5 M0.5,2.5 H7.5 V9.5 H0.5 Z" : "M0.5,0.5 H9.5 V9.5 H0.5 Z");
         }
 
         window.StateChanged += (_, _) => Pad();
@@ -73,6 +92,31 @@ public static class WindowFrame
         Action recolor = () => Recolor(window);
         Theme.Changed += recolor;
         window.Closed += (_, _) => Theme.Changed -= recolor;
+    }
+
+    /// <summary>
+    /// A tooltip for text in the part of a window that drags it. Windows handles the pointer there, so WPF never sees it
+    /// over the text and an ordinary tooltip would not open.
+    /// </summary>
+    public static void CaptionTip(Window window, FrameworkElement text, Func<string> tip)
+    {
+        var shown = new ToolTip { PlacementTarget = text, Placement = PlacementMode.Bottom, VerticalOffset = 4 };
+        var timer = new DispatcherTimer();
+        void Close() { timer.Stop(); shown.IsOpen = false; }
+        // Opens it once the pointer has rested there, then keeps looking whether the pointer has left.
+        timer.Tick += (_, _) =>
+        {
+            if (!window.IsActive || !text.IsVisible || GetCursorPos(out var at) && !Over(text, at.X, at.Y)) { Close(); return; }
+            if (!shown.IsOpen) { shown.Content = tip(); shown.IsOpen = true; timer.Interval = TimeSpan.FromMilliseconds(100); }
+        };
+        window.SourceInitialized += (_, _) => HwndSource.FromHwnd(new WindowInteropHelper(window).Handle)?.AddHook(
+            (IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled) =>
+            {
+                if (msg == WM_NCMOUSEMOVE && wParam == HTCAPTION && Over(text, lParam)) { if (!timer.IsEnabled) { timer.Interval = TimeSpan.FromMilliseconds(400); timer.Start(); } }
+                else if (msg is WM_NCMOUSEMOVE or WM_NCLBUTTONDOWN or WM_NCRBUTTONDOWN) Close();
+                return IntPtr.Zero;
+            });
+        window.Closed += (_, _) => Close();
     }
 
     public static void ToggleMaximized(Window window) =>
@@ -113,10 +157,10 @@ public static class WindowFrame
         };
     }
 
-    static bool Over(FrameworkElement element, IntPtr lParam)
+    static bool Over(FrameworkElement element, IntPtr lParam) => Over(element, (short)((long)lParam & 0xFFFF), (short)(((long)lParam >> 16) & 0xFFFF));
+
+    static bool Over(FrameworkElement element, int x, int y)
     {
-        var x = (short)((long)lParam & 0xFFFF);
-        var y = (short)(((long)lParam >> 16) & 0xFFFF);
         try
         {
             var point = element.PointFromScreen(new Point(x, y));
@@ -164,4 +208,10 @@ public static class WindowFrame
 
     [DllImport("user32.dll")]
     static extern int GetSystemMetrics(int index);
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct ScreenPoint { public int X, Y; }
+
+    [DllImport("user32.dll")]
+    static extern bool GetCursorPos(out ScreenPoint point);
 }

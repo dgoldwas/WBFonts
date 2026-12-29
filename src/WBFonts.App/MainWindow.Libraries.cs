@@ -1,5 +1,6 @@
 using System.IO;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using WBFonts.Core;
@@ -351,8 +352,9 @@ public partial class MainWindow
 
     private void ShowCatalogueName()
     {
-        CatalogueText.Text = _engine.CatalogueName + " ·";
-        CatalogueText.ToolTip = _engine.CataloguePath;
+        CatalogueText.Text = "— " + _engine.CatalogueName;
+        AutomationProperties.SetName(CatalogueText, "Library database: " + _engine.CatalogueName);
+        AutomationProperties.SetHelpText(CatalogueText, _engine.CataloguePath);
         Title = "WBFonts — " + _engine.CatalogueName;
     }
 }

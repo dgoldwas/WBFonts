@@ -21,6 +21,64 @@
     <KeyBinding Key="OemComma" Modifiers="Control" Command="{x:Static local:MainWindow.PreferencesCommand}" />
   </Window.InputBindings>
   <Window.Resources>
+    <!-- The top bar's buttons and menus. -->
+    <Style x:Key="WindowButton" TargetType="Button" BasedOn="{StaticResource CaptionButton}">
+      <Setter Property="FontFamily" Value="{StaticResource Icons}" />
+      <Setter Property="FontSize" Value="10" />
+      <Style.Triggers>
+        <Trigger Property="IsPressed" Value="True">
+          <Setter Property="Background" Value="{DynamicResource ControlPressedBrush}" />
+        </Trigger>
+      </Style.Triggers>
+    </Style>
+    <Style x:Key="GearButton" TargetType="Button" BasedOn="{StaticResource IconButton}">
+      <Setter Property="Width" Value="36" />
+      <Setter Property="FontFamily" Value="{StaticResource Icons}" />
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+      <Setter Property="Cursor" Value="Arrow" />
+    </Style>
+    <Style x:Key="UpdatePill" TargetType="Button" BasedOn="{StaticResource PrimaryButton}">
+      <Setter Property="Height" Value="26" />
+      <Setter Property="Padding" Value="11,0" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="FocusVisualStyle">
+        <Setter.Value>
+          <Style>
+            <Setter Property="Control.Template">
+              <Setter.Value>
+                <ControlTemplate><Border Margin="-2" CornerRadius="15" BorderThickness="2" BorderBrush="{DynamicResource AccentInkBrush}" /></ControlTemplate>
+              </Setter.Value>
+            </Setter>
+          </Style>
+        </Setter.Value>
+      </Setter>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="13" Padding="{TemplateBinding Padding}">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bd" Property="Opacity" Value="0.9" /></Trigger>
+              <Trigger Property="IsPressed" Value="True"><Setter TargetName="Bd" Property="Opacity" Value="0.76" /></Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource SubtleBrush}" />
+                <Setter Property="Foreground" Value="{DynamicResource FaintBrush}" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="MenuBarItem" TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}">
+      <Setter Property="Margin" Value="0,0,2,0" />
+      <Setter Property="Foreground" Value="{DynamicResource BodyTextBrush}" />
+      <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
+      <Style.Triggers>
+        <Trigger Property="IsHighlighted" Value="True"><Setter Property="Foreground" Value="{DynamicResource TextBrush}" /></Trigger>
+        <Trigger Property="IsSubmenuOpen" Value="True"><Setter Property="Foreground" Value="{DynamicResource TextBrush}" /></Trigger>
+      </Style.Triggers>
+    </Style>
     <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
     <local:CellConverter x:Key="Cell" />
     <local:AlignRightConverter x:Key="AlignRightConverter" />
@@ -259,8 +317,8 @@
   </Window.Resources>
   <Grid x:Name="Root" Background="{DynamicResource BaseBrush}">
     <Grid.RowDefinitions>
-      <RowDefinition Height="48" />
-      <RowDefinition Height="2" />
+      <RowDefinition Height="40" />
+      <RowDefinition Height="32" />
       <RowDefinition Height="*" />
       <RowDefinition Height="32" />
     </Grid.RowDefinitions>
@@ -268,141 +326,140 @@
     <!-- A soft wash of the accent behind everything, for the glass panels to sit on. -->
     <Rectangle Grid.RowSpan="4" Fill="{DynamicResource BackdropBrush}" Opacity="{DynamicResource BackdropOpacity}" IsHitTestVisible="False" />
 
-    <!-- The title bar: mark, menus, title, caption buttons. -->
+    <!-- The top bar, as in the other Warm Butter apps. First row: icon, name, the open library database, how many fonts it knows,
+         the gear for Preferences and the window buttons. All of it but the buttons drags the window. Second row: the menus. -->
     <Grid x:Name="TitleBar">
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width="Auto" />
         <ColumnDefinition Width="Auto" />
         <ColumnDefinition Width="*" />
         <ColumnDefinition Width="Auto" />
+        <ColumnDefinition Width="Auto" />
       </Grid.ColumnDefinitions>
-      <Path Margin="16,0,8,0" Width="17" Height="17" Stretch="Uniform" Stroke="{DynamicResource AccentInkBrush}" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
-            StrokeLineJoin="Round" VerticalAlignment="Center" Data="M4,20 L12,3 L20,20 M7.2,13.5 H16.8" />
-      <Menu x:Name="MenuBar" Grid.Column="1" shell:WindowChrome.IsHitTestVisibleInChrome="True">
-        <MenuItem Header="_File" SubmenuOpened="OnFileMenuOpened">
-          <MenuItem Header="_New library database…" Click="OnNewCatalogue" />
-          <MenuItem Header="_Open library database…" Click="OnOpenCatalogue" />
-          <MenuItem x:Name="RecentMenu" Header="Open _recent" />
-          <MenuItem Header="_Save" Click="OnSaveCatalogue" InputGestureText="Ctrl+S" />
-          <MenuItem Header="Save library database _as…" Click="OnSaveCatalogueAs" />
-          <MenuItem Header="_Close library database" Click="OnCloseCatalogue" />
-          <Separator />
-          <MenuItem Header="_Add fonts…" Click="OnAddFonts" />
-          <MenuItem Header="Add a f_older of fonts…" Click="OnAddFolder" />
-          <MenuItem Header="_Import from Monotype Connect…" Click="OnImportMonotype" />
-          <MenuItem Header="Activate fonts for _document…" Click="OnActivateForDocument"
-                    ToolTip="Activate the fonts an InDesign, Illustrator, Photoshop, PDF or EPS file uses, then open it" />
-          <MenuItem Header="Install Adobe _plug-ins…" Click="OnInstallAdobePlugins"
-                    ToolTip="Install the WBFonts plug-ins for Photoshop and InDesign, which activate a document's fonts as it opens" />
-          <Separator />
-          <MenuItem Header="_Export selected font files…" Click="OnExport" />
-          <MenuItem Header="_Collect for output…" Click="OnCollect" />
-          <Separator />
-          <MenuItem Header="Create _vault archive…" Click="OnArchiveCreate" />
-          <MenuItem Header="_Restore from archive…" Click="OnArchiveRestore" />
-          <Separator />
-          <MenuItem Header="E_xit WBFonts" Click="OnExit" />
-        </MenuItem>
-        <MenuItem Header="_Edit" SubmenuOpened="OnEditMenuOpened">
-          <MenuItem x:Name="UndoMenu" Header="_Undo" Click="OnUndoMenu" InputGestureText="Ctrl+Z" />
-          <Separator />
-          <MenuItem Header="Activate _temporarily" Click="OnActivateTemporary" InputGestureText="Ctrl+O" />
-          <MenuItem Header="Activate _permanently" Click="OnActivatePermanent" InputGestureText="Ctrl+Shift+O" />
-          <MenuItem Header="_Deactivate" Click="OnDeactivate" InputGestureText="Ctrl+K" />
-          <MenuItem Header="Deactivate a_ll fonts" Click="OnDeactivateAll" />
-          <Separator />
-          <MenuItem Header="_Favorite" Click="OnToggleFavorite" />
-          <MenuItem Header="Add _tag…" Click="OnAddTag" />
-          <MenuItem Header="Correct _details…" Click="OnCorrectFonts" />
-          <MenuItem Header="_Find" Command="{x:Static local:MainWindow.FocusSearchCommand}" InputGestureText="Ctrl+F" />
-          <MenuItem Header="Find si_milar fonts" Click="OnFindSimilar" />
-          <MenuItem Header="Show _glyphs…" Click="OnShowGlyphs" />
-          <Separator />
-          <MenuItem Header="Pr_eferences…" Command="{x:Static local:MainWindow.PreferencesCommand}" InputGestureText="Ctrl+," />
-        </MenuItem>
-        <MenuItem Header="_View">
-          <MenuItem x:Name="ShowDetailsMenu" Header="_Details panel" IsCheckable="True" IsChecked="True"
-                    Command="{x:Static local:MainWindow.ToggleDetailsCommand}" InputGestureText="Ctrl+I" />
-        </MenuItem>
-        <MenuItem Header="_Library" SubmenuOpened="OnLibraryMenuOpened">
-          <MenuItem Header="New _library…" Click="OnNewLibrary" />
-          <MenuItem Header="New _set…" Click="OnNewSet" />
-          <MenuItem x:Name="RenameMenu" Header="Re_name" Click="OnRenameNode" InputGestureText="F2"
-                    ToolTip="Rename the selected library, set or smart set" />
-          <MenuItem Header="De_lete…" Click="OnDeleteNode" InputGestureText="Del" />
-          <MenuItem Header="Save search as s_mart set…" Click="OnSaveSmartSet" />
-          <Separator />
-          <MenuItem Header="_Re-read Windows and Adobe fonts" Click="OnRefreshSources" InputGestureText="F5" />
-          <MenuItem Header="_Verify database…" Click="OnVerify"
-                    ToolTip="Check every font in your libraries against its file: missing, moved or changed files" />
-          <MenuItem Header="Clean up _PostScript fonts…" Click="OnCleanUpPostScript"
-                    ToolTip="Retire PostScript Type 1 fonts that have an OpenType or TrueType copy, and convert the rest to OpenType" />
-          <MenuItem Header="Relin_k fonts to a folder…" Click="OnRelink" />
-          <Separator />
-          <MenuItem x:Name="AddNewFromFolderMenu" Header="Add new fonts from the font _folder…" Click="OnAddNewFromFontFolder"
-                    ToolTip="Search the font folder for font files that aren't in a library yet" />
-          <MenuItem x:Name="SyncNowMenu" Header="S_ync shared library now" Click="OnSyncNow"
-                    ToolTip="Read the font folder and your other computers' changes now, rather than when WBFonts next notices them" />
-          <MenuItem Header="Open _font folder" Click="OnOpenFontFolder" ToolTip="Where fonts copied into WBFonts are kept; choose it in Preferences" />
-          <MenuItem Header="Open _Deleted folder" Click="OnOpenDeletedFolder"
-                    ToolTip="Fonts you deleted, retired PostScript fonts and the originals of corrected fonts" />
-          <Separator />
-          <MenuItem Header="Turn selected _Windows fonts off…" Click="OnWindowsFontsOff" />
-          <MenuItem Header="Turn selected Windows fonts back _on" Click="OnWindowsFontsOn" />
-          <MenuItem Header="Turn _all Windows fonts back on" Click="OnWindowsFontsRestore" />
-        </MenuItem>
-        <MenuItem Header="_Tools">
-          <MenuItem Header="_Search folder for fonts…" Click="OnSearchFolder"
-                    ToolTip="Browse and search a folder, such as your font archive, and add the fonts you pick to a library" />
-          <Separator />
-          <MenuItem Header="Verify _database…" Click="OnVerify"
-                    ToolTip="Check every font in your libraries against its file: missing, moved or changed files" />
-          <MenuItem Header="Verify _font folder…" Click="OnVerifyFontFolder"
-                    ToolTip="Check every file in the font folder: that each is a sound font Windows will load, duplicates, and files that aren't fonts" />
-        </MenuItem>
-        <MenuItem Header="_Help">
-          <MenuItem Header="WBFonts _Help" Command="ApplicationCommands.Help" InputGestureText="F1"
-                    ToolTip="The guide and the frequently asked questions, searchable, without needing the internet" />
-          <MenuItem Header="_Frequently asked questions" Click="OnHelpFaq" />
-          <MenuItem Header="_Keyboard shortcuts" Click="OnHelpShortcuts" />
-          <Separator />
-          <MenuItem Header="_Report a problem…" Click="OnReportProblem"
-                    ToolTip="Open a new issue on GitHub, with your WBFonts and Windows versions filled in" />
-          <MenuItem Header="What's _new" Click="OnWhatsNew" ToolTip="The changes in each version, on GitHub" />
-          <MenuItem Header="WBFonts on _GitHub" Click="OnOpenGitHub" />
-          <MenuItem Header="_Warm Butter Design website" Click="OnOpenWarmButter" ToolTip="warmbutter.com" />
-          <Separator />
-          <MenuItem x:Name="CheckForUpdatesMenu" Header="Check for _Updates…" Click="OnCheckForUpdates" />
-          <MenuItem Header="Open _data folder" Click="OnOpenDataFolder" />
-          <MenuItem Header="_About WBFonts" Click="OnAbout" />
-        </MenuItem>
-      </Menu>
-      <StackPanel Grid.Column="3" Orientation="Horizontal" shell:WindowChrome.IsHitTestVisibleInChrome="True">
-        <!-- Which library database is open, and how many fonts it knows. -->
-        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0" ToolTip="{Binding Text, ElementName=CatalogueText}">
-          <TextBlock x:Name="CatalogueText" Foreground="{DynamicResource MutedBrush}" FontSize="12" TextTrimming="CharacterEllipsis" MaxWidth="200" />
-          <TextBlock x:Name="CountsText" Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="8,0,0,0" />
-          <TextBlock x:Name="ActiveCountText" Foreground="{DynamicResource AccentInkBrush}" FontSize="12" />
-        </StackPanel>
+      <Image x:Name="AppIcon" Source="/WBFonts;component/assets/WBFonts.ico" Width="20" Height="20" Margin="14,0,8,0" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality" />
+      <!-- The chip is dark in both themes, so the accent half reads on either. -->
+      <Border x:Name="Wordmark" Grid.Column="1" Background="#B80D0F13" CornerRadius="6" Padding="8,1,8,2" VerticalAlignment="Center">
+        <TextBlock FontSize="13" LineHeight="18" LineStackingStrategy="BlockLineHeight" Foreground="#F2F4F8" AutomationProperties.Name="WBFonts"><Run Text="WB" FontWeight="Light" /><Run Text="Fonts" FontWeight="Bold" Foreground="{DynamicResource WordmarkAccentBrush}" /></TextBlock>
+      </Border>
+      <TextBlock x:Name="CatalogueText" Grid.Column="2" Foreground="{DynamicResource OpenNameBrush}" Margin="8,0,12,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+      <StackPanel x:Name="CountsPanel" Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0">
+        <TextBlock x:Name="CountsText" Foreground="{DynamicResource MutedBrush}" FontSize="12" />
+        <TextBlock x:Name="ActiveCountText" Foreground="{DynamicResource AccentInkBrush}" FontSize="12" />
+      </StackPanel>
+      <StackPanel Grid.Column="4" Orientation="Horizontal" shell:WindowChrome.IsHitTestVisibleInChrome="True">
         <!-- Appears when GitHub has a newer release than the one running. -->
-        <Button x:Name="UpdateButton" Style="{StaticResource PrimaryButton}" Height="26" Padding="11,0" Margin="0,0,8,0" VerticalAlignment="Center"
-                Visibility="Collapsed" Click="OnUpdate">
+        <Button x:Name="UpdateButton" Style="{StaticResource UpdatePill}" Margin="0,0,8,0" Visibility="Collapsed" Click="OnUpdate">
           <StackPanel Orientation="Horizontal">
             <TextBlock FontFamily="{StaticResource Icons}" FontSize="12" Text="&#xE896;" VerticalAlignment="Center" Margin="0,0,6,0" />
             <TextBlock x:Name="UpdateButtonText" Text="Update available" FontSize="12" />
           </StackPanel>
         </Button>
-        <Button x:Name="MinimizeButton" Style="{StaticResource CaptionButton}" AutomationProperties.Name="Minimize" ToolTip="Minimize" Height="48">
-          <Path Data="M0,5 H10" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1" />
-        </Button>
-        <Button x:Name="MaximizeButton" Style="{StaticResource CaptionButton}" AutomationProperties.Name="Maximize" Height="48">
-          <Path Data="M0.5,0.5 H9.5 V9.5 H0.5 Z" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1" />
-        </Button>
-        <Button x:Name="CloseButton" Style="{StaticResource CloseCaptionButton}" AutomationProperties.Name="Close" ToolTip="Close to the notification area" Height="48">
-          <Path Data="M0,0 L10,10 M10,0 L0,10" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1" />
-        </Button>
+        <Button x:Name="PreferencesButton" Style="{StaticResource GearButton}" Margin="0,0,6,0" Content="&#xE713;" Command="{x:Static local:MainWindow.PreferencesCommand}"
+                ToolTip="Preferences (Ctrl+,)" AutomationProperties.Name="Preferences" />
+        <Button x:Name="MinimizeButton" Style="{StaticResource WindowButton}" Content="&#xE921;" AutomationProperties.Name="Minimize" ToolTip="Minimize" />
+        <Button x:Name="MaximizeButton" Style="{StaticResource WindowButton}" Content="&#xE922;" AutomationProperties.Name="Maximize" />
+        <Button x:Name="CloseButton" Style="{StaticResource CloseCaptionButton}" FontFamily="{StaticResource Icons}" FontSize="10" Content="&#xE8BB;" AutomationProperties.Name="Close" ToolTip="Close to the notification area" />
       </StackPanel>
     </Grid>
+    <Menu x:Name="MenuBar" Grid.Row="1" Margin="10,0,8,6" HorizontalAlignment="Left" VerticalAlignment="Top" shell:WindowChrome.IsHitTestVisibleInChrome="True">
+      <MenuItem Style="{StaticResource MenuBarItem}" Header="_File" SubmenuOpened="OnFileMenuOpened">
+        <MenuItem Header="_New library database…" Click="OnNewCatalogue" />
+        <MenuItem Header="_Open library database…" Click="OnOpenCatalogue" />
+        <MenuItem x:Name="RecentMenu" Header="Open _recent" />
+        <MenuItem Header="_Save" Click="OnSaveCatalogue" InputGestureText="Ctrl+S" />
+        <MenuItem Header="Save library database _as…" Click="OnSaveCatalogueAs" />
+        <MenuItem Header="_Close library database" Click="OnCloseCatalogue" />
+        <Separator />
+        <MenuItem Header="_Add fonts…" Click="OnAddFonts" />
+        <MenuItem Header="Add a f_older of fonts…" Click="OnAddFolder" />
+        <MenuItem Header="_Import from Monotype Connect…" Click="OnImportMonotype" />
+        <MenuItem Header="Activate fonts for _document…" Click="OnActivateForDocument"
+                  ToolTip="Activate the fonts an InDesign, Illustrator, Photoshop, PDF or EPS file uses, then open it" />
+        <MenuItem Header="Install Adobe _plug-ins…" Click="OnInstallAdobePlugins"
+                  ToolTip="Install the WBFonts plug-ins for Photoshop and InDesign, which activate a document's fonts as it opens" />
+        <Separator />
+        <MenuItem Header="_Export selected font files…" Click="OnExport" />
+        <MenuItem Header="_Collect for output…" Click="OnCollect" />
+        <Separator />
+        <MenuItem Header="Create _vault archive…" Click="OnArchiveCreate" />
+        <MenuItem Header="_Restore from archive…" Click="OnArchiveRestore" />
+        <Separator />
+        <MenuItem Header="E_xit WBFonts" Click="OnExit" />
+      </MenuItem>
+      <MenuItem Style="{StaticResource MenuBarItem}" Header="_Edit" SubmenuOpened="OnEditMenuOpened">
+        <MenuItem x:Name="UndoMenu" Header="_Undo" Click="OnUndoMenu" InputGestureText="Ctrl+Z" />
+        <Separator />
+        <MenuItem Header="Activate _temporarily" Click="OnActivateTemporary" InputGestureText="Ctrl+O" />
+        <MenuItem Header="Activate _permanently" Click="OnActivatePermanent" InputGestureText="Ctrl+Shift+O" />
+        <MenuItem Header="_Deactivate" Click="OnDeactivate" InputGestureText="Ctrl+K" />
+        <MenuItem Header="Deactivate a_ll fonts" Click="OnDeactivateAll" />
+        <Separator />
+        <MenuItem Header="_Favorite" Click="OnToggleFavorite" />
+        <MenuItem Header="Add _tag…" Click="OnAddTag" />
+        <MenuItem Header="Correct _details…" Click="OnCorrectFonts" />
+        <MenuItem Header="_Find" Command="{x:Static local:MainWindow.FocusSearchCommand}" InputGestureText="Ctrl+F" />
+        <MenuItem Header="Find si_milar fonts" Click="OnFindSimilar" />
+        <MenuItem Header="Show _glyphs…" Click="OnShowGlyphs" />
+        <Separator />
+        <MenuItem Header="Pr_eferences…" Command="{x:Static local:MainWindow.PreferencesCommand}" InputGestureText="Ctrl+," />
+      </MenuItem>
+      <MenuItem Style="{StaticResource MenuBarItem}" Header="_View">
+        <MenuItem x:Name="ShowDetailsMenu" Header="_Details panel" IsCheckable="True" IsChecked="True"
+                  Command="{x:Static local:MainWindow.ToggleDetailsCommand}" InputGestureText="Ctrl+I" />
+      </MenuItem>
+      <MenuItem Style="{StaticResource MenuBarItem}" Header="_Library" SubmenuOpened="OnLibraryMenuOpened">
+        <MenuItem Header="New _library…" Click="OnNewLibrary" />
+        <MenuItem Header="New _set…" Click="OnNewSet" />
+        <MenuItem x:Name="RenameMenu" Header="Re_name" Click="OnRenameNode" InputGestureText="F2"
+                  ToolTip="Rename the selected library, set or smart set" />
+        <MenuItem Header="De_lete…" Click="OnDeleteNode" InputGestureText="Del" />
+        <MenuItem Header="Save search as s_mart set…" Click="OnSaveSmartSet" />
+        <Separator />
+        <MenuItem Header="_Re-read Windows and Adobe fonts" Click="OnRefreshSources" InputGestureText="F5" />
+        <MenuItem Header="_Verify database…" Click="OnVerify"
+                  ToolTip="Check every font in your libraries against its file: missing, moved or changed files" />
+        <MenuItem Header="Clean up _PostScript fonts…" Click="OnCleanUpPostScript"
+                  ToolTip="Retire PostScript Type 1 fonts that have an OpenType or TrueType copy, and convert the rest to OpenType" />
+        <MenuItem Header="Relin_k fonts to a folder…" Click="OnRelink" />
+        <Separator />
+        <MenuItem x:Name="AddNewFromFolderMenu" Header="Add new fonts from the font _folder…" Click="OnAddNewFromFontFolder"
+                  ToolTip="Search the font folder for font files that aren't in a library yet" />
+        <MenuItem x:Name="SyncNowMenu" Header="S_ync shared library now" Click="OnSyncNow"
+                  ToolTip="Read the font folder and your other computers' changes now, rather than when WBFonts next notices them" />
+        <MenuItem Header="Open _font folder" Click="OnOpenFontFolder" ToolTip="Where fonts copied into WBFonts are kept; choose it in Preferences" />
+        <MenuItem Header="Open _Deleted folder" Click="OnOpenDeletedFolder"
+                  ToolTip="Fonts you deleted, retired PostScript fonts and the originals of corrected fonts" />
+        <Separator />
+        <MenuItem Header="Turn selected _Windows fonts off…" Click="OnWindowsFontsOff" />
+        <MenuItem Header="Turn selected Windows fonts back _on" Click="OnWindowsFontsOn" />
+        <MenuItem Header="Turn _all Windows fonts back on" Click="OnWindowsFontsRestore" />
+      </MenuItem>
+      <MenuItem Style="{StaticResource MenuBarItem}" Header="_Tools">
+        <MenuItem Header="_Search folder for fonts…" Click="OnSearchFolder"
+                  ToolTip="Browse and search a folder, such as your font archive, and add the fonts you pick to a library" />
+        <Separator />
+        <MenuItem Header="Verify _database…" Click="OnVerify"
+                  ToolTip="Check every font in your libraries against its file: missing, moved or changed files" />
+        <MenuItem Header="Verify _font folder…" Click="OnVerifyFontFolder"
+                  ToolTip="Check every file in the font folder: that each is a sound font Windows will load, duplicates, and files that aren't fonts" />
+      </MenuItem>
+      <MenuItem Style="{StaticResource MenuBarItem}" Header="_Help">
+        <MenuItem Header="WBFonts _Help" Command="ApplicationCommands.Help" InputGestureText="F1"
+                  ToolTip="The guide and the frequently asked questions, searchable, without needing the internet" />
+        <MenuItem Header="_Frequently asked questions" Click="OnHelpFaq" />
+        <MenuItem Header="_Keyboard shortcuts" Click="OnHelpShortcuts" />
+        <Separator />
+        <MenuItem Header="_Report a problem…" Click="OnReportProblem"
+                  ToolTip="Open a new issue on GitHub, with your WBFonts and Windows versions filled in" />
+        <MenuItem Header="What's _new" Click="OnWhatsNew" ToolTip="The changes in each version, on GitHub" />
+        <MenuItem Header="WBFonts on _GitHub" Click="OnOpenGitHub" />
+        <MenuItem Header="_Warm Butter Design website" Click="OnOpenWarmButter" ToolTip="warmbutter.com" />
+        <Separator />
+        <MenuItem x:Name="CheckForUpdatesMenu" Header="Check for _Updates…" Click="OnCheckForUpdates" />
+        <MenuItem Header="Open _data folder" Click="OnOpenDataFolder" />
+        <MenuItem Header="_About WBFonts" Click="OnAbout" />
+      </MenuItem>
+    </Menu>
 
     <Grid Grid.Row="2" Margin="14,0,14,0">
       <Grid.ColumnDefinitions>

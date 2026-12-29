@@ -632,13 +632,13 @@
 
     <ControlTemplate x:Key="MenuTopLevel" TargetType="MenuItem">
       <Grid>
-        <Border x:Name="Bd" CornerRadius="6" Background="Transparent" Padding="10,0" Height="30">
+        <Border x:Name="Bd" CornerRadius="7" Background="Transparent" Padding="9,0" Height="26">
           <Grid>
             <ContentPresenter ContentSource="Header" RecognizesAccessKey="True" VerticalAlignment="Center" />
             <Ellipse x:Name="Dot" Width="6" Height="6" Fill="{DynamicResource AccentBrush}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,5,-7,0" Visibility="Collapsed" />
           </Grid>
         </Border>
-        <Popup x:Name="PART_Popup" IsOpen="{Binding IsSubmenuOpen, RelativeSource={RelativeSource TemplatedParent}}" Placement="Bottom" VerticalOffset="2" HorizontalOffset="-4" AllowsTransparency="True" Focusable="False" PopupAnimation="Fade">
+        <Popup x:Name="PART_Popup" IsOpen="{Binding IsSubmenuOpen, RelativeSource={RelativeSource TemplatedParent}}" Placement="Bottom" VerticalOffset="4" HorizontalOffset="-4" AllowsTransparency="True" Focusable="False" PopupAnimation="Fade">
           <Border Margin="4,0,16,16" Background="{DynamicResource MenuBrush}" BorderBrush="{DynamicResource MenuBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="6" MinWidth="270" TextElement.Foreground="{DynamicResource TextBrush}">
             <Border.Effect>
               <DropShadowEffect BlurRadius="20" ShadowDepth="5" Direction="270" Opacity="0.3" />
@@ -649,10 +649,10 @@
       </Grid>
       <ControlTemplate.Triggers>
         <Trigger Property="IsHighlighted" Value="True">
-          <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ControlHoverBrush}" />
+          <Setter TargetName="Bd" Property="Background" Value="{DynamicResource MenuHighlightBrush}" />
         </Trigger>
         <Trigger Property="IsSubmenuOpen" Value="True">
-          <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ControlHoverBrush}" />
+          <Setter TargetName="Bd" Property="Background" Value="{DynamicResource MenuHighlightBrush}" />
         </Trigger>
         <Trigger Property="Tag" Value="dot">
           <Setter TargetName="Dot" Property="Visibility" Value="Visible" />

@@ -173,6 +173,9 @@ public static class Theme
         SetBrush("FieldBrush", dark ? Color.FromArgb(0x0F, 255, 255, 255) : Colors.White);
         SetBrush("FieldFocusedBrush", dark ? Color.FromArgb(0x17, 255, 255, 255) : Colors.White);
         SetBrush("SelectionMarkBrush", dark ? ink : Hex(0x1B1B1E));
+        // The top bar's name chip is dark in both themes, so its accent half takes the accent meant for dark surfaces.
+        SetBrush("WordmarkAccentBrush", CurrentTint.Dark);
+        SetBrush("OpenNameBrush", Hex(dark ? 0x9A9AA2 : 0x6B6B73));
         SetBrush("BodyTextBrush", Hex(dark ? 0xD6D6DA : 0x2C2C31));
         SetBrush("DisabledBrush", Hex(dark ? 0x6F6F77 : 0x9B9BA3));
         SetBrush("DialogBrush", Hex(dark ? 0x232326 : 0xFBFBFC));
