@@ -179,19 +179,11 @@ public partial class MainWindow
     }
 
     private void ConfirmInstallUpdate() => SayInUpdateWindow(w =>
-    {
-        if (!SayBusy(w)) w.ShowReady(_pendingUpdateVersion ?? "", () => InstallUpdate(w));
-    });
-
-    private bool SayBusy(UpdateWindow window)
-    {
-        if (_busy) window.ShowBusy();
-        return _busy;
-    }
+        w.ShowReady(_pendingUpdateVersion ?? "", () => _busy ? StatusText.Text : null, () => InstallUpdate(w)));
 
     private void InstallUpdate(UpdateWindow window)
     {
-        if (_pendingUpdateSetup is null || SayBusy(window)) return;
+        if (_pendingUpdateSetup is null || _busy) return;
         try { Updates.Install(_pendingUpdateSetup, _pendingUpdateVersion ?? ""); }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or System.IO.IOException or UnauthorizedAccessException or InvalidOperationException)
         {

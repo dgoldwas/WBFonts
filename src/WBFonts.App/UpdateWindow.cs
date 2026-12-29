@@ -25,6 +25,7 @@ internal sealed class UpdateWindow : Window
     private readonly ScrollViewer _scroller;
     private readonly StackPanel _buttons = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
     private readonly string _current;
+    private readonly DispatcherTimer _watch = new() { Interval = TimeSpan.FromMilliseconds(250) };
     private AvailableUpdate? _downloading;
 
     /// <param name="current">The version that is running.</param>
@@ -58,7 +59,7 @@ internal sealed class UpdateWindow : Window
 
         SourceInitialized += (_, _) => ColorTitleBar();
         Theme.Changed += ColorTitleBar;
-        Closed += (_, _) => Theme.Changed -= ColorTitleBar;
+        Closed += (_, _) => { Theme.Changed -= ColorTitleBar; _watch.Stop(); };
         // Stay centered when what it says gets longer or shorter.
         SizeChanged += (_, e) => { if (IsLoaded && e.PreviousSize.Height > 0) Top -= (e.NewSize.Height - e.PreviousSize.Height) / 2; };
         Loaded += (_, _) => FocusMainButton();
@@ -101,13 +102,26 @@ internal sealed class UpdateWindow : Window
         return (release.Size > 0 ? $"{progress * release.Size / mb:N1} MB of {release.Size / mb:N1} MB" : $"{Math.Floor(progress * 100)}% done") + "\n\nYou can keep working.";
     }
 
-    public void ShowReady(string version, Action install) =>
-        Say("Update ready", "The update is ready",
-            $"WBFonts will close, install {version} and reopen. Windows will ask for permission to install it.\n\nFonts you have activated stay active.", null,
-            Quiet("Later"), Accent("Install now", install));
-
-    /// <summary>The update is here, but something else has to finish first.</summary>
-    public void ShowBusy() => ShowProblem("Update ready", "The update is ready", "Wait for the current operation to finish before updating WBFonts.");
+    /// <param name="work">What WBFonts is still doing, or null. Until that is done it can't be installed.</param>
+    public void ShowReady(string version, Func<string?> work, Action install)
+    {
+        // This can open by itself while someone is typing, so Enter must not install: focus starts on Later.
+        var now = Accent("Install now", install, onEnter: false);
+        string Text() => work() is { } doing
+            ? $"WBFonts is still working: {doing}\n\nYou can install {version} when that is done."
+            : $"WBFonts will close, install {version} and reopen. Fonts you have activated stay active.\n\nWindows will ask for permission.";
+        now.IsEnabled = work() is null;
+        Say("Update ready", "The update is ready", Text(), null, Quiet("Later"), now);
+        _watch.Tick += Watch;
+        _watch.Start();
+        void Watch(object? sender, EventArgs e)
+        {
+            if (!_buttons.Children.Contains(now)) { _watch.Tick -= Watch; return; } // it says something else now
+            now.IsEnabled = work() is null;
+            _text.Text = Text();
+            AutomationProperties.SetHelpText(this, _text.Text);
+        }
+    }
 
     public void ShowProblem(string title, string heading, string why) => Say(title, heading, why, null, Quiet("Close"));
 
@@ -120,6 +134,7 @@ internal sealed class UpdateWindow : Window
         AutomationProperties.SetName(_progress, heading);
         _scroller.Visibility = text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         _downloading = null;
+        _watch.Stop();
         Title = title;
         _heading.Text = heading;
         _text.Text = text;
@@ -127,7 +142,7 @@ internal sealed class UpdateWindow : Window
         _buttons.Children.Clear();
         foreach (var button in buttons.OfType<Button>())
         {
-            if (_buttons.Children.Count > 0) button.Margin = new Thickness(button.IsDefault ? 12 : 8, 0, 0, 0);
+            if (_buttons.Children.Count > 0) button.Margin = new Thickness(button.IsCancel ? 8 : 12, 0, 0, 0);
             _buttons.Children.Add(button);
         }
         if (!IsLoaded) return;
@@ -135,7 +150,7 @@ internal sealed class UpdateWindow : Window
         UIElementAutomationPeer.CreatePeerForElement(_heading)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
     }
 
-    private void FocusMainButton() => Dispatcher.InvokeAsync(() => _buttons.Children.OfType<Button>().LastOrDefault()?.Focus(), DispatcherPriority.Input);
+    private void FocusMainButton() => Dispatcher.InvokeAsync(() => (_buttons.Children.OfType<Button>().FirstOrDefault(b => b.IsDefault) ?? _buttons.Children.OfType<Button>().FirstOrDefault(b => b.IsCancel))?.Focus(), DispatcherPriority.Input);
 
     /// <summary>The button that puts it off or closes the window. Esc does the same.</summary>
     private Button Quiet(string text)
@@ -145,9 +160,9 @@ internal sealed class UpdateWindow : Window
         return button;
     }
 
-    private static Button Accent(string text, Action action)
+    private static Button Accent(string text, Action action, bool onEnter = true)
     {
-        var button = new Button { Content = text, IsDefault = true, Style = (Style)Application.Current.FindResource("PrimaryButton") };
+        var button = new Button { Content = text, IsDefault = onEnter, Style = (Style)Application.Current.FindResource("PrimaryButton") };
         button.Click += (_, _) => action();
         return button;
     }

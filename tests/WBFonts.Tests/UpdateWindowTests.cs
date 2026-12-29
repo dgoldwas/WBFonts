@@ -329,7 +329,7 @@ public sealed class UpdateWindowTests(Ui ui)
     });
 
     private static void ShowsReady(Window w) => Shows(w, "Update ready", "The update is ready",
-        "WBFonts will close, install 2026.12.28.3 and reopen. Windows will ask for permission to install it.\n\nFonts you have activated stay active.", ReadyButtons);
+        "WBFonts will close, install 2026.12.28.3 and reopen. Fonts you have activated stay active.\n\nWindows will ask for permission.", ReadyButtons);
 
     [Fact]
     public void A_download_can_be_canceled() => With(s =>
@@ -366,22 +366,48 @@ public sealed class UpdateWindowTests(Ui ui)
     public void Installing_waits_for_other_work() => With(s =>
     {
         s.Found(New);
-        const string wait = "Wait for the current operation to finish before updating WBFonts.";
         During(() => { s.Menu(); return null; }, w => Ui.Click(Button(w, "Download and install")));
         s.Busy(true);
-        During(() => { s.Download.SetResult(@"C:\made-up\Setup.exe"); return null; }, w => Shows(w, "Update ready", "The update is ready", wait, "Close"));
-        Assert.Empty(s.Toasts);
-        s.Busy(false);
-        During(() => { Ui.Click(s.Pill); return null; }, w =>
+        Ui.Named<TextBlock>(s.Window, "StatusText").Text = "Adding fonts…";
+        During(() => { s.Download.SetResult(@"C:\made-up\Setup.exe"); return null; }, w =>
         {
+            Shows(w, "Update ready", "The update is ready", "WBFonts is still working: Adding fonts…\n\nYou can install 2026.12.28.3 when that is done.", ReadyButtons);
+            Assert.False(Button(w, "Install now").IsEnabled);
+            s.Busy(false);
+            Wait(() => Button(w, "Install now").IsEnabled);
             ShowsReady(w);
-            s.Busy(true); // work that began while the question was up
+            s.Busy(true); // work that begins while the question is up
             Ui.Click(Button(w, "Install now"));
-            Ui.Settle();
             Assert.Empty(s.Installs);
+            Wait(() => !Button(w, "Install now").IsEnabled);
         });
+        Assert.Empty(s.Toasts);
         Assert.Equal(0, s.Exits);
         s.Busy(false);
+    });
+
+    private static void Wait(Func<bool> done)
+    {
+        for (int i = 0; i < 100 && !done(); i++) { Thread.Sleep(20); Ui.Settle(); }
+        Assert.True(done());
+    }
+
+    [Theory]
+    [InlineData(Key.Enter)]
+    [InlineData(Key.Space)]
+    public void A_stray_key_never_installs_when_ready_opens_by_itself(Key key) => With(s =>
+    {
+        s.Found(New);
+        During(() => { s.Menu(); return null; }, w => Ui.Click(Button(w, "Download and install")));
+        During(() => { s.Download.SetResult(@"C:\made-up\Setup.exe"); return null; }, w =>
+        {
+            ShowsReady(w);
+            Assert.Same(Button(w, "Later"), FocusManager.GetFocusedElement(w));
+            Assert.False(Button(w, "Install now").IsDefault);
+            Ui.Press(w, key);
+        });
+        Assert.Empty(s.Installs);
+        Assert.Equal(0, s.Exits);
     });
 
     [Fact]
