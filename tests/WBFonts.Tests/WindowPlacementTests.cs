@@ -184,6 +184,59 @@ public class WindowPlacementTests(Ui ui)
     });
 
     [Fact]
+    public void A_place_that_could_not_be_read_is_not_replaced_by_the_default_one() => ui.Run(() =>
+    {
+        string name = Fresh();
+        var first = Make(name);
+        first.Show();
+        var place = MoveIn(first);
+        first.Close();
+        var saved = WindowPlacement.Load(name);
+        Assert.NotNull(saved);
+
+        // Opened while another program holds the file, and closed after it let go, without being moved.
+        var unmoved = OpenHeld(name);
+        Pump(900);
+        Assert.Equal(saved, WindowPlacement.Load(name));
+        unmoved.Close();
+        Assert.Equal(saved, WindowPlacement.Load(name));
+        var again = Make(name);
+        again.Show();
+        Same(place, Bounds(again));
+        again.Close();
+
+        // Maximized after that: saved. Closed at once, so nothing waited for the timer.
+        var maximized = OpenHeld(name);
+        maximized.WindowState = WindowState.Maximized;
+        Ui.Settle();
+        maximized.Close();
+        Assert.True(WindowPlacement.Load(name)!.Maximized);
+
+        // Moved and resized after that: saved.
+        var moved = OpenHeld(name);
+        var there = MoveIn(moved);
+        moved.Close();
+        var last = Make(name);
+        last.Show();
+        Assert.Equal(WindowState.Normal, last.WindowState);
+        Same(there, Bounds(last));
+        last.Close();
+    });
+
+    /// <summary>A window opened while another program holds the file for longer than the app waits.</summary>
+    private static Window OpenHeld(string name)
+    {
+        var w = Make(name);
+        using (new FileStream(WindowPlacement.FilePath, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            w.Show();
+            Ui.Settle();
+        }
+        Assert.Equal(500, w.ActualWidth, 1.0); // its default size, as the saved one could not be read
+        return w;
+    }
+
+    [Fact]
     public void Damaged_or_missing_values_open_at_the_default_size_in_the_middle() => ui.Run(() =>
     {
         string name = Fresh();

@@ -28,12 +28,13 @@ public static class CatalogueRegistry
     public static string DefaultCatalogue => Path.Combine(Engine.DefaultDataFolder, DefaultFileName);
 
     /// <summary>The catalogue to open at start, or null when the last one was closed and none is open.</summary>
+    /// <exception cref="IOException">Another program kept the file held, so which catalogue it names isn't known.</exception>
     public static string? Current
     {
         get
         {
-            // Asked as WBFonts starts: worth waiting for, since giving up opens the wrong database.
-            var s = Load(attempts: 100) ?? new State();
+            // Asked as WBFonts starts: worth waiting for. Never guessed, or the wrong database would open and be recorded as the current one.
+            var s = Load(attempts: 100) ?? throw new IOException($"Another program is using {StatePath}, which says which library database is open. Nothing was changed. Try again in a moment, or open the database yourself.");
             return s.Closed ? null : s.Current ?? DefaultCatalogue;
         }
     }

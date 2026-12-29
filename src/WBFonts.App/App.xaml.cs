@@ -186,9 +186,12 @@ public partial class App : Application
         };
 
         // The library database to open: the one open when WBFonts last ran, or none if it was closed.
-        string? current = CatalogueRegistry.Current;
+        string? current = null, unread = null;
+        try { current = CatalogueRegistry.Current; }
+        catch (System.IO.IOException ex) { unread = ex.Message; }
         string restoreFolder = System.IO.Path.GetDirectoryName(current ?? CatalogueRegistry.DefaultCatalogue)!;
-        var pendingRestore = ArchiveService.RunPendingRestore(restoreFolder);
+        // A restore waits for the next start when it isn't known which database it is for.
+        var pendingRestore = unread is null ? ArchiveService.RunPendingRestore(restoreFolder) : null;
         if (pendingRestore is { Result: not null })
             current = System.IO.Path.Combine(restoreFolder, CatalogueRegistry.DefaultFileName); // a restore always writes wbfonts.db there
 
@@ -207,6 +210,7 @@ public partial class App : Application
         if (current is null || !OpenCatalogue(current, show: !background || pendingRestore is not null))
         {
             ShowStart();
+            if (unread is not null) Msg.Show(_start, unread, "Open library database", MessageBoxButton.OK, MessageBoxImage.Warning);
             if (pendingRestore is { Result: null } failed) SayRestoreFailed(_start, failed.Error);
             return;
         }

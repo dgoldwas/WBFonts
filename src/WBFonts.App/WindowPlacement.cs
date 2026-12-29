@@ -49,6 +49,8 @@ public static class WindowPlacement
         PixelRect normal = default;
         MonitorArea? monitor = null;
         bool maximized = false, ready = false;
+        bool unread = false; // another program held windows.json: the place saved there is still the good one, until the window is moved
+        (PixelRect Normal, bool Maximized)? shown = null; // how such a window opened, once it is on screen
         var timer = new DispatcherTimer(DispatcherPriority.Background, window.Dispatcher) { Interval = TimeSpan.FromMilliseconds(500) };
 
         void Capture()
@@ -64,9 +66,20 @@ public static class WindowPlacement
             monitor = current;
         }
 
+        bool Untouched() => shown is not { } first || maximized == first.Maximized && normal == first.Normal; // as it opened, not where the user put it
+
+        void Opened()
+        {
+            if (!unread) return;
+            Capture();
+            shown = (normal, maximized);
+        }
+
         void SaveNow()
         {
             timer.Stop();
+            if (unread && Untouched()) return;
+            unread = false;
             if (monitor is not null && normal.Width > 0 && normal.Height > 0)
                 Save(name, new SavedPlacement(normal, maximized, monitor.Name, monitor.Bounds, monitor.Scale));
         }
@@ -86,7 +99,7 @@ public static class WindowPlacement
             var monitors = Monitors();
             if (monitors.Count > 0)
             {
-                var saved = Load(name);
+                var saved = Load(name, out unread);
                 PixelRect place;
                 if (saved is not null)
                 {
@@ -118,6 +131,7 @@ public static class WindowPlacement
             }
             ready = true;
         };
+        window.Loaded += (_, _) => Opened();
         window.LocationChanged += (_, _) => Moved();
         window.SizeChanged += (_, _) => Moved();
         window.StateChanged += (_, _) => Moved();
@@ -183,8 +197,12 @@ public static class WindowPlacement
     // ---- windows.json ----------------------------------------------------------
 
     /// <summary>What was saved for a window, or null if there is nothing or it makes no sense.</summary>
-    public static SavedPlacement? Load(string name)
+    public static SavedPlacement? Load(string name) => Load(name, out _);
+
+    /// <param name="unread">Whether that is because another program kept the file held, so something may well be saved.</param>
+    private static SavedPlacement? Load(string name, out bool unread)
     {
+        unread = false;
         lock (Gate)
         {
             try
@@ -192,7 +210,8 @@ public static class WindowPlacement
                 if (Retry(ReadFile)[name]?.Deserialize<SavedPlacement>() is not { Monitor: not null } p) return null;
                 return Sane(p.Normal) && Sane(p.MonitorBounds) && p.Scale is >= 0.5 and <= 10 ? p : null;
             }
-            catch (Exception ex) when (ex is JsonException or InvalidOperationException or NotSupportedException or FormatException or IOException or UnauthorizedAccessException) { return null; }
+            catch (Exception ex) when (ex is JsonException or InvalidOperationException or NotSupportedException or FormatException) { return null; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { unread = true; return null; }
         }
 
         static bool Sane(PixelRect r) => r.Width is >= 50 and <= 100_000 && r.Height is >= 50 and <= 100_000 && Math.Abs(r.Left) <= 1_000_000 && Math.Abs(r.Top) <= 1_000_000;
