@@ -632,10 +632,11 @@
 
     <ControlTemplate x:Key="MenuTopLevel" TargetType="MenuItem">
       <Grid>
-        <Border x:Name="Bd" CornerRadius="7" Background="Transparent" Padding="9,0" Height="26">
+        <Border x:Name="Bd" CornerRadius="7" Background="Transparent" Padding="9,0,7,0" Height="26">
           <Grid>
-            <ContentPresenter ContentSource="Header" RecognizesAccessKey="True" VerticalAlignment="Center" />
-            <Ellipse x:Name="Dot" Width="6" Height="6" Fill="{DynamicResource AccentBrush}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,5,-7,0" Visibility="Collapsed" />
+            <!-- 2 of the 9 on the right are inside: rounding to whole pixels can leave the menu one short, which would cut the last letter. -->
+            <ContentPresenter ContentSource="Header" RecognizesAccessKey="True" VerticalAlignment="Center" Margin="0,0,2,0" />
+            <Ellipse x:Name="Dot" Width="6" Height="6" Fill="{DynamicResource AccentBrush}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,5,-5,0" Visibility="Collapsed" />
           </Grid>
         </Border>
         <Popup x:Name="PART_Popup" IsOpen="{Binding IsSubmenuOpen, RelativeSource={RelativeSource TemplatedParent}}" Placement="Bottom" VerticalOffset="4" HorizontalOffset="-4" AllowsTransparency="True" Focusable="False" PopupAnimation="Fade">

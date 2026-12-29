@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -76,6 +77,23 @@ public sealed class TopBarTests(Ui ui)
         Assert.Equal(10, menus[0].Left, 0.6);
         Assert.All(menus, m => { Assert.Equal(26, m.Height, 0.6); Assert.InRange(m.Top, 40, 66.6); Assert.True(m.Right < root.ActualWidth); });
         for (int i = 1; i < menus.Count; i++) Assert.Equal(2, menus[i].Left - menus[i - 1].Right, 0.7);
+    });
+
+    [Fact]
+    public void No_text_in_the_bar_is_cut_by_rounding() => WithWindow((window, _) =>
+    {
+        Rect Bounds(FrameworkElement part, Visual around) => part == around ? new Rect(part.RenderSize) : part.TransformToAncestor(around).TransformBounds(new Rect(part.RenderSize));
+        // Whether a label's width rounds up or down depends on the label, so many are tried as well as the real ones.
+        foreach (string label in new[] { "" }.Concat(Enumerable.Range(1, 40).Select(n => new string('i', n) + "e")))
+        {
+            if (label != "") Menus(window)[0].Header = label;
+            Ui.Settle();
+            foreach (string row in new[] { "TitleBar", "MenuBar" })
+                foreach (var text in Ui.All<TextBlock>(Ui.Named<FrameworkElement>(window, row)))
+                    for (FrameworkElement? around = text; around is not null && around.Name != row; around = VisualTreeHelper.GetParent(around) as FrameworkElement)
+                        if (LayoutInformation.GetLayoutClip(around) is { } clip)
+                            Assert.True(clip.Bounds.Right >= Bounds(text, around).Right - 0.01, $"\"{label}\": {around} cuts \"{text.Text}\" at {clip.Bounds.Right}");
+        }
     });
 
     [Theory]
