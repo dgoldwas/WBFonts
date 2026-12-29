@@ -32,44 +32,33 @@ public static class CatalogueRegistry
     {
         get
         {
-            var s = Load();
+            // Asked as WBFonts starts: worth waiting for, since giving up opens the wrong database.
+            var s = Load(attempts: 100) ?? new State();
             return s.Closed ? null : s.Current ?? DefaultCatalogue;
         }
     }
 
     /// <summary>Catalogues opened recently that still exist, most recent first.</summary>
-    public static IReadOnlyList<string> Recent => Load().Recent.Where(File.Exists).ToList();
+    public static IReadOnlyList<string> Recent => (Load() ?? new State()).Recent.Where(File.Exists).ToList();
 
     /// <summary>Records <paramref name="path"/> as the open catalogue, or none open when it is null.</summary>
     public static void SetCurrent(string? path)
     {
-        lock (Gate)
+        if (path is not null) path = Path.GetFullPath(path);
+        Change(s =>
         {
-            var s = Load();
-            if (path is null) { s.Closed = true; }
-            else
-            {
-                path = Path.GetFullPath(path);
-                s.Closed = false;
-                s.Current = path;
-                s.Recent.RemoveAll(p => p.Equals(path, StringComparison.OrdinalIgnoreCase));
-                s.Recent.Insert(0, path);
-                if (s.Recent.Count > MaxRecent) s.Recent.RemoveRange(MaxRecent, s.Recent.Count - MaxRecent);
-            }
-            Save(s);
-        }
+            s.Closed = path is null;
+            if (path is null) return;
+            s.Current = path;
+            s.Recent.RemoveAll(p => p.Equals(path, StringComparison.OrdinalIgnoreCase));
+            s.Recent.Insert(0, path);
+            if (s.Recent.Count > MaxRecent) s.Recent.RemoveRange(MaxRecent, s.Recent.Count - MaxRecent);
+        });
     }
 
     /// <summary>Drops a catalogue from the recent list, for one that can no longer be opened.</summary>
-    public static void Forget(string path)
-    {
-        lock (Gate)
-        {
-            var s = Load();
-            s.Recent.RemoveAll(p => p.Equals(path, StringComparison.OrdinalIgnoreCase));
-            Save(s);
-        }
-    }
+    public static void Forget(string path) =>
+        Change(s => s.Recent.RemoveAll(p => p.Equals(path, StringComparison.OrdinalIgnoreCase)));
 
     /// <summary>A catalogue's name for menus and titles: the file name without its extension; the original one is "My Fonts catalogue".</summary>
     public static string DisplayName(string path) =>
@@ -78,13 +67,39 @@ public static class CatalogueRegistry
             ? "Default library database"
             : Path.GetFileNameWithoutExtension(path);
 
-    private static State Load()
+    /// <summary>
+    /// Reads the file, makes a change and saves it. When another program holds the file for longer than the retries, nothing is
+    /// saved: a list that couldn't be read must not be replaced by an empty one.
+    /// </summary>
+    private static void Change(Action<State> change)
     {
-        try
+        lock (Gate)
         {
-            return File.Exists(StatePath) ? JsonSerializer.Deserialize<State>(File.ReadAllText(StatePath)) ?? new State() : new State();
+            if (Load() is not { } s) return;
+            change(s);
+            Retry(() => { Save(s); return s; });
         }
-        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { return new State(); }
+    }
+
+    /// <summary>What the file says; an empty state when it is missing or damaged, and null when it can't be read.</summary>
+    private static State? Load(int attempts = 10) => Retry(() =>
+    {
+        try { return JsonSerializer.Deserialize<State>(File.ReadAllText(StatePath)) ?? new State(); }
+        catch (Exception ex) when (ex is JsonException or FileNotFoundException or DirectoryNotFoundException) { return new State(); }
+    }, attempts);
+
+    /// <summary>Tries again every 20 ms while another program, such as a backup or a virus scanner, holds the file; null when it never lets go.</summary>
+    private static State? Retry(Func<State> action, int attempts = 10)
+    {
+        for (int attempt = 1; ; attempt++)
+        {
+            try { return action(); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                if (attempt >= attempts) return null;
+                Thread.Sleep(20);
+            }
+        }
     }
 
     private static void Save(State s)
