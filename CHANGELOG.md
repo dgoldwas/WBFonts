@@ -1,5 +1,20 @@
 # Changelog
 
+## 2026.12.28.3 — 2026-12-28
+
+### Added
+
+- **You can cancel a download of an update.** Choose **Help › Check for Updates…** while it downloads to see how far it is, with **Cancel download**. A check that takes more than half a second can be canceled too.
+
+### Changed
+
+- **Everything about updates is in one window**, the same as in the other Warm Butter apps: whether you're up to date, a new version, the download, a problem, and the question before installing. Before, some of it came as a notification in the corner and some in different-looking dialogs. The checks WBFonts makes by itself are as quiet as before.
+- **Pressing Enter or the space bar can't install an update by accident.** When a downloaded update is ready, the window starts on **Later**. While WBFonts is still working on something, such as adding fonts, the window says so and **Install now** waits until it's done.
+
+### Checked before release
+
+The finished program was started with an empty library: it opened, showed this version, opened Preferences, and reopened its main window in the same place. The update window was gone through with made-up updates, without installing anything.
+
 ## 2026.12.28.2 — 2026-12-28
 
 ### Added
