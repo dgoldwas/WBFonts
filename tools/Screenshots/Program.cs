@@ -450,7 +450,7 @@ public static class Program
         var help = HelpCommands.Show(w);
         Console.WriteLine($"{HelpContent.Topics.Count} topics: " + string.Join(" | ", HelpContent.Topics.Select(t => $"{t.Group}/{t.Title}")));
         await Save(help, output, "help-start.png", 800);
-        foreach (var anchor in new[] { HelpContent.FaqAnchor, "keyboard-shortcuts", "two-computers-one-library", "command-line" })
+        foreach (var anchor in new[] { HelpContent.FaqAnchor, "keyboard-shortcuts", "several-computers-one-library", "command-line" })
         {
             if (!help.ShowTopic(anchor)) Console.WriteLine("no topic for " + anchor);
             await Save(help, output, $"help-{anchor}.png", 600);
