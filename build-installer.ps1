@@ -60,9 +60,12 @@ if ($Verify) {
     $status = & (Join-Path $target 'app\wbfonts-cli.exe') --data $data status
     if ($LASTEXITCODE -ne 0) { throw "Installed wbfonts-cli.exe failed: $status" }
     $env:WBFONTS_DATA = $data
-    $running = Start-Process -FilePath $exe -ArgumentList '--background' -PassThru
+    # On a desktop nobody sees, so nothing appears on the screen.
+    . (Join-Path $PSScriptRoot 'tools\HiddenDesktop.ps1')
+    $running = Start-Hidden $exe '--background'
     Start-Sleep -Seconds 6
     if ($running.HasExited) { throw "Installed WBFonts.exe exited with code $($running.ExitCode) instead of staying in the notification area." }
+    if (![HiddenDesktop]::Has($running.Id)) { throw 'Installed WBFonts.exe is not on the hidden desktop.' }
     Stop-Process -Id $running.Id -Force
     $running.WaitForExit()
     Write-Output "Verified: installed $version to $target\app, the command-line tool ran, and the app started and stayed running."

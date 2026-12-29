@@ -20,7 +20,7 @@ internal static class SafeDataFolder
         Environment.SetEnvironmentVariable("WBFONTS_DATA", Path.Combine(Path.GetTempPath(), "wbfonts-tests", "data-" + Guid.NewGuid().ToString("N")));
 }
 
-/// <summary>One thread with the app's styles on it, for tests that open its windows. The app itself never starts.</summary>
+/// <summary>One thread with the app's styles on it, on a desktop nobody sees, for tests that open its windows. The app itself never starts.</summary>
 public sealed class Ui : IDisposable
 {
     private readonly Dispatcher _dispatcher;
@@ -29,7 +29,7 @@ public sealed class Ui : IDisposable
     {
         Assert.True(App.App.Hosted, "The app must not be able to start in a test run.");
         var ready = new TaskCompletionSource<Dispatcher>();
-        var thread = new Thread(() =>
+        HiddenDesktop.Start(() =>
         {
             try
             {
@@ -40,9 +40,7 @@ public sealed class Ui : IDisposable
             }
             catch (Exception ex) { ready.SetException(ex); return; }
             Dispatcher.Run();
-        }) { IsBackground = true };
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
+        }).ContinueWith(ended => ready.TrySetException(ended.Exception!.InnerExceptions), TaskContinuationOptions.OnlyOnFaulted);
         _dispatcher = ready.Task.GetAwaiter().GetResult();
     }
 

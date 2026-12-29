@@ -51,6 +51,7 @@ public static class Program
         bool specimens = args[0] == "specimens";
         bool sharing = args[0] == "sharing", settingsTabs = args[0] == "settings", undo = args[0] == "undo", verify = args[0] == "verify", navState = args[0] == "nav-state", help = args[0] == "help", ui = args[0] == "ui", helpMenu = args[0] == "help-menu";
         if (args[0] != "shoot" && !specimens && !folderSearch && !correct && !google && !duplicates && !similar && !sharing && !settingsTabs && !undo && !verify && !navState && !help && !ui && !helpMenu || args.Length < 3) return 2;
+        if (HiddenDesktop.Rerun() is { } code) return code; // the windows open on a desktop nobody sees
 
         string output = Path.GetFullPath(args[2]);
         Directory.CreateDirectory(output);
